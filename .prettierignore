@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+out/
+.next/
+.expo/
+coverage/
+package-lock.json
+*.md
+api/prisma/migrations/
+mobile/assets/
+web/public/
+next-env.d.ts
+expo-env.d.ts

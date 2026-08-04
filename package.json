@@ -1,0 +1,40 @@
+{
+  "name": "wego-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WeGo platform monorepo: api (NestJS), mobile (Expo), web (Next.js)",
+  "workspaces": [
+    "api",
+    "mobile",
+    "web"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:api": "npm run start:dev -w api",
+    "dev:web": "npm run dev -w web",
+    "dev:mobile": "npm run start -w mobile",
+    "build": "npm run build:api && npm run build:web",
+    "build:api": "npm run build -w api",
+    "build:web": "npm run build -w web",
+    "bundle:mobile": "npm run bundle -w mobile",
+    "lint": "npm run lint -w api && npm run lint -w web && npm run lint -w mobile",
+    "lint:fix": "npm run lint:fix -w api && npm run lint -w web -- --fix && npm run lint -w mobile -- --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test -w api",
+    "type-check": "npm run type-check -w web && npm run type-check -w mobile",
+    "verify": "npm run format:check && npm run lint && npm run type-check && npm run test && npm run build",
+    "db:generate": "npm run db:generate -w api",
+    "db:migrate": "npm run db:migrate -w api",
+    "db:studio": "npm run db:studio -w api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "eslint": "^9.18.0",
+    "eslint-config-prettier": "^10.0.1",
+    "prettier": "^3.4.2",
+    "typescript-eslint": "^8.20.0"
+  }
+}

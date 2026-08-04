@@ -1,0 +1,11 @@
+//   npm run db:migrate -w api -- --name init
+// để sinh migration và cập nhật Prisma Client.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
