@@ -6,14 +6,14 @@ Monorepo dùng **npm workspaces**. Một repo, một `package-lock.json` ở roo
 | --- | --- | --- | --- |
 | [`api/`](api/) | Backend | NestJS 11 + Prisma + PostgreSQL | 3000 |
 | [`web/`](web/) | Frontend web | Next.js 16 (App Router) + Tailwind v4 | 3001 |
-| [`mobile/`](mobile/) | App di động | Expo SDK 57 + expo-router | 8081 |
+| [`mobile/`](mobile/) | App di động | Expo SDK 56 + expo-router | 8081 |
 
 ## Yêu cầu
 
 - **Node.js >= 20** (repo đang phát triển trên 24 — xem `.nvmrc`)
 - **npm 10+** (dùng npm, không dùng yarn/pnpm — chỉ được có một lockfile)
 - **PostgreSQL** cho api (tuỳ chọn lúc mới bắt đầu, xem phần Database)
-- App **Expo Go** trên điện thoại nếu muốn chạy mobile
+- App **Expo Go phiên bản SDK 56**  
 
 ## Cài đặt lần đầu
 
@@ -28,8 +28,6 @@ npm install
 > **Không** chạy `npm install` bên trong `api/`, `web/` hay `mobile/`. Làm vậy sẽ
 > sinh lockfile con và phá vỡ workspaces. Luôn cài từ root.
 
-Sau đó **tự tạo ba file môi trường** dưới đây. Repo không chứa file env nào —
-kể cả file mẫu — nên phải tạo tay theo đúng nội dung này.
 
 **`api/.env`**
 
