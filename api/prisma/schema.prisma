@@ -9,3 +9,708 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+// =====================================================
+// ENUMS
+// =====================================================
+
+// =========================
+// USER & AUTHENTICATION
+// =========================
+
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum UserStatus {
+  ACTIVE
+  BANNED
+  DELETED
+}
+
+enum Platform {
+  WEB
+  IOS
+  ANDROID
+}
+
+// =========================
+// PLACE
+// =========================
+
+enum BusinessStatus {
+  OPERATIONAL
+  CLOSED_TEMPORARILY
+  CLOSED_PERMANENTLY
+}
+
+enum CacheStatus {
+  VALID
+  EXPIRED
+}
+
+enum ReviewStatus {
+  ACTIVE
+  HIDDEN
+  DELETED
+}
+
+// =========================
+// TRIP
+// =========================
+
+enum TripVisibility {
+  PRIVATE
+  PUBLIC
+}
+
+enum TripStatus {
+  DRAFT
+  PLANNING
+  COMPLETED
+  CANCELLED
+}
+
+enum TripMemberStatus {
+  ACTIVE
+  LEFT
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum SuggestionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+// =========================
+// AI
+// =========================
+
+enum ConversationStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum MessageSender {
+  USER
+  AI
+}
+
+enum MessageType {
+  TEXT
+  TRIP
+  PLACE
+  SYSTEM
+}
+
+enum AIAction {
+  GENERATE_TRIP
+  EDIT_TRIP
+  REGENERATE_TRIP
+  PLACE_RECOMMENDATION
+}
+
+// =========================
+// COMMUNITY
+// =========================
+
+enum PostVisibility {
+  PUBLIC
+  PRIVATE
+}
+
+enum PostStatus {
+  ACTIVE
+  HIDDEN
+  DELETED
+}
+
+// =========================
+// NOTIFICATION
+// =========================
+
+enum NotificationType {
+  LIKE
+  COMMENT
+  INVITE
+  SUGGESTION
+  SYSTEM
+}
+
+enum ReferenceType {
+  POST
+  COMMENT
+  TRIP
+  TRIP_INVITE
+}
+
+// =========================
+// BUSINESS & PAYMENT
+// =========================
+
+enum TripPackageCode {
+  STARTER
+  EXPLORER
+  PREMIUM
+}
+
+enum PaymentType {
+  USER_TRIP_PACKAGE
+  REFUND
+}
+
+enum PaymentMethod {
+  MOMO
+  VNPAY
+  VISA
+  MASTERCARD
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum QuotaAction {
+  PURCHASE_TRIP_PACKAGE
+  GENERATE_TRIP
+  REGENERATE_TRIP
+  REFUND
+  ADMIN_ADJUST
+}
+
+// =====================================================
+// USER & AUTHENTICATION
+// =====================================================
+
+model Role {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(50)
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  userRoles UserRole[]
+}
+
+model User {
+  id             Int        @id @default(autoincrement())
+  fullName       String     @db.VarChar(100)
+  email          String     @unique @db.VarChar(255)
+  passwordHash   String     @db.VarChar(255)
+  avatarUrl      String?
+  phoneNumber    String?    @db.VarChar(20)
+  dateOfBirth    DateTime?
+  gender         Gender?
+  remainingTrips Int        @default(0)
+  isVerified     Boolean    @default(false)
+  status         UserStatus @default(ACTIVE)
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  userRoles            UserRole[]
+  preferences          UserPreference[]
+  refreshTokens        RefreshToken[]
+  placeReviews         PlaceReview[]
+  favorites            Favorite[]
+  trips                Trip[]
+  tripMembers          TripMember[]
+  tripInvitesSent      TripInvite[]          @relation("Inviter")
+  tripInvitesReceived  TripInvite[]          @relation("InvitedUser")
+  tripSuggestions      TripSuggestion[]
+  conversations        Conversation[]
+  aiRecommendationLogs AIRecommendationLog[]
+  communityPosts       CommunityPost[]
+  comments             Comment[]
+  likes                Like[]
+  notifications        Notification[]        @relation("NotificationReceiver")
+  sentNotifications    Notification[]        @relation("NotificationSender")
+  payments             Payment[]
+  quotaLogs            TripQuotaLog[]
+}
+
+model UserRole {
+  userId    Int
+  roleId    Int
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model UserPreference {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  category  String?  @db.VarChar(100)
+  value     String?  @db.VarChar(100)
+  weight    Decimal? @db.Decimal(3, 2)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category, value])
+}
+
+model RefreshToken {
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  refreshToken String    @unique
+  platform     Platform?
+  expiresAt    DateTime?
+  revoked      Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// =====================================================
+// PLACE & GOOGLE PLACES API
+// =====================================================
+
+model Category {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  description String?
+  icon        String?  @db.VarChar(255)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  places PlaceCache[]
+}
+
+model PlaceCache {
+  id                Int             @id @default(autoincrement())
+  googlePlaceId     String          @unique @db.VarChar(255)
+  categoryId        Int?
+  name              String          @db.VarChar(255)
+  description       String?
+  types             String?
+  formattedAddress  String?
+  latitude          Decimal?        @db.Decimal(10, 7)
+  longitude         Decimal?        @db.Decimal(10, 7)
+  googleRating      Decimal?        @db.Decimal(2, 1)
+  googleReviewCount Int?
+  priceLevel        Int?
+  website           String?         @db.VarChar(255)
+  phoneNumber       String?         @db.VarChar(30)
+  openingHours      String?
+  businessStatus    BusinessStatus?
+  googleMapsUri     String?
+  cacheStatus       CacheStatus     @default(VALID)
+  lastUpdated       DateTime?
+  createdAt         DateTime        @default(now())
+
+  category    Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  photos      PlacePhoto[]
+  placeTags   PlaceTag[]
+  reviews     PlaceReview[]
+  favorites   Favorite[]
+  tripPlaces  TripPlace[]
+  suggestions TripSuggestion[]
+
+  @@index([latitude, longitude])
+  @@index([categoryId])
+}
+
+model PlacePhoto {
+  id             Int      @id @default(autoincrement())
+  placeCacheId   Int
+  photoReference String
+  isPrimary      Boolean  @default(false)
+  width          Int?
+  height         Int?
+  createdAt      DateTime @default(now())
+
+  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+
+  @@index([placeCacheId])
+}
+
+model Tag {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  description String?
+  createdAt   DateTime @default(now())
+
+  placeTags PlaceTag[]
+}
+
+model PlaceTag {
+  placeCacheId Int
+  tagId        Int
+
+  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  tag        Tag        @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([placeCacheId, tagId])
+}
+
+model PlaceReview {
+  id           Int          @id @default(autoincrement())
+  userId       Int
+  placeCacheId Int
+  rating       Decimal      @db.Decimal(2, 1)
+  comment      String?
+  imageUrl     String?
+  status       ReviewStatus @default(ACTIVE)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, placeCacheId])
+  @@index([placeCacheId, createdAt])
+}
+
+model Favorite {
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  placeCacheId Int
+  createdAt    DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, placeCacheId])
+}
+
+// =====================================================
+// TRIP PLANNING
+// =====================================================
+
+model Trip {
+  id              Int            @id @default(autoincrement())
+  userId          Int
+  title           String         @db.VarChar(255)
+  description     String?
+  startDate       DateTime?
+  endDate         DateTime?
+  numberOfPeople  Int?
+  estimatedBudget Decimal?       @db.Decimal(12, 2)
+  estimatedCost   Decimal?       @db.Decimal(12, 2)
+  visibility      TripVisibility @default(PRIVATE)
+  status          TripStatus     @default(DRAFT)
+  freeAIEditLimit Int            @default(3)
+  usedAIEditCount Int            @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  days           TripDay[]
+  places         TripPlace[]
+  members        TripMember[]
+  invites        TripInvite[]
+  suggestions    TripSuggestion[]
+  conversations  Conversation[]
+  communityPosts CommunityPost[]
+  aiLogs         AIRecommendationLog[]
+  quotaLogs      TripQuotaLog[]
+
+  @@index([userId, status])
+}
+
+model TripDay {
+  id            Int       @id @default(autoincrement())
+  tripId        Int
+  dayNumber     Int
+  title         String?   @db.VarChar(255)
+  date          DateTime?
+  estimatedCost Decimal?  @db.Decimal(12, 2)
+  note          String?
+  createdAt     DateTime  @default(now())
+
+  trip   Trip        @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  places TripPlace[]
+
+  @@unique([tripId, dayNumber])
+}
+
+model TripPlace {
+  id             Int       @id @default(autoincrement())
+  tripDayId      Int
+  placeCacheId   Int
+  orderIndex     Int
+  arrivalTime    DateTime?
+  leaveTime      DateTime?
+  duration       Int?
+  estimatedCost  Decimal?  @db.Decimal(12, 2)
+  transportation String?   @db.VarChar(100)
+  note           String?
+  createdAt      DateTime  @default(now())
+
+  tripDay    TripDay    @relation(fields: [tripDayId], references: [id], onDelete: Cascade)
+  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  trip       Trip?      @relation(fields: [tripId], references: [id])
+  tripId     Int?
+
+  @@unique([tripDayId, orderIndex])
+}
+
+model TripMember {
+  id       Int              @id @default(autoincrement())
+  tripId   Int
+  userId   Int
+  status   TripMemberStatus @default(ACTIVE)
+  joinedAt DateTime         @default(now())
+
+  trip Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, userId])
+}
+
+model TripInvite {
+  id            Int          @id @default(autoincrement())
+  tripId        Int
+  inviterId     Int
+  invitedUserId Int?
+  email         String?      @db.VarChar(255)
+  token         String       @unique @db.VarChar(255)
+  status        InviteStatus @default(PENDING)
+  expiredAt     DateTime?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  trip        Trip  @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  inviter     User  @relation("Inviter", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitedUser User? @relation("InvitedUser", fields: [invitedUserId], references: [id], onDelete: SetNull)
+
+  @@index([tripId, status])
+  @@index([email, status])
+}
+
+model TripSuggestion {
+  id           Int              @id @default(autoincrement())
+  tripId       Int
+  placeCacheId Int
+  userId       Int
+  comment      String?
+  status       SuggestionStatus @default(PENDING)
+  createdAt    DateTime         @default(now())
+
+  trip       Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, placeCacheId, userId])
+  @@index([tripId, status])
+}
+
+// =====================================================
+// AI
+// =====================================================
+
+model Conversation {
+  id            Int                @id @default(autoincrement())
+  userId        Int
+  tripId        Int?
+  title         String?            @db.VarChar(255)
+  status        ConversationStatus @default(ACTIVE)
+  lastMessageAt DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip                 Trip?                 @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  messages             Message[]
+  airecommendationLogs AIRecommendationLog[]
+
+  @@index([userId, status])
+}
+
+model Message {
+  id             Int           @id @default(autoincrement())
+  conversationId Int
+  sender         MessageSender
+  messageType    MessageType   @default(TEXT)
+  content        String
+  inputTokens    Int?
+  outputTokens   Int?
+  model          String?       @db.VarChar(100)
+  responseTime   Int?
+  createdAt      DateTime      @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model AIRecommendationLog {
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  tripId         Int?
+  conversationId Int?
+  action         AIAction
+  prompt         String
+  response       String?
+  model          String?  @db.VarChar(100)
+  inputTokens    Int?
+  outputTokens   Int?
+  totalTokens    Int?
+  responseTime   Int?
+  success        Boolean
+  errorMessage   String?
+  createdAt      DateTime @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip         Trip?         @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+}
+
+// =====================================================
+// COMMUNITY
+// =====================================================
+
+model CommunityPost {
+  id           Int            @id @default(autoincrement())
+  userId       Int
+  tripId       Int?
+  title        String?        @db.VarChar(255)
+  content      String
+  coverImage   String?
+  visibility   PostVisibility @default(PUBLIC)
+  status       PostStatus     @default(ACTIVE)
+  likeCount    Int            @default(0)
+  commentCount Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip     Trip?     @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  comments Comment[]
+  likes    Like[]
+
+  @@index([userId, createdAt])
+}
+
+model Comment {
+  id              Int      @id @default(autoincrement())
+  postId          Int
+  userId          Int
+  parentCommentId Int?
+  content         String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  post          CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentComment Comment?      @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies       Comment[]     @relation("CommentReplies")
+
+  @@index([postId, createdAt])
+  @@index([userId])
+}
+
+model Like {
+  id        Int      @id @default(autoincrement())
+  postId    Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+  @@index([userId])
+}
+
+model Notification {
+  id            Int              @id @default(autoincrement())
+  userId        Int
+  senderId      Int?
+  type          NotificationType
+  referenceType ReferenceType?
+  referenceId   Int?
+  title         String           @db.VarChar(255)
+  content       String
+  isRead        Boolean          @default(false)
+  readAt        DateTime?
+  createdAt     DateTime         @default(now())
+
+  user   User  @relation("NotificationReceiver", fields: [userId], references: [id], onDelete: Cascade)
+  sender User? @relation("NotificationSender", fields: [senderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, isRead])
+  @@index([referenceType, referenceId])
+  @@index([senderId])
+}
+
+// =====================================================
+// BUSINESS & MONETIZATION
+// =====================================================
+
+model TripPackage {
+  id          Int             @id @default(autoincrement())
+  code        TripPackageCode
+  name        String          @unique @db.VarChar(100)
+  tripCount   Int
+  price       Decimal         @db.Decimal(12, 2)
+  description String?
+  isActive    Boolean         @default(true)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  payments Payment[]
+}
+
+model Payment {
+  id              Int            @id @default(autoincrement())
+  userId          Int
+  tripPackageId   Int
+  paymentType     PaymentType
+  amount          Decimal        @db.Decimal(12, 2)
+  paymentMethod   PaymentMethod?
+  transactionCode String         @unique @db.VarChar(255)
+  status          PaymentStatus
+  note            String?
+  paidAt          DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tripPackage   TripPackage    @relation(fields: [tripPackageId], references: [id], onDelete: Cascade)
+  tripQuotaLogs TripQuotaLog[]
+
+  @@index([userId])
+  @@index([paymentType])
+  @@index([status])
+}
+
+model TripQuotaLog {
+  id          Int         @id @default(autoincrement())
+  userId      Int
+  tripId      Int?
+  paymentId   Int?
+  action      QuotaAction
+  beforeTrips Int
+  changeTrips Int
+  afterTrips  Int
+  description String?
+  createdAt   DateTime    @default(now())
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip    Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  payment Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([tripId])
+  @@index([paymentId])
+}
