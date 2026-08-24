@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/immutability */
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
 import Animated, {

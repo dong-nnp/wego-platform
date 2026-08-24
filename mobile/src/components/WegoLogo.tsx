@@ -1,5 +1,5 @@
 import { StyleSheet, Text, View } from 'react-native';
-import { Colors, FontSize } from '@/lib/theme';
+import { Colors } from '@/lib/theme';
 
 interface WegoLogoProps {
   /** 'white' for dark backgrounds, 'blue' for light backgrounds */

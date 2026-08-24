@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -5,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DotIndicator } from '@/components/DotIndicator';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { SLIDE_1_CONTENT } from './data';
 
 export default function Slide1() {
   const goNext = () => router.push('/(onboarding)/slide-2');
@@ -12,7 +14,7 @@ export default function Slide1() {
 
   return (
     <ImageBackground
-      source={require('../../../assets/images/onboarding-1.png')}
+      source={require('../../../../assets/images/onboarding-1.png')}
       style={styles.bg}
       resizeMode="cover"
     >
@@ -36,32 +38,29 @@ export default function Slide1() {
         <View style={styles.content}>
           {/* AI Power badge */}
           <View style={styles.badge}>
-            <LinearGradient
-              colors={['#3079BE', '#9333EA']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.badgeGradient}
-            >
-              <Text style={styles.badgeText}>✦ AI POWER</Text>
-            </LinearGradient>
+            <View style={styles.badgeContainer}>
+              <Ionicons name="sparkles" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Text style={styles.badgeText}>AI POWER</Text>
+            </View>
           </View>
 
-          <Text style={styles.title}>Gợi ý điểm đến{'\n'}thông minh</Text>
-          <Text style={styles.description}>
-            Sử dụng AI để tìm kiếm những địa điểm du lịch hoàn hảo nhất dành riêng cho bạn.
-          </Text>
+          <Text style={styles.title}>{SLIDE_1_CONTENT.title}</Text>
+          <Text style={styles.description}>{SLIDE_1_CONTENT.description}</Text>
 
           {/* Navigation row */}
           <View style={styles.navRow}>
             <DotIndicator total={3} current={0} variant="white" />
             <Pressable style={styles.nextBtn} onPress={goNext}>
               <LinearGradient
-                colors={['#3079BE', '#0060A9']}
+                colors={['#1E293B', '#0F172A']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.nextBtnGradient}
               >
-                <Text style={styles.nextBtnText}>Tiếp tục →</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.nextBtnText}>Tiếp tục</Text>
+                  <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+                </View>
               </LinearGradient>
             </Pressable>
           </View>
@@ -107,10 +106,15 @@ const styles = StyleSheet.create({
   badge: {
     alignSelf: 'flex-start',
   },
-  badgeGradient: {
+  badgeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: Spacing.md,
     paddingVertical: 5,
     borderRadius: BorderRadius.full,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
   },
   badgeText: {
     color: Colors.white,

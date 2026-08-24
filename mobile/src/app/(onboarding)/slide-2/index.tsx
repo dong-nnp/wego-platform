@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -5,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DotIndicator } from '@/components/DotIndicator';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { SLIDE_2_CONTENT } from './data';
 
 export default function Slide2() {
   const goNext = () => router.push('/(onboarding)/slide-3');
@@ -12,7 +14,7 @@ export default function Slide2() {
 
   return (
     <ImageBackground
-      source={require('../../../assets/images/onboarding-2.png')}
+      source={require('../../../../assets/images/onboarding-2.png')}
       style={styles.bg}
       resizeMode="cover"
     >
@@ -33,21 +35,22 @@ export default function Slide2() {
 
         {/* Bottom content */}
         <View style={styles.content}>
-          <Text style={styles.title}>Lên kế hoạch{'\n'}cùng bạn bè</Text>
-          <Text style={styles.description}>
-            Mời bạn bè tham gia, cùng nhau lựa chọn địa điểm và chia sẻ niềm vui trong mọi hành trình.
-          </Text>
+          <Text style={styles.title}>{SLIDE_2_CONTENT.title}</Text>
+          <Text style={styles.description}>{SLIDE_2_CONTENT.description}</Text>
 
           <View style={styles.navRow}>
             <DotIndicator total={3} current={1} variant="white" />
             <Pressable style={styles.nextBtn} onPress={goNext}>
               <LinearGradient
-                colors={['#3079BE', '#0060A9']}
+                colors={['#1E293B', '#0F172A']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={styles.nextBtnGradient}
               >
-                <Text style={styles.nextBtnText}>Tiếp tục →</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.nextBtnText}>Tiếp tục</Text>
+                  <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+                </View>
               </LinearGradient>
             </Pressable>
           </View>

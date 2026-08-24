@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -14,6 +15,7 @@ import { FormInput } from '@/components/FormInput';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { RESET_PASSWORD_LABELS } from './data';
 
 export default function ResetPasswordScreen() {
   const [password, setPassword] = useState('');
@@ -45,7 +47,7 @@ export default function ResetPasswordScreen() {
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backIcon}>←</Text>
+            <Ionicons name="arrow-back" size={20} color="#1E293B" />
           </Pressable>
 
           <View style={styles.logoSection}>
@@ -54,7 +56,7 @@ export default function ResetPasswordScreen() {
 
           <View style={styles.card}>
             <View style={styles.iconWrapper}>
-              <Text style={styles.icon}>🔑</Text>
+              <Ionicons name="key-outline" size={32} color="#1E293B" />
             </View>
 
             <Text style={styles.title}>Đặt mật khẩu mới</Text>
@@ -103,12 +105,12 @@ export default function ResetPasswordScreen() {
                   ))}
                   <Text style={styles.strengthLabel}>
                     {password.length < 4
-                      ? 'Yếu'
+                      ? RESET_PASSWORD_LABELS.strength[0]
                       : password.length < 6
-                        ? 'Trung bình'
+                        ? RESET_PASSWORD_LABELS.strength[1]
                         : password.length < 8
-                          ? 'Khá'
-                          : 'Mạnh'}
+                          ? RESET_PASSWORD_LABELS.strength[2]
+                          : RESET_PASSWORD_LABELS.strength[3]}
                   </Text>
                 </View>
               )}

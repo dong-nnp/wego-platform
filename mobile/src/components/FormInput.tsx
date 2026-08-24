@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
@@ -37,6 +38,19 @@ export function FormInput({
         ? 'number-pad'
         : 'default';
 
+  const renderIcon = () => {
+    switch (type) {
+      case 'email':
+        return <Ionicons name="mail-outline" size={18} color="#64748B" />;
+      case 'password':
+        return <Ionicons name="lock-closed-outline" size={18} color="#64748B" />;
+      case 'phone':
+        return <Ionicons name="call-outline" size={18} color="#64748B" />;
+      default:
+        return <Ionicons name="person-outline" size={18} color="#64748B" />;
+    }
+  };
+
   return (
     <View style={styles.wrapper}>
       <View style={styles.labelRow}>
@@ -56,9 +70,9 @@ export function FormInput({
         ]}
       >
         {/* Left icon */}
-        <Text style={styles.icon}>
-          {type === 'email' ? '✉' : type === 'password' ? '🔒' : type === 'phone' ? '📱' : '👤'}
-        </Text>
+        <View style={styles.iconContainer}>
+          {renderIcon()}
+        </View>
 
         <TextInput
           style={[styles.input, isOtp && styles.otpInput]}
@@ -78,7 +92,11 @@ export function FormInput({
         {/* Password toggle */}
         {isPassword && (
           <Pressable onPress={() => setSecure((v) => !v)} style={styles.toggleBtn}>
-            <Text style={styles.toggleIcon}>{secure ? '👁' : '🙈'}</Text>
+            <Ionicons
+              name={secure ? 'eye-outline' : 'eye-off-outline'}
+              size={18}
+              color="#64748B"
+            />
           </Pressable>
         )}
       </View>
@@ -125,9 +143,9 @@ const styles = StyleSheet.create({
   inputError: {
     borderColor: Colors.error,
   },
-  icon: {
-    fontSize: 16,
-    opacity: 0.6,
+  iconContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     flex: 1,
@@ -143,10 +161,8 @@ const styles = StyleSheet.create({
   },
   toggleBtn: {
     padding: Spacing.xs,
-  },
-  toggleIcon: {
-    fontSize: 16,
-    opacity: 0.6,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   errorText: {
     fontSize: FontSize.xs,

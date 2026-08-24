@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
   Image,
@@ -10,45 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-
-const INITIAL_HISTORY = [
-  'Phú Quốc 4 ngày 3 đêm',
-  'Khách sạn view biển Vũng Tàu',
-  'Tour trekking Hà Giang',
-];
-
-const SUGGESTIONS = [
-  { label: 'Đà Lạt', trend: true },
-  { label: 'Cắm trại', trend: false },
-  { label: 'Hải sản', trend: false },
-  { label: 'Cà phê view đẹp', trend: false },
-  { label: 'Staycation', trend: false },
-  { label: 'Phố cổ Hội An', trend: false },
-];
-
-const POPULAR_PLACES = [
-  {
-    id: '1',
-    name: 'Đà Lạt',
-    searchCount: '1.2k+ lượt tìm kiếm',
-    image: 'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=500&auto=format&fit=crop',
-    isLarge: true,
-  },
-  {
-    id: '2',
-    name: 'Phú Quốc',
-    searchCount: '980+ lượt tìm kiếm',
-    image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
-    isLarge: false,
-  },
-  {
-    id: '3',
-    name: 'Hội An',
-    searchCount: '850+ lượt tìm kiếm',
-    image: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=500&auto=format&fit=crop',
-    isLarge: false,
-  },
-];
+import { INITIAL_HISTORY, SUGGESTIONS, POPULAR_PLACES } from './data';
 
 export default function SearchScreen() {
   const [searchQuery, setSearchQuery] = useState('Đà Lạt');
@@ -67,7 +30,7 @@ export default function SearchScreen() {
       {/* Search Header */}
       <View style={styles.header}>
         <View style={styles.searchBar}>
-          <Text style={styles.searchIcon}>🔍</Text>
+          <Ionicons name="search-outline" size={18} color="#94A3B8" style={{ marginRight: Spacing.xs }} />
           <TextInput
             style={styles.input}
             value={searchQuery}
@@ -77,7 +40,7 @@ export default function SearchScreen() {
           />
           {searchQuery.length > 0 && (
             <Pressable onPress={() => setSearchQuery('')} style={styles.clearBtn}>
-              <Text style={styles.clearIcon}>✕</Text>
+              <Ionicons name="close-circle" size={16} color="#94A3B8" />
             </Pressable>
           )}
         </View>
@@ -87,7 +50,10 @@ export default function SearchScreen() {
         {/* Filters */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterContainer}>
           <Pressable style={[styles.filterChip, styles.filterChipActive]}>
-            <Text style={[styles.filterText, styles.filterTextActive]}>⚙️ Lọc</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons name="options-outline" size={14} color="#FFFFFF" />
+              <Text style={[styles.filterText, styles.filterTextActive]}>Lọc</Text>
+            </View>
           </Pressable>
           <Pressable style={styles.filterChip}>
             <Text style={styles.filterText}>Địa điểm</Text>
@@ -113,11 +79,11 @@ export default function SearchScreen() {
               {history.map((item, index) => (
                 <View key={item} style={styles.historyItem}>
                   <View style={styles.historyLeft}>
-                    <Text style={styles.historyIcon}>🕒</Text>
+                    <Ionicons name="time-outline" size={16} color="#94A3B8" />
                     <Text style={styles.historyText} numberOfLines={1}>{item}</Text>
                   </View>
                   <Pressable onPress={() => removeHistoryItem(index)} style={styles.historyDelete}>
-                    <Text style={styles.historyDeleteText}>✕</Text>
+                    <Ionicons name="close" size={16} color="#94A3B8" />
                   </Pressable>
                 </View>
               ))}
@@ -138,14 +104,17 @@ export default function SearchScreen() {
                 ]}
                 onPress={() => setSearchQuery(item.label)}
               >
-                <Text
-                  style={[
-                    styles.suggestionLabel,
-                    item.trend && styles.suggestionLabelActive,
-                  ]}
-                >
-                  {item.trend ? `📈 ${item.label}` : item.label}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  {item.trend && <Ionicons name="trending-up" size={14} color="#1E293B" />}
+                  <Text
+                    style={[
+                      styles.suggestionLabel,
+                      item.trend && styles.suggestionLabelActive,
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                </View>
               </Pressable>
             ))}
           </View>

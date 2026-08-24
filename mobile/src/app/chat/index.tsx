@@ -1,3 +1,5 @@
+/* eslint-disable react-hooks/purity */
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRef, useState } from 'react';
 import {
@@ -13,24 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-
-interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  time: string;
-}
-
-const INITIAL_MESSAGES: Message[] = [
-  {
-    id: '1',
-    role: 'assistant',
-    text: 'Xin chào! Tôi là trợ lý AI của WeGo 🌟\n\nTôi có thể giúp bạn:\n• Gợi ý địa điểm du lịch\n• Lên kế hoạch hành trình\n• Ước tính chi phí chuyến đi\n\nBạn muốn đến đâu?',
-    time: 'Vừa xong',
-  },
-];
-
-const SUGGESTIONS = ['Gợi ý 3 ngày ở Đà Nẵng', 'Địa điểm check-in Hà Nội', 'Chi phí đi Phú Quốc'];
+import { Message, INITIAL_MESSAGES, SUGGESTIONS } from './data';
 
 export default function ChatScreen() {
   const [messages, setMessages] = useState<Message[]>(INITIAL_MESSAGES);
@@ -58,7 +43,7 @@ export default function ChatScreen() {
     const aiMsg: Message = {
       id: (Date.now() + 1).toString(),
       role: 'assistant',
-      text: `Tôi đã hiểu yêu cầu của bạn về "${msg}". Đây là một số gợi ý:\n\n📍 Địa điểm nổi bật\n🏨 Khách sạn phù hợp\n🍜 Ẩm thực đặc sắc\n\nBạn muốn biết thêm chi tiết về điểm nào?`,
+      text: `Tôi đã hiểu yêu cầu của bạn về "${msg}". Đây là một số gợi ý:\n\n• Địa điểm nổi bật\n• Khách sạn phù hợp\n• Ẩm thực đặc sắc\n\nBạn muốn biết thêm chi tiết về điểm nào?`,
       time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
     };
     setMessages((prev) => [...prev, aiMsg]);
@@ -69,10 +54,10 @@ export default function ChatScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       {/* Header */}
-      <LinearGradient colors={[Colors.navy, Colors.blue600]} style={styles.header}>
+      <LinearGradient colors={['#1E293B', '#0F172A']} style={styles.header}>
         <View style={styles.headerContent}>
           <View style={styles.aiAvatar}>
-            <Text style={styles.aiAvatarIcon}>🤖</Text>
+            <Ionicons name="sparkles" size={16} color="#FFFFFF" />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.headerTitle}>Trợ lý AI WeGo</Text>
@@ -105,7 +90,7 @@ export default function ChatScreen() {
             >
               {msg.role === 'assistant' && (
                 <View style={styles.avatar}>
-                  <Text style={{ fontSize: 16 }}>🤖</Text>
+                  <Ionicons name="sparkles" size={14} color="#1E293B" />
                 </View>
               )}
               <View style={[styles.bubble, msg.role === 'user' ? styles.bubbleUser : styles.bubbleAi]}>
@@ -123,7 +108,7 @@ export default function ChatScreen() {
           {loading && (
             <View style={styles.messageRow}>
               <View style={styles.avatar}>
-                <Text style={{ fontSize: 16 }}>🤖</Text>
+                <Ionicons name="sparkles" size={14} color="#1E293B" />
               </View>
               <View style={[styles.bubble, styles.bubbleAi, styles.typingBubble]}>
                 <View style={styles.typingDots}>
@@ -169,10 +154,10 @@ export default function ChatScreen() {
             disabled={!input.trim() || loading}
           >
             <LinearGradient
-              colors={input.trim() ? ['#3079BE', '#0060A9'] : [Colors.blue100, Colors.blue100]}
+              colors={input.trim() ? ['#1E293B', '#0F172A'] : [Colors.blue100, Colors.blue100]}
               style={styles.sendBtnGradient}
             >
-              <Text style={styles.sendIcon}>↑</Text>
+              <Ionicons name="arrow-up" size={18} color={input.trim() ? '#FFFFFF' : '#94A3B8'} />
             </LinearGradient>
           </Pressable>
         </View>

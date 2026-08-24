@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
@@ -11,13 +12,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-
-const OTP_LENGTH = 6;
+import { OTP_CONFIG } from './data';
 
 export default function OtpScreen() {
-  const [otp, setOtp] = useState<string[]>(Array(OTP_LENGTH).fill(''));
+  const [otp, setOtp] = useState<string[]>(Array(OTP_CONFIG.length).fill(''));
   const [loading, setLoading] = useState(false);
-  const [countdown, setCountdown] = useState(59);
+  const [countdown, setCountdown] = useState(OTP_CONFIG.initialCountdown);
   const inputRefs = useRef<(TextInput | null)[]>([]);
 
   const handleChange = (val: string, idx: number) => {
@@ -26,7 +26,7 @@ export default function OtpScreen() {
     newOtp[idx] = digit;
     setOtp(newOtp);
     // Auto advance
-    if (digit && idx < OTP_LENGTH - 1) {
+    if (digit && idx < OTP_CONFIG.length - 1) {
       inputRefs.current[idx + 1]?.focus();
     }
   };
@@ -39,7 +39,7 @@ export default function OtpScreen() {
 
   const handleVerify = async () => {
     const code = otp.join('');
-    if (code.length < OTP_LENGTH) return;
+    if (code.length < OTP_CONFIG.length) return;
     setLoading(true);
     await new Promise((r) => setTimeout(r, 1000));
     setLoading(false);
@@ -51,7 +51,7 @@ export default function OtpScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <Pressable onPress={() => router.back()} style={styles.backBtn}>
-        <Text style={styles.backIcon}>←</Text>
+        <Ionicons name="arrow-back" size={20} color="#1E293B" />
       </Pressable>
 
       <View style={styles.container}>
@@ -61,7 +61,7 @@ export default function OtpScreen() {
 
         <View style={styles.card}>
           <View style={styles.iconWrapper}>
-            <Text style={styles.icon}>📱</Text>
+            <Ionicons name="phone-portrait-outline" size={32} color="#1E293B" />
           </View>
 
           <Text style={styles.title}>Xác thực OTP</Text>
@@ -100,7 +100,7 @@ export default function OtpScreen() {
             {countdown > 0 ? (
               <Text style={styles.countdown}>Gửi lại sau {countdown}s</Text>
             ) : (
-              <Pressable onPress={() => setCountdown(59)}>
+              <Pressable onPress={() => setCountdown(OTP_CONFIG.initialCountdown)}>
                 <Text style={styles.resendLink}>Gửi lại</Text>
               </Pressable>
             )}

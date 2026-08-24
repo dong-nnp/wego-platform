@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -14,6 +15,7 @@ import { FormInput } from '@/components/FormInput';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+import { FORGOT_PASSWORD_PLACEHOLDER } from './data';
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
@@ -39,7 +41,7 @@ export default function ForgotPasswordScreen() {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {/* Back button */}
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Text style={styles.backIcon}>←</Text>
+            <Ionicons name="arrow-back" size={20} color="#1E293B" />
           </Pressable>
 
           <View style={styles.logoSection}>
@@ -49,7 +51,7 @@ export default function ForgotPasswordScreen() {
           <View style={styles.card}>
             {/* Icon */}
             <View style={styles.iconWrapper}>
-              <Text style={styles.icon}>🔐</Text>
+              <Ionicons name="lock-closed-outline" size={32} color="#1E293B" />
             </View>
 
             <Text style={styles.title}>Quên mật khẩu?</Text>
@@ -61,13 +63,13 @@ export default function ForgotPasswordScreen() {
               label="Email"
               value={email}
               onChangeText={setEmail}
-              placeholder="name@example.com"
+              placeholder={FORGOT_PASSWORD_PLACEHOLDER.email}
               type="email"
               autoFocus
             />
 
             <PrimaryButton
-              label={sent ? '✓ Đã gửi' : 'Gửi mã xác thực'}
+              label={sent ? 'Đã gửi mã' : 'Gửi mã xác thực'}
               onPress={handleSend}
               loading={loading}
               disabled={sent}
@@ -75,7 +77,10 @@ export default function ForgotPasswordScreen() {
             />
 
             <Pressable onPress={() => router.back()} style={styles.backRow}>
-              <Text style={styles.backText}>← Quay lại đăng nhập</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="arrow-back" size={14} color={Colors.textMuted} />
+                <Text style={styles.backText}>Quay lại đăng nhập</Text>
+              </View>
             </Pressable>
           </View>
         </ScrollView>

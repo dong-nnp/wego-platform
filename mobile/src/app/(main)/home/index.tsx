@@ -1,3 +1,5 @@
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import {
   Image,
@@ -10,84 +12,17 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-
-const FILTER_CATEGORIES = [
-  { label: 'Tất cả', active: true },
-  { label: 'Biển đảo', icon: '🏝️', active: false },
-  { label: 'Thành phố', icon: '🏢', active: false },
-  { label: 'Thiên nhiên', icon: '🌲', active: false },
-];
-
-const AI_SUGGESTIONS = [
-  {
-    id: '1',
-    badge: 'AI Hợp nhất',
-    title: 'Đà Lạt mộng mơ',
-    desc: "Dựa trên sở thích 'Chữa lành' và 'Cà phê' của bạn...",
-    price: '3.200.000đ/khách',
-    rating: '4.9',
-    image: 'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=500&auto=format&fit=crop',
-  },
-  {
-    id: '2',
-    badge: 'Xu hướng',
-    title: 'Phú Quốc nắng gió',
-    desc: 'Khám phá thiên đường đảo ngọc đầy nắng...',
-    price: '5.500.000đ/khách',
-    rating: '4.8',
-    image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
-  },
-];
-
-const POPULAR_PLACES = [
-  {
-    id: '1',
-    name: 'Vịnh Hạ Long',
-    tag: 'DI SẢN THẾ GIỚI',
-    image: 'https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?w=800&auto=format&fit=crop',
-    isLarge: true,
-  },
-  {
-    id: '2',
-    name: 'Hội An',
-    image: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=500&auto=format&fit=crop',
-    isLarge: false,
-  },
-  {
-    id: '3',
-    name: 'Sài Gòn',
-    image: 'https://images.unsplash.com/photo-1509060464153-4466739f78ad?w=500&auto=format&fit=crop',
-    isLarge: false,
-  },
-];
-
-const COMMUNITY_PLANS = [
-  {
-    id: '1',
-    title: 'Đà Nẵng Tour',
-    tag: 'Ẩm thực',
-    info: '3 ngày • 12 địa điểm',
-    joinedText: '+120 người tham gia',
-    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=500&auto=format&fit=crop',
-    tagColor: '#D1FAE5',
-    tagTextColor: '#065F46',
-  },
-  {
-    id: '2',
-    title: 'Đà Lạt Tour',
-    tag: 'Khám phá',
-    info: '5 ngày • 5 địa điểm',
-    joinedText: '+85 người tham gia',
-    image: 'https://images.unsplash.com/photo-1501555088652-021faa106b9b?w=500&auto=format&fit=crop',
-    tagColor: '#DBEAFE',
-    tagTextColor: '#1E40AF',
-  },
-];
+import {
+  FILTER_CATEGORIES,
+  AI_SUGGESTIONS,
+  POPULAR_PLACES,
+  COMMUNITY_PLANS,
+} from './data';
 
 export default function HomeScreen() {
-  const goToPlace = (id: string) => router.push('/(main)/place-detail');
-  const goToSearch = () => router.push('/(main)/search');
-  const goToChat = () => router.push('/(main)/chat');
+  const goToPlace = (id: string) => router.push('/place-detail');
+  const goToSearch = () => router.push('/search');
+  const goToChat = () => router.push('/chat');
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -95,11 +30,8 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn} onPress={goToChat}>
-            <Text style={styles.headerIcon}>💬</Text>
-          </Pressable>
           <Pressable style={styles.iconBtn}>
-            <Text style={styles.headerIcon}>🔔</Text>
+            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
           <Image
             source={{ uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' }}
@@ -112,10 +44,10 @@ export default function HomeScreen() {
         {/* Search Bar */}
         <View style={styles.searchSection}>
           <Pressable style={styles.searchBar} onPress={goToSearch}>
-            <Text style={styles.searchIcon}>🔍</Text>
+            <Ionicons name="search-outline" size={18} color="#94A3B8" style={{ marginRight: Spacing.xs }} />
             <Text style={styles.searchPlaceholder}>Bạn muốn đi đâu hôm nay?</Text>
             <Pressable style={styles.aiSparklesBtn} onPress={goToChat}>
-              <Text style={styles.aiSparklesIcon}>✨</Text>
+              <Ionicons name="sparkles" size={16} color="#FFFFFF" />
             </Pressable>
           </Pressable>
         </View>
@@ -127,9 +59,19 @@ export default function HomeScreen() {
               key={cat.label}
               style={[styles.filterChip, cat.active && styles.filterChipActive]}
             >
-              <Text style={[styles.filterText, cat.active && styles.filterTextActive]}>
-                {cat.icon ? `${cat.icon} ` : ''}{cat.label}
-              </Text>
+              <View style={styles.filterChipContent}>
+                {cat.icon && (
+                  <Ionicons
+                    name={cat.icon as any}
+                    size={14}
+                    color={cat.active ? '#FFFFFF' : '#475569'}
+                    style={{ marginRight: 5 }}
+                  />
+                )}
+                <Text style={[styles.filterText, cat.active && styles.filterTextActive]}>
+                  {cat.label}
+                </Text>
+              </View>
             </Pressable>
           ))}
         </ScrollView>
@@ -151,14 +93,18 @@ export default function HomeScreen() {
               <Pressable key={tour.id} style={styles.aiCard} onPress={goToChat}>
                 <Image source={{ uri: tour.image }} style={styles.aiImage} />
                 <View style={styles.aiBadgeContainer}>
-                  <Text style={styles.aiBadgeText}>⚡ {tour.badge}</Text>
+                  <Ionicons name="flash" size={10} color="#1E293B" style={{ marginRight: 2 }} />
+                  <Text style={styles.aiBadgeText}>{tour.badge}</Text>
                 </View>
                 <View style={styles.aiInfo}>
                   <Text style={styles.aiTitle}>{tour.title}</Text>
                   <Text style={styles.aiDesc} numberOfLines={2}>{tour.desc}</Text>
                   <View style={styles.aiFooter}>
                     <Text style={styles.aiPrice}>{tour.price}</Text>
-                    <Text style={styles.aiRating}>⭐ {tour.rating}</Text>
+                    <View style={styles.ratingRow}>
+                      <Ionicons name="star" size={12} color="#F59E0B" />
+                      <Text style={styles.aiRating}>{tour.rating}</Text>
+                    </View>
                   </View>
                 </View>
               </Pressable>
@@ -216,7 +162,7 @@ export default function HomeScreen() {
                   <Text style={styles.communityTitle}>{plan.title}</Text>
                   <Text style={styles.communityJoined}>{plan.joinedText}</Text>
                 </View>
-                <Text style={styles.arrowIcon}>›</Text>
+                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
               </Pressable>
             ))}
           </View>
@@ -225,9 +171,17 @@ export default function HomeScreen() {
         <View style={{ height: Spacing.xxl }} />
       </ScrollView>
 
-      {/* FAB */}
-      <Pressable style={styles.fab} onPress={() => router.push('/(main)/trip')}>
-        <Text style={styles.fabIcon}>+</Text>
+      {/* Extended FAB: Trợ lý Wego */}
+      <Pressable style={styles.fab} onPress={goToChat}>
+        <LinearGradient
+          colors={['#1E293B', '#0F172A']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={styles.fabGradient}
+        >
+          <Ionicons name="sparkles" size={15} color="#FFFFFF" />
+          <Text style={styles.fabText}>Trợ lý Wego</Text>
+        </LinearGradient>
       </Pressable>
     </SafeAreaView>
   );
@@ -323,12 +277,16 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
-    borderColor: Colors.blue100,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
   },
   filterChipActive: {
-    backgroundColor: Colors.blue500,
-    borderColor: Colors.blue500,
+    backgroundColor: '#1E293B',
+    borderColor: '#1E293B',
+  },
+  filterChipContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   filterText: {
     fontSize: FontSize.sm,
@@ -421,6 +379,11 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '800',
     color: Colors.blue500,
+  },
+  ratingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
   },
   aiRating: {
     fontSize: FontSize.xs,
@@ -558,18 +521,26 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: Spacing.lg,
     right: Spacing.lg,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: Colors.blue500,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: BorderRadius.full,
+    overflow: 'hidden',
     ...Shadow.button,
+    elevation: 8,
+  },
+  fabGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    gap: 6,
+    borderRadius: BorderRadius.full,
   },
   fabIcon: {
+    fontSize: 16,
+  },
+  fabText: {
     color: Colors.white,
-    fontSize: 28,
-    fontWeight: '300',
-    marginTop: -2,
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
 });

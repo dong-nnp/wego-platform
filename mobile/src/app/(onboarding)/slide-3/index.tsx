@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -6,6 +7,7 @@ import { DotIndicator } from '@/components/DotIndicator';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { markOnboardingDone } from '@/lib/storage';
+import { SLIDE_3_CONTENT } from './data';
 
 export default function Slide3() {
   const goStart = async () => {
@@ -17,7 +19,7 @@ export default function Slide3() {
 
   return (
     <ImageBackground
-      source={require('../../../assets/images/onboarding-3.png')}
+      source={require('../../../../assets/images/onboarding-3.png')}
       style={styles.bg}
       resizeMode="cover"
     >
@@ -37,20 +39,14 @@ export default function Slide3() {
         <View style={styles.content}>
           {/* AI Power badge */}
           <View style={styles.badge}>
-            <LinearGradient
-              colors={['#3079BE', '#9333EA']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.badgeGradient}
-            >
-              <Text style={styles.badgeText}>✦ AI POWER</Text>
-            </LinearGradient>
+            <View style={styles.badgeContainer}>
+              <Ionicons name="sparkles" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Text style={styles.badgeText}>AI POWER</Text>
+            </View>
           </View>
 
-          <Text style={styles.title}>Lịch trình thông minh{'\n'}tối ưu nhất</Text>
-          <Text style={styles.description}>
-            Để AI sắp xếp lịch trình hợp lý nhất, giúp bạn tiết kiệm thời gian và tận hưởng chuyến đi trọn vẹn.
-          </Text>
+          <Text style={styles.title}>{SLIDE_3_CONTENT.title}</Text>
+          <Text style={styles.description}>{SLIDE_3_CONTENT.description}</Text>
 
           <View style={styles.navRow}>
             <DotIndicator total={3} current={2} variant="white" />
@@ -59,12 +55,15 @@ export default function Slide3() {
           {/* CTA button */}
           <Pressable style={styles.startBtn} onPress={goStart}>
             <LinearGradient
-              colors={['#3079BE', '#0060A9']}
+              colors={['#1E293B', '#0F172A']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.startBtnGradient}
             >
-              <Text style={styles.startBtnText}>Bắt đầu ngay →</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={styles.startBtnText}>Bắt đầu ngay</Text>
+                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+              </View>
             </LinearGradient>
           </Pressable>
 
@@ -93,10 +92,15 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   badge: { alignSelf: 'flex-start' },
-  badgeGradient: {
+  badgeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: Spacing.md,
     paddingVertical: 5,
     borderRadius: BorderRadius.full,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.25)',
   },
   badgeText: {
     color: Colors.white,

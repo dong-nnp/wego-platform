@@ -41,7 +41,7 @@ export async function setAuthToken(token: string): Promise<void> {
 
 export async function clearAuth(): Promise<void> {
   try {
-    await AsyncStorage.multiRemove([KEYS.AUTH_TOKEN, KEYS.USER_PROFILE]);
+    await AsyncStorage.multiRemove([KEYS.AUTH_TOKEN, KEYS.USER_PROFILE, KEYS.ONBOARDING_DONE]);
   } catch {
     // silent fail
   }

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
   Image,
@@ -9,61 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-
-const TOURS = [
-  {
-    id: '1',
-    title: 'Đà Lạt Tour',
-    duration: '4 Ngày 3 Đêm',
-    location: 'Lâm Đồng, Việt Nam',
-    price: '4.5tr đ',
-    priceType: 'TRỌN GÓI',
-    coverImage: 'https://images.unsplash.com/photo-1448375240586-882707db888b?w=800&auto=format&fit=crop',
-    author: {
-      name: 'Minh Anh',
-      avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop',
-    },
-    likes: '1.2k',
-    copies: '450',
-    isGridImage: false,
-  },
-  {
-    id: '2',
-    title: 'Hoài niệm Hội An 3 ngày',
-    duration: '3 Ngày 2 Đêm',
-    location: 'Quảng Nam, Việt Nam',
-    price: '2.8tr đ',
-    priceType: 'CHI PHÍ LẺ',
-    gridImages: {
-      left: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=500&auto=format&fit=crop',
-      topRight: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=500&auto=format&fit=crop',
-      bottomRight: 'https://images.unsplash.com/photo-1616422285623-13ff0162193c?w=500&auto=format&fit=crop',
-    },
-    author: {
-      name: 'Lê Nam',
-      avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=100&auto=format&fit=crop',
-    },
-    likes: '890',
-    copies: '312',
-    isGridImage: true,
-  },
-  {
-    id: '3',
-    title: 'Chinh phục đỉnh Fansipan',
-    duration: '5 Ngày 4 Đêm',
-    location: 'Sapa, Lào Cai',
-    price: '5.2tr đ',
-    priceType: 'TRỌN GÓI',
-    coverImage: 'https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop',
-    author: {
-      name: 'Thảo Linh',
-      avatar: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=100&auto=format&fit=crop',
-    },
-    likes: '2.5k',
-    copies: '1.1k',
-    isGridImage: false,
-  },
-];
+import { TOURS } from './data';
 
 export default function CommunityScreen() {
   const [activeFilter, setActiveFilter] = useState('all');
@@ -75,10 +22,10 @@ export default function CommunityScreen() {
         <Text style={styles.headerTitle}>Cộng đồng</Text>
         <View style={styles.headerRight}>
           <Pressable style={styles.iconBtn}>
-            <Text style={styles.headerIcon}>💬</Text>
+            <Ionicons name="chatbubbles-outline" size={18} color="#1E293B" />
           </Pressable>
           <Pressable style={styles.iconBtn}>
-            <Text style={styles.headerIcon}>🔔</Text>
+            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
           <Image
             source={{ uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' }}
@@ -94,19 +41,28 @@ export default function CommunityScreen() {
             onPress={() => setActiveFilter('all')}
             style={[styles.filterChip, activeFilter === 'all' && styles.filterChipActive]}
           >
-            <Text style={[styles.filterText, activeFilter === 'all' && styles.filterTextActive]}>🧭 Tất cả</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons name="compass-outline" size={14} color={activeFilter === 'all' ? '#FFFFFF' : '#475569'} />
+              <Text style={[styles.filterText, activeFilter === 'all' && styles.filterTextActive]}>Tất cả</Text>
+            </View>
           </Pressable>
           <Pressable
             onPress={() => setActiveFilter('nature')}
             style={[styles.filterChip, activeFilter === 'nature' && styles.filterChipActive]}
           >
-            <Text style={[styles.filterText, activeFilter === 'nature' && styles.filterTextActive]}>🌲 Thiên nhiên</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons name="leaf-outline" size={14} color={activeFilter === 'nature' ? '#FFFFFF' : '#475569'} />
+              <Text style={[styles.filterText, activeFilter === 'nature' && styles.filterTextActive]}>Thiên nhiên</Text>
+            </View>
           </Pressable>
           <Pressable
             onPress={() => setActiveFilter('food')}
             style={[styles.filterChip, activeFilter === 'food' && styles.filterChipActive]}
           >
-            <Text style={[styles.filterText, activeFilter === 'food' && styles.filterTextActive]}>🍴 Ẩm thực</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons name="restaurant-outline" size={14} color={activeFilter === 'food' ? '#FFFFFF' : '#475569'} />
+              <Text style={[styles.filterText, activeFilter === 'food' && styles.filterTextActive]}>Ẩm thực</Text>
+            </View>
           </Pressable>
         </ScrollView>
 
@@ -127,10 +83,11 @@ export default function CommunityScreen() {
                   {/* Floating Elements on Grid */}
                   <View style={styles.cardHeaderOverlay}>
                     <View style={styles.durationBadge}>
-                      <Text style={styles.durationText}>🕒 {tour.duration}</Text>
+                      <Ionicons name="time-outline" size={12} color="#1E293B" style={{ marginRight: 3 }} />
+                      <Text style={styles.durationText}>{tour.duration}</Text>
                     </View>
                     <Pressable style={styles.heartBtn}>
-                      <Text style={styles.heartIcon}>❤️</Text>
+                      <Ionicons name="heart" size={16} color="#EF4444" />
                     </Pressable>
                   </View>
                 </View>
@@ -139,10 +96,11 @@ export default function CommunityScreen() {
                   <Image source={{ uri: tour.coverImage }} style={styles.coverImage} />
                   <View style={styles.cardHeaderOverlay}>
                     <View style={styles.durationBadge}>
-                      <Text style={styles.durationText}>🕒 {tour.duration}</Text>
+                      <Ionicons name="time-outline" size={12} color="#1E293B" style={{ marginRight: 3 }} />
+                      <Text style={styles.durationText}>{tour.duration}</Text>
                     </View>
                     <Pressable style={styles.heartBtn}>
-                      <Text style={styles.heartIcon}>❤️</Text>
+                      <Ionicons name="heart" size={16} color="#EF4444" />
                     </Pressable>
                   </View>
                 </View>
@@ -153,7 +111,10 @@ export default function CommunityScreen() {
                 <View style={styles.cardBodyTop}>
                   <View style={styles.titleCol}>
                     <Text style={styles.tourTitle}>{tour.title}</Text>
-                    <Text style={styles.tourLocation}>📍 {tour.location}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                      <Ionicons name="location-outline" size={13} color={Colors.textMuted} />
+                      <Text style={styles.tourLocation}>{tour.location}</Text>
+                    </View>
                   </View>
                   <View style={styles.priceCol}>
                     <Text style={styles.tourPrice}>{tour.price}</Text>
@@ -168,14 +129,21 @@ export default function CommunityScreen() {
                     <Text style={styles.authorName}>{tour.author.name}</Text>
                   </View>
                   <View style={styles.authorStats}>
-                    <Text style={styles.statText}>🤍 {tour.likes}</Text>
-                    <Text style={styles.statText}>🖨️ {tour.copies}</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                      <Ionicons name="heart-outline" size={13} color={Colors.textMuted} />
+                      <Text style={styles.statText}>{tour.likes}</Text>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                      <Ionicons name="copy-outline" size={13} color={Colors.textMuted} />
+                      <Text style={styles.statText}>{tour.copies}</Text>
+                    </View>
                   </View>
                 </View>
 
                 {/* Action button */}
                 <Pressable style={styles.copyBtn}>
-                  <Text style={styles.copyBtnText}>🖨️ Sao chép kế hoạch</Text>
+                  <Ionicons name="copy-outline" size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
+                  <Text style={styles.copyBtnText}>Sao chép kế hoạch</Text>
                 </Pressable>
               </View>
             </View>
@@ -187,7 +155,7 @@ export default function CommunityScreen() {
 
       {/* FAB */}
       <Pressable style={styles.fab}>
-        <Text style={styles.fabIcon}>+</Text>
+        <Ionicons name="add" size={26} color="#FFFFFF" />
       </Pressable>
     </SafeAreaView>
   );

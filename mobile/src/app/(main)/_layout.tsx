@@ -1,19 +1,29 @@
 import { Tabs } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { Colors, FontSize } from '@/lib/theme';
 
 interface TabIconProps {
-  emoji: string;
+  name: keyof typeof Ionicons.glyphMap;
+  nameActive: keyof typeof Ionicons.glyphMap;
   label: string;
   focused: boolean;
 }
 
-function TabIcon({ emoji, label, focused }: TabIconProps) {
+function TabIcon({ name, nameActive, label, focused }: TabIconProps) {
+  const iconColor = focused ? '#1E293B' : '#94A3B8';
   return (
     <View style={[styles.tabItem, focused && styles.tabItemActive]}>
-      <Text style={styles.tabEmoji}>{emoji}</Text>
+      <Ionicons
+        name={focused ? nameActive : name}
+        size={22}
+        color={iconColor}
+      />
       <Text
-        style={[styles.tabLabel, { color: focused ? Colors.blue500 : Colors.blue200 }]}
+        style={[
+          styles.tabLabel,
+          { color: iconColor, fontWeight: focused ? '700' : '500' },
+        ]}
         numberOfLines={1}
       >
         {label}
@@ -36,55 +46,102 @@ export default function MainLayout() {
       }}
     >
       <Tabs.Screen
-        name="home"
+        name="home/index"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="🧭" label="Khám phá" focused={focused} />
+            <TabIcon
+              name="compass-outline"
+              nameActive="compass"
+              label="Khám phá"
+              focused={focused}
+            />
           ),
         }}
       />
       <Tabs.Screen
-        name="search"
+        name="home/data"
+        options={{
+          href: null,
+        }}
+      />
+
+      <Tabs.Screen
+        name="search/index"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="🔍" label="Tìm kiếm" focused={focused} />
+            <TabIcon
+              name="search-outline"
+              nameActive="search"
+              label="Tìm kiếm"
+              focused={focused}
+            />
           ),
         }}
       />
       <Tabs.Screen
-        name="trip"
+        name="search/data"
+        options={{
+          href: null,
+        }}
+      />
+
+      <Tabs.Screen
+        name="trip/index"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="🗺️" label="Chuyến đi" focused={focused} />
+            <TabIcon
+              name="map-outline"
+              nameActive="map"
+              label="Chuyến đi"
+              focused={focused}
+            />
           ),
         }}
       />
       <Tabs.Screen
-        name="community"
+        name="trip/data"
+        options={{
+          href: null,
+        }}
+      />
+
+      <Tabs.Screen
+        name="community/index"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="👥" label="Cộng đồng" focused={focused} />
+            <TabIcon
+              name="people-outline"
+              nameActive="people"
+              label="Cộng đồng"
+              focused={focused}
+            />
           ),
         }}
       />
       <Tabs.Screen
-        name="profile"
+        name="community/data"
+        options={{
+          href: null,
+        }}
+      />
+
+      <Tabs.Screen
+        name="profile/index"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon emoji="👤" label="Cá nhân" focused={focused} />
+            <TabIcon
+              name="person-outline"
+              nameActive="person"
+              label="Cá nhân"
+              focused={focused}
+            />
           ),
         }}
       />
       <Tabs.Screen
-        name="chat"
+        name="profile/data"
         options={{
-          href: null, // Ẩn tab chat cũ khỏi thanh tab bar
-        }}
-      />
-      <Tabs.Screen
-        name="place-detail"
-        options={{
-          href: null, // Hidden from tab bar, accessed via navigation
+          href: null,
         }}
       />
     </Tabs>
@@ -94,15 +151,16 @@ export default function MainLayout() {
 const styles = StyleSheet.create({
   tabBar: {
     backgroundColor: Colors.white,
-    borderTopWidth: 0,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
     height: 72,
     paddingTop: 8,
     paddingBottom: 8,
-    shadowColor: Colors.blue300,
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
-    elevation: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 8,
   },
   tabItem: {
     alignItems: 'center',
@@ -110,10 +168,13 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     width: 68,
     height: 56,
+    gap: 3,
   },
   tabItemActive: {
-    backgroundColor: Colors.blue50,
+    backgroundColor: '#F8FAFC',
   },
-  tabEmoji: { fontSize: 20 },
-  tabLabel: { fontSize: FontSize.xs - 2, fontWeight: '700', marginTop: 1 },
+  tabLabel: {
+    fontSize: FontSize.xs - 2,
+    marginTop: 1,
+  },
 });

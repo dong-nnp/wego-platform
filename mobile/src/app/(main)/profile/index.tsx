@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import {
   Image,
@@ -11,21 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { clearAuth } from '@/lib/storage';
-
-const RECENT_ACTIVITIES = [
-  {
-    id: '1',
-    title: 'The Cloud Café',
-    description: 'Đã đánh giá 5 sao • 2 ngày trước',
-    image: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=500&auto=format&fit=crop',
-  },
-  {
-    id: '2',
-    title: 'Sapa Eco Retreat',
-    description: 'Lên kế hoạch bởi AI • Tuần trước',
-    image: 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=500&auto=format&fit=crop',
-  },
-];
+import { RECENT_ACTIVITIES } from './data';
 
 export default function ProfileScreen() {
   const handleLogout = async () => {
@@ -40,10 +27,10 @@ export default function ProfileScreen() {
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
           <Pressable style={styles.iconBtn}>
-            <Text style={styles.headerIcon}>⚙️</Text>
+            <Ionicons name="settings-outline" size={18} color="#1E293B" />
           </Pressable>
           <Pressable style={styles.iconBtn}>
-            <Text style={styles.headerIcon}>🔔</Text>
+            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
         </View>
       </View>
@@ -57,7 +44,7 @@ export default function ProfileScreen() {
               style={styles.avatar}
             />
             <View style={styles.verifiedBadge}>
-              <Text style={styles.verifiedText}>✓</Text>
+              <Ionicons name="checkmark" size={13} color="#FFFFFF" />
             </View>
           </View>
           <Text style={styles.userName}>Tú Anh</Text>
@@ -87,7 +74,9 @@ export default function ProfileScreen() {
         {/* My Plan Primary Card */}
         <Pressable style={styles.myPlanCard}>
           <View style={styles.myPlanLeft}>
-            <Text style={styles.myPlanIcon}>🗺️</Text>
+            <View style={[styles.smallCardIconWrapper, { backgroundColor: '#F1F5F9', marginRight: Spacing.sm }]}>
+              <Ionicons name="map-outline" size={20} color="#1E293B" />
+            </View>
             <View>
               <Text style={styles.myPlanTitle}>Kế hoạch của tôi</Text>
               <Text style={styles.myPlanSub}>3 chuyến đi sắp tới</Text>
@@ -101,16 +90,16 @@ export default function ProfileScreen() {
         {/* Two Small Cards */}
         <View style={styles.row}>
           <Pressable style={styles.smallCard}>
-            <View style={[styles.smallCardIconWrapper, { backgroundColor: '#DBEAFE' }]}>
-              <Text style={styles.smallCardIcon}>💬</Text>
+            <View style={[styles.smallCardIconWrapper, { backgroundColor: '#F1F5F9' }]}>
+              <Ionicons name="chatbubble-ellipses-outline" size={18} color="#1E293B" />
             </View>
             <Text style={styles.smallCardTitle}>Đánh giá</Text>
             <Text style={styles.smallCardSub}>45 bài viết</Text>
           </Pressable>
 
           <Pressable style={styles.smallCard}>
-            <View style={[styles.smallCardIconWrapper, { backgroundColor: '#D1FAE5' }]}>
-              <Text style={styles.smallCardIcon}>🔖</Text>
+            <View style={[styles.smallCardIconWrapper, { backgroundColor: '#F1F5F9' }]}>
+              <Ionicons name="bookmark-outline" size={18} color="#1E293B" />
             </View>
             <Text style={styles.smallCardTitle}>Đã lưu</Text>
             <Text style={styles.smallCardSub}>128 địa điểm</Text>
@@ -128,7 +117,7 @@ export default function ProfileScreen() {
                   <Text style={styles.activityName}>{act.title}</Text>
                   <Text style={styles.activityDesc}>{act.description}</Text>
                 </View>
-                <Text style={styles.arrowIcon}>›</Text>
+                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
               </Pressable>
             ))}
           </View>
@@ -136,7 +125,8 @@ export default function ProfileScreen() {
 
         {/* Logout */}
         <Pressable style={styles.logoutBtn} onPress={handleLogout}>
-          <Text style={styles.logoutText}>🚪 Đăng xuất</Text>
+          <Ionicons name="log-out-outline" size={18} color="#EF4444" style={{ marginRight: 6 }} />
+          <Text style={styles.logoutText}>Đăng xuất</Text>
         </Pressable>
 
         <View style={styles.versionRow}>

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
   Image,
@@ -11,24 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-
-const INITIAL_SELECTED_PLACES = [
-  {
-    id: '1',
-    name: 'Thung Lũng Tình Yêu',
-    image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop',
-  },
-  {
-    id: '2',
-    name: 'Vườn hoa',
-    image: 'https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=500&auto=format&fit=crop',
-  },
-  {
-    id: '3',
-    name: 'Căn nhà',
-    image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=500&auto=format&fit=crop',
-  },
-];
+import { INITIAL_SELECTED_PLACES } from './data';
 
 export default function TripScreen() {
   const [tripName, setTripName] = useState('');
@@ -76,7 +60,7 @@ export default function TripScreen() {
             <View style={[styles.formGroup, { flex: 1.3 }]}>
               <Text style={styles.label}>Thời gian</Text>
               <View style={styles.iconInput}>
-                <Text style={styles.inputIcon}>📅</Text>
+                <Ionicons name="calendar-outline" size={16} color="#94A3B8" style={{ marginRight: 6 }} />
                 <TextInput
                   style={styles.inputWithIcon}
                   value={time}
@@ -93,7 +77,7 @@ export default function TripScreen() {
                   <Text style={styles.stepperBtnText}>-</Text>
                 </Pressable>
                 <View style={styles.stepperValueContainer}>
-                  <Text style={styles.stepperIcon}>👥</Text>
+                  <Ionicons name="people-outline" size={15} color="#1E293B" style={{ marginRight: 4 }} />
                   <Text style={styles.stepperValue}>{peopleCount}</Text>
                 </View>
                 <Pressable onPress={() => handleStepper('inc')} style={styles.stepperBtn}>
@@ -148,14 +132,21 @@ export default function TripScreen() {
                   transport === 'flight' && styles.transportBtnActive,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.transportText,
-                    transport === 'flight' && styles.transportTextActive,
-                  ]}
-                >
-                  ✈️ Máy bay
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons
+                    name="airplane-outline"
+                    size={16}
+                    color={transport === 'flight' ? '#FFFFFF' : '#475569'}
+                  />
+                  <Text
+                    style={[
+                      styles.transportText,
+                      transport === 'flight' && styles.transportTextActive,
+                    ]}
+                  >
+                    Máy bay
+                  </Text>
+                </View>
               </Pressable>
 
               <Pressable
@@ -165,14 +156,21 @@ export default function TripScreen() {
                   transport === 'car' && styles.transportBtnActive,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.transportText,
-                    transport === 'car' && styles.transportTextActive,
-                  ]}
-                >
-                  🚗 Ô tô
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons
+                    name="car-outline"
+                    size={16}
+                    color={transport === 'car' ? '#FFFFFF' : '#475569'}
+                  />
+                  <Text
+                    style={[
+                      styles.transportText,
+                      transport === 'car' && styles.transportTextActive,
+                    ]}
+                  >
+                    Ô tô
+                  </Text>
+                </View>
               </Pressable>
 
               <Pressable
@@ -182,14 +180,21 @@ export default function TripScreen() {
                   transport === 'train' && styles.transportBtnActive,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.transportText,
-                    transport === 'train' && styles.transportTextActive,
-                  ]}
-                >
-                  🚂 Tàu hỏa
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons
+                    name="train-outline"
+                    size={16}
+                    color={transport === 'train' ? '#FFFFFF' : '#475569'}
+                  />
+                  <Text
+                    style={[
+                      styles.transportText,
+                      transport === 'train' && styles.transportTextActive,
+                    ]}
+                  >
+                    Tàu hỏa
+                  </Text>
+                </View>
               </Pressable>
             </View>
           </View>
@@ -214,7 +219,10 @@ export default function TripScreen() {
           <View style={styles.selectedHeader}>
             <Text style={styles.sectionTitle}>Địa điểm đã chọn</Text>
             <Pressable style={styles.addBtn}>
-              <Text style={styles.addBtnText}>⊕ Thêm mới</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="add-circle-outline" size={15} color={Colors.blue500} />
+                <Text style={styles.addBtnText}>Thêm mới</Text>
+              </View>
             </Pressable>
           </View>
 
@@ -223,7 +231,7 @@ export default function TripScreen() {
               <View key={place.id} style={styles.placeCard}>
                 <Image source={{ uri: place.image }} style={styles.placeImage} />
                 <Pressable onPress={() => removePlace(place.id)} style={styles.deleteBtn}>
-                  <Text style={styles.deleteBtnText}>✕</Text>
+                  <Ionicons name="close" size={12} color="#FFFFFF" />
                 </Pressable>
                 <Text style={styles.placeName} numberOfLines={1}>
                   {place.name}
@@ -236,7 +244,10 @@ export default function TripScreen() {
         {/* Submit button */}
         <View style={styles.footer}>
           <Pressable style={styles.submitBtn}>
-            <Text style={styles.submitBtnText}>Tiếp tục →</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={styles.submitBtnText}>Tiếp tục</Text>
+              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+            </View>
           </Pressable>
         </View>
 

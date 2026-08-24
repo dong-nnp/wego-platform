@@ -14,6 +14,7 @@ import { FormInput } from '@/components/FormInput';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+import { REGISTER_PLACEHOLDERS } from './data';
 
 export default function RegisterScreen() {
   const [name, setName] = useState('');
@@ -25,7 +26,7 @@ export default function RegisterScreen() {
     setLoading(true);
     await new Promise((r) => setTimeout(r, 1200));
     setLoading(false);
-    router.replace('/(main)/home');
+    router.replace('/home');
   };
 
   return (
@@ -52,21 +53,21 @@ export default function RegisterScreen() {
                 label="Họ và tên"
                 value={name}
                 onChangeText={setName}
-                placeholder="Nguyễn Văn A"
+                placeholder={REGISTER_PLACEHOLDERS.name}
                 type="text"
               />
               <FormInput
                 label="Email"
                 value={email}
                 onChangeText={setEmail}
-                placeholder="name@example.com"
+                placeholder={REGISTER_PLACEHOLDERS.email}
                 type="email"
               />
               <FormInput
                 label="Mật khẩu"
                 value={password}
                 onChangeText={setPassword}
-                placeholder="Tối thiểu 8 ký tự"
+                placeholder={REGISTER_PLACEHOLDERS.password}
                 type="password"
               />
 

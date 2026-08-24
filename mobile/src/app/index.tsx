@@ -1,6 +1,7 @@
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasSeenOnboarding, getAuthToken } from '@/lib/storage';
 import { Colors } from '@/lib/theme';
 
@@ -14,6 +15,18 @@ export default function IndexScreen() {
 
   useEffect(() => {
     async function decideRoute() {
+      // Force reset onboarding done flag once for testing this version
+      const resetKey = '@wego/onboarding_reset_v1.0.1';
+      try {
+        const hasReset = await AsyncStorage.getItem(resetKey);
+        if (!hasReset) {
+          await AsyncStorage.removeItem('@wego/onboarding_done');
+          await AsyncStorage.setItem(resetKey, 'true');
+        }
+      } catch {
+        // silent fail
+      }
+
       const [onboardingDone, token] = await Promise.all([
         hasSeenOnboarding(),
         getAuthToken(),

@@ -15,6 +15,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { SocialButton } from '@/components/SocialButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+import { LOGIN_PLACEHOLDER } from './data';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -48,13 +49,13 @@ export default function LoginScreen() {
     // Simulate API call
     await new Promise((r) => setTimeout(r, 1200));
     setLoading(false);
-    router.replace('/(main)/home');
+    router.replace('/home');
   };
 
   const handleForgotPassword = () => router.push('/(auth)/forgot-password');
   const handleRegister = () => router.push('/(auth)/register');
-  const handleSocial = (provider: string) => {
-    console.log('Social login:', provider);
+  const handleSocial = (_provider: string) => {
+    // Handle social login
   };
 
   return (
@@ -85,7 +86,7 @@ export default function LoginScreen() {
                 label="Email"
                 value={email}
                 onChangeText={setEmail}
-                placeholder="name@example.com"
+                placeholder={LOGIN_PLACEHOLDER.email}
                 type="email"
                 error={emailError}
               />
@@ -94,7 +95,7 @@ export default function LoginScreen() {
                 label="Mật khẩu"
                 value={password}
                 onChangeText={setPassword}
-                placeholder="••••••••"
+                placeholder={LOGIN_PLACEHOLDER.password}
                 type="password"
                 error={passwordError}
                 rightAction={{ label: 'Quên mật khẩu?', onPress: handleForgotPassword }}
