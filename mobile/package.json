@@ -5,9 +5,13 @@
   "main": "expo-router/entry",
   "private": true,
   "scripts": {
+    "prestart": "node ../scripts/link-expo-router.mjs",
     "start": "expo start",
+    "preandroid": "node ../scripts/link-expo-router.mjs",
     "android": "expo start --android",
+    "preios": "node ../scripts/link-expo-router.mjs",
     "ios": "expo start --ios",
+    "preweb": "node ../scripts/link-expo-router.mjs",
     "web": "expo start --web",
     "lint": "expo lint",
     "type-check": "tsc --noEmit",

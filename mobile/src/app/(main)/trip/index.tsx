@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -12,7 +13,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { INITIAL_SELECTED_PLACES } from './data';
+import {
+  INITIAL_SELECTED_PLACES,
+  TRAVEL_NEEDS,
+  TRAVEL_STYLES,
+} from './data';
 
 export default function TripScreen() {
   const [tripName, setTripName] = useState('');
@@ -22,6 +27,10 @@ export default function TripScreen() {
   const [transport, setTransport] = useState<'flight' | 'car' | 'train'>('flight');
   const [isPublic, setIsPublic] = useState(false);
   const [selectedPlaces, setSelectedPlaces] = useState(INITIAL_SELECTED_PLACES);
+
+  // Travel Needs & Style States
+  const [selectedNeeds, setSelectedNeeds] = useState<string[]>(['sightseeing', 'dining']);
+  const [selectedStyles, setSelectedStyles] = useState<string[]>(['explore', 'relax']);
 
   const removePlace = (id: string) => {
     setSelectedPlaces((prev) => prev.filter((place) => place.id !== id));
@@ -35,10 +44,40 @@ export default function TripScreen() {
     }
   };
 
+  const toggleNeed = (id: string) => {
+    setSelectedNeeds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleStyle = (id: string) => {
+    setSelectedStyles((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleAddPlace = () => {
+    Alert.alert(
+      'Thêm địa điểm',
+      'Chọn thêm địa điểm mới vào danh sách hành trình của bạn.'
+    );
+  };
+
+  const handleSubmitPlan = () => {
+    Alert.alert(
+      'Thành công',
+      'Kế hoạch du lịch của bạn đã được tạo thành công!',
+      [{ text: 'Tuyệt vời' }]
+    );
+  };
+
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Header */}
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* Header - Transparent background, no bottom border, blue title */}
         <View style={styles.header}>
           <Text style={styles.headerTitle}>Tạo kế hoạch</Text>
         </View>
@@ -51,7 +90,7 @@ export default function TripScreen() {
               style={styles.input}
               value={tripName}
               onChangeText={setTripName}
-              placeholder="Ví dụ: Đà Lạt Tour"
+              placeholder="Ví dụ: Hành trình khám phá Đà Lạt - Ninh Thuận"
               placeholderTextColor={Colors.blue200}
             />
           </View>
@@ -60,7 +99,12 @@ export default function TripScreen() {
             <View style={[styles.formGroup, { flex: 1.3 }]}>
               <Text style={styles.label}>Thời gian</Text>
               <View style={styles.iconInput}>
-                <Ionicons name="calendar-outline" size={16} color="#94A3B8" style={{ marginRight: 6 }} />
+                <Ionicons
+                  name="calendar-outline"
+                  size={16}
+                  color="#94A3B8"
+                  style={{ marginRight: 6 }}
+                />
                 <TextInput
                   style={styles.inputWithIcon}
                   value={time}
@@ -73,14 +117,27 @@ export default function TripScreen() {
             <View style={[styles.formGroup, { flex: 1 }]}>
               <Text style={styles.label}>Giới hạn người</Text>
               <View style={styles.stepperContainer}>
-                <Pressable onPress={() => handleStepper('dec')} style={styles.stepperBtn}>
+                <Pressable
+                  onPress={() => handleStepper('dec')}
+                  style={styles.stepperBtn}
+                  hitSlop={6}
+                >
                   <Text style={styles.stepperBtnText}>-</Text>
                 </Pressable>
                 <View style={styles.stepperValueContainer}>
-                  <Ionicons name="people-outline" size={15} color="#1E293B" style={{ marginRight: 4 }} />
+                  <Ionicons
+                    name="people-outline"
+                    size={15}
+                    color="#1E293B"
+                    style={{ marginRight: 4 }}
+                  />
                   <Text style={styles.stepperValue}>{peopleCount}</Text>
                 </View>
-                <Pressable onPress={() => handleStepper('inc')} style={styles.stepperBtn}>
+                <Pressable
+                  onPress={() => handleStepper('inc')}
+                  style={styles.stepperBtn}
+                  hitSlop={6}
+                >
                   <Text style={styles.stepperBtnText}>+</Text>
                 </Pressable>
               </View>
@@ -88,150 +145,46 @@ export default function TripScreen() {
           </View>
         </View>
 
-        {/* Preferences Preferences Card */}
-        <View style={[styles.section, styles.preferenceCard]}>
-          <Text style={styles.preferenceTitle}>Tùy chọn sở thích</Text>
-
-          {/* Budget */}
-          <View style={styles.budgetGroup}>
-            <View style={styles.budgetHeader}>
-              <Text style={styles.subLabel}>Ngân sách dự kiến</Text>
-              <Text style={styles.budgetValue}>{budget}tr VNĐ</Text>
-            </View>
-
-            {/* Custom slider */}
-            <View style={styles.sliderTrackContainer}>
-              <View style={styles.sliderTrack} />
-              <View style={[styles.sliderActiveTrack, { width: `${(budget / 30) * 100}%` }]} />
-              <View style={[styles.sliderThumb, { left: `${(budget / 30) * 100}%` }]} />
-              <Pressable
-                style={StyleSheet.absoluteFill}
-                onPress={(e) => {
-                  // Basic touch simulation to update budget
-                  const clickX = e.nativeEvent.locationX;
-                  const ratio = clickX / 300; // rough width estimation
-                  const val = Math.round(ratio * 30);
-                  if (val >= 1 && val <= 30) setBudget(val);
-                }}
-              />
-            </View>
-            <View style={styles.sliderLabels}>
-              <Text style={styles.sliderLabelText}>TIẾT KIỆM</Text>
-              <Text style={styles.sliderLabelText}>SANG CHẢNH</Text>
-            </View>
-          </View>
-
-          {/* Transport */}
-          <View style={styles.preferenceGroup}>
-            <Text style={styles.subLabel}>Phương tiện di chuyển</Text>
-            <View style={styles.transportOptions}>
-              <Pressable
-                onPress={() => setTransport('flight')}
-                style={[
-                  styles.transportBtn,
-                  transport === 'flight' && styles.transportBtnActive,
-                ]}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons
-                    name="airplane-outline"
-                    size={16}
-                    color={transport === 'flight' ? '#FFFFFF' : '#475569'}
-                  />
-                  <Text
-                    style={[
-                      styles.transportText,
-                      transport === 'flight' && styles.transportTextActive,
-                    ]}
-                  >
-                    Máy bay
-                  </Text>
-                </View>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setTransport('car')}
-                style={[
-                  styles.transportBtn,
-                  transport === 'car' && styles.transportBtnActive,
-                ]}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons
-                    name="car-outline"
-                    size={16}
-                    color={transport === 'car' ? '#FFFFFF' : '#475569'}
-                  />
-                  <Text
-                    style={[
-                      styles.transportText,
-                      transport === 'car' && styles.transportTextActive,
-                    ]}
-                  >
-                    Ô tô
-                  </Text>
-                </View>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setTransport('train')}
-                style={[
-                  styles.transportBtn,
-                  transport === 'train' && styles.transportBtnActive,
-                ]}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons
-                    name="train-outline"
-                    size={16}
-                    color={transport === 'train' ? '#FFFFFF' : '#475569'}
-                  />
-                  <Text
-                    style={[
-                      styles.transportText,
-                      transport === 'train' && styles.transportTextActive,
-                    ]}
-                  >
-                    Tàu hỏa
-                  </Text>
-                </View>
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Toggle Public */}
-          <View style={styles.publicGroup}>
-            <View>
-              <Text style={styles.publicTitle}>Công khai kế hoạch</Text>
-              <Text style={styles.publicSub}>Mọi người có thể tìm thấy bạn</Text>
-            </View>
-            <Switch
-              value={isPublic}
-              onValueChange={setIsPublic}
-              trackColor={{ false: Colors.blue100, true: Colors.blue400 }}
-              thumbColor={isPublic ? Colors.blue600 : Colors.white}
-            />
-          </View>
-        </View>
-
-        {/* Selected Places */}
+        {/* Selected Places (Đà Lạt, Ninh Thuận, Vũng Tàu) */}
         <View style={styles.section}>
           <View style={styles.selectedHeader}>
             <Text style={styles.sectionTitle}>Địa điểm đã chọn</Text>
-            <Pressable style={styles.addBtn}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Ionicons name="add-circle-outline" size={15} color={Colors.blue500} />
+            <Pressable
+              style={styles.addBtn}
+              onPress={handleAddPlace}
+              hitSlop={6}
+            >
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              >
+                <Ionicons
+                  name="add-circle-outline"
+                  size={16}
+                  color={Colors.blue500}
+                />
                 <Text style={styles.addBtnText}>Thêm mới</Text>
               </View>
             </Pressable>
           </View>
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.placesScroll}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.placesScroll}
+            contentContainerStyle={styles.placesContainer}
+          >
             {selectedPlaces.map((place) => (
               <View key={place.id} style={styles.placeCard}>
-                <Image source={{ uri: place.image }} style={styles.placeImage} />
-                <Pressable onPress={() => removePlace(place.id)} style={styles.deleteBtn}>
-                  <Ionicons name="close" size={12} color="#FFFFFF" />
+                <Image
+                  source={{ uri: place.image }}
+                  style={styles.placeImage}
+                />
+                <Pressable
+                  onPress={() => removePlace(place.id)}
+                  style={styles.deleteBtn}
+                  hitSlop={6}
+                >
+                  <Ionicons name="close" size={13} color="#FFFFFF" />
                 </Pressable>
                 <Text style={styles.placeName} numberOfLines={1}>
                   {place.name}
@@ -241,10 +194,215 @@ export default function TripScreen() {
           </ScrollView>
         </View>
 
-        {/* Submit button */}
+        {/* 1. Nhu cầu du lịch (Card riêng biệt) */}
+        <View style={styles.cardSection}>
+          <Text style={styles.cardSectionTitle}>Nhu cầu du lịch</Text>
+          <View style={styles.needsGrid}>
+            {TRAVEL_NEEDS.map((need) => {
+              const checked = selectedNeeds.includes(need.id);
+              return (
+                <Pressable
+                  key={need.id}
+                  style={[
+                    styles.needCard,
+                    checked && styles.needCardChecked,
+                  ]}
+                  onPress={() => toggleNeed(need.id)}
+                >
+                  <View style={styles.needCardLeft}>
+                    <Ionicons
+                      name={need.icon}
+                      size={20}
+                      color="#0066CC"
+                    />
+                    <Text style={styles.needCardText}>{need.label}</Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.checkbox,
+                      checked && styles.checkboxChecked,
+                    ]}
+                  >
+                    {checked && (
+                      <Ionicons
+                        name="checkmark"
+                        size={14}
+                        color="#FFFFFF"
+                      />
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* 2. Phong cách chuyến đi (Card riêng biệt) */}
+        <View style={styles.cardSection}>
+          <Text style={styles.cardSectionTitle}>Phong cách chuyến đi</Text>
+          <View style={styles.stylesWrap}>
+            {TRAVEL_STYLES.map((style) => {
+              const active = selectedStyles.includes(style.id);
+              return (
+                <Pressable
+                  key={style.id}
+                  style={[
+                    styles.styleChip,
+                    active && styles.styleChipActive,
+                  ]}
+                  onPress={() => toggleStyle(style.id)}
+                >
+                  <Ionicons
+                    name={style.icon}
+                    size={16}
+                    color={active ? '#FFFFFF' : '#334155'}
+                  />
+                  <Text
+                    style={[
+                      styles.styleChipText,
+                      active && styles.styleChipTextActive,
+                    ]}
+                  >
+                    {style.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* 3. Ngân sách dự kiến (Card riêng biệt) */}
+        <View style={styles.cardSection}>
+          <View style={styles.budgetHeader}>
+            <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
+            <Text style={styles.budgetValue}>{budget}tr VNĐ</Text>
+          </View>
+
+          {/* Custom slider */}
+          <View style={styles.sliderTrackContainer}>
+            <View style={styles.sliderTrack} />
+            <View
+              style={[
+                styles.sliderActiveTrack,
+                { width: `${(budget / 30) * 100}%` },
+              ]}
+            />
+            <View
+              style={[
+                styles.sliderThumb,
+                { left: `${(budget / 30) * 100}%` },
+              ]}
+            />
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={(e) => {
+                const clickX = e.nativeEvent.locationX;
+                const ratio = clickX / 300;
+                const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
+                setBudget(val);
+              }}
+            />
+          </View>
+          <View style={styles.sliderLabels}>
+            <Text style={styles.sliderLabelText}>TIẾT KIỆM (1tr)</Text>
+            <Text style={styles.sliderLabelText}>SANG CHẢNH (30tr+)</Text>
+          </View>
+        </View>
+
+        {/* 4. Phương tiện di chuyển (Card riêng biệt) */}
+        <View style={styles.cardSection}>
+          <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
+          <View style={styles.transportOptions}>
+            <Pressable
+              onPress={() => setTransport('flight')}
+              style={[
+                styles.transportBtn,
+                transport === 'flight' && styles.transportBtnActive,
+              ]}
+            >
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              >
+                <Ionicons
+                  name="airplane-outline"
+                  size={16}
+                  color={transport === 'flight' ? '#FFFFFF' : '#475569'}
+                />
+                <Text
+                  style={[
+                    styles.transportText,
+                    transport === 'flight' && styles.transportTextActive,
+                  ]}
+                >
+                  Máy bay
+                </Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setTransport('car')}
+              style={[
+                styles.transportBtn,
+                transport === 'car' && styles.transportBtnActive,
+              ]}
+            >
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              >
+                <Ionicons
+                  name="car-outline"
+                  size={16}
+                  color={transport === 'car' ? '#FFFFFF' : '#475569'}
+                />
+                <Text
+                  style={[
+                    styles.transportText,
+                    transport === 'car' && styles.transportTextActive,
+                  ]}
+                >
+                  Ô tô
+                </Text>
+              </View>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setTransport('train')}
+              style={[
+                styles.transportBtn,
+                transport === 'train' && styles.transportBtnActive,
+              ]}
+            >
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+              >
+                <Ionicons
+                  name="train-outline"
+                  size={16}
+                  color={transport === 'train' ? '#FFFFFF' : '#475569'}
+                />
+                <Text
+                  style={[
+                    styles.transportText,
+                    transport === 'train' && styles.transportTextActive,
+                  ]}
+                >
+                  Tàu hỏa
+                </Text>
+              </View>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Submit button - Changed from 'Tiếp tục tạo kế hoạch' to 'Tiếp tục' */}
         <View style={styles.footer}>
-          <Pressable style={styles.submitBtn}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Pressable
+            style={styles.submitBtn}
+            onPress={handleSubmitPlan}
+          >
+            <View
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            >
               <Text style={styles.submitBtnText}>Tiếp tục</Text>
               <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
             </View>
@@ -265,15 +423,13 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    backgroundColor: Colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.separator,
+    backgroundColor: 'transparent',
     alignItems: 'center',
   },
   headerTitle: {
     fontSize: FontSize.lg,
     fontWeight: '700',
-    color: Colors.blue700,
+    color: Colors.blue500,
   },
   section: {
     paddingHorizontal: Spacing.lg,
@@ -312,11 +468,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     height: 48,
   },
-  inputIcon: {
-    fontSize: 16,
-    marginRight: Spacing.xs,
-    color: Colors.textMuted,
-  },
   inputWithIcon: {
     flex: 1,
     fontSize: FontSize.base,
@@ -352,41 +503,164 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
   },
-  stepperIcon: {
-    fontSize: 14,
-  },
   stepperValue: {
     fontSize: FontSize.base,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
-  preferenceCard: {
+  selectedHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  addBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  addBtnText: {
+    fontSize: FontSize.sm,
+    color: Colors.blue500,
+    fontWeight: '600',
+  },
+  placesScroll: {
+    paddingVertical: Spacing.xs,
+  },
+  placesContainer: {
+    gap: Spacing.md,
+  },
+  placeCard: {
+    width: 110,
+    gap: Spacing.xs,
+    position: 'relative',
+  },
+  placeImage: {
+    width: 110,
+    height: 110,
+    borderRadius: BorderRadius.md,
+  },
+  deleteBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeName: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginTop: 2,
+  },
+
+  // Individual Card Sections
+  cardSection: {
     backgroundColor: Colors.white,
     padding: Spacing.md,
     borderRadius: BorderRadius.lg,
     marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
     ...Shadow.card,
     gap: Spacing.md,
     borderWidth: 1,
     borderColor: Colors.separator,
   },
-  preferenceTitle: {
-    fontSize: FontSize.md,
+  cardSectionTitle: {
+    fontSize: FontSize.sm + 1,
     fontWeight: '700',
-    color: Colors.blue600,
+    color: Colors.textPrimary,
   },
-  budgetGroup: {
-    gap: Spacing.sm,
+
+  // Needs 2x2 Grid
+  needsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
   },
+  needCard: {
+    width: '48%',
+    backgroundColor: '#F0F6FF',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  needCardChecked: {
+    borderColor: '#BFDBFE',
+  },
+  needCardLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  needCardText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#0F172A',
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+
+  // Styles Wrap
+  stylesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  styleChip: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  styleChipActive: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+  styleChipText: {
+    fontSize: 13,
+    color: '#334155',
+    fontWeight: '500',
+  },
+  styleChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+
   budgetHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-  },
-  subLabel: {
-    fontSize: FontSize.sm,
-    fontWeight: '600',
-    color: Colors.textPrimary,
   },
   budgetValue: {
     fontSize: FontSize.md,
@@ -430,9 +704,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.blue300,
   },
-  preferenceGroup: {
-    gap: Spacing.sm,
-  },
   transportOptions: {
     flexDirection: 'row',
     gap: Spacing.sm,
@@ -463,9 +734,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingTop: Spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: Colors.separator,
   },
   publicTitle: {
     fontSize: FontSize.base,
@@ -475,60 +743,6 @@ const styles = StyleSheet.create({
   publicSub: {
     fontSize: FontSize.xs,
     color: Colors.textMuted,
-  },
-  selectedHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  sectionTitle: {
-    fontSize: FontSize.md,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  addBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-  },
-  addBtnText: {
-    fontSize: FontSize.sm,
-    color: Colors.blue500,
-    fontWeight: '600',
-  },
-  placesScroll: {
-    paddingVertical: Spacing.xs,
-  },
-  placeCard: {
-    width: 100,
-    marginRight: Spacing.md,
-    gap: Spacing.xs,
-    position: 'relative',
-  },
-  placeImage: {
-    width: 100,
-    height: 100,
-    borderRadius: BorderRadius.md,
-  },
-  deleteBtn: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  deleteBtnText: {
-    color: Colors.white,
-    fontSize: 10,
-    fontWeight: 'bold',
-  },
-  placeName: {
-    fontSize: FontSize.xs,
-    fontWeight: '600',
-    color: Colors.textPrimary,
   },
   footer: {
     paddingHorizontal: Spacing.lg,

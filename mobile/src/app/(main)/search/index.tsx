@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Image,
+  Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,12 +12,82 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { INITIAL_HISTORY, SUGGESTIONS, POPULAR_PLACES } from './data';
+import {
+  INITIAL_HISTORY,
+  POPULAR_PLACES,
+  RATING_OPTIONS,
+  SORT_OPTIONS,
+  SUGGESTIONS,
+} from './data';
+
+function formatPrice(pct: number): string {
+  if (pct <= 0) return '0 VNĐ';
+  if (pct >= 99) return '0 – 10tr+ VNĐ';
+
+  const raw = (pct / 100) * 10000000;
+  const rounded = Math.round(raw / 100000) * 100000;
+
+  if (rounded < 1000000) {
+    return `0 – ${(rounded / 1000).toLocaleString('vi-VN')}k VNĐ`;
+  }
+  const million = (rounded / 1000000).toFixed(1).replace('.0', '');
+  return `0 – ${million}tr VNĐ`;
+}
+
+function formatThumbPrice(pct: number): string {
+  if (pct <= 0) return '0đ';
+  if (pct >= 99) return '10tr+';
+
+  const raw = (pct / 100) * 10000000;
+  const rounded = Math.round(raw / 100000) * 100000;
+
+  if (rounded < 1000000) {
+    return `${rounded / 1000}k`;
+  }
+  const million = (rounded / 1000000).toFixed(1).replace('.0', '');
+  return `${million}tr`;
+}
 
 export default function SearchScreen() {
-  const [searchQuery, setSearchQuery] = useState('Đà Lạt');
+  const [searchQuery, setSearchQuery] = useState('');
   const [history, setHistory] = useState(INITIAL_HISTORY);
+  const [showFilterModal, setShowFilterModal] = useState(false);
+
+  // Filter States
+  const [selectedSort, setSelectedSort] = useState('relevant');
+  const [pricePosition, setPricePosition] = useState(50); // percentage: 0 to 100
+  const [selectedRating, setSelectedRating] = useState('4');
+
+  // Slider measurement refs
+  const trackRef = useRef<View>(null);
+  const trackWidthRef = useRef<number>(0);
+  const trackLeftRef = useRef<number>(0);
+
+  const updatePriceFromPageX = (pageX: number) => {
+    if (trackWidthRef.current <= 0) return;
+    const relX = pageX - trackLeftRef.current;
+    const pct = Math.max(0, Math.min(100, (relX / trackWidthRef.current) * 100));
+    setPricePosition(pct);
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (evt) => {
+        trackRef.current?.measure((_x, _y, width, _height, pageX) => {
+          trackWidthRef.current = width;
+          trackLeftRef.current = pageX;
+          const relX = evt.nativeEvent.pageX - pageX;
+          const pct = Math.max(0, Math.min(100, (relX / width) * 100));
+          setPricePosition(pct);
+        });
+      },
+      onPanResponderMove: (evt) => {
+        updatePriceFromPageX(evt.nativeEvent.pageX);
+      },
+    })
+  ).current;
 
   const removeHistoryItem = (index: number) => {
     setHistory((prev) => prev.filter((_, i) => i !== index));
@@ -25,43 +97,85 @@ export default function SearchScreen() {
     setHistory([]);
   };
 
+  const handleResetFilters = () => {
+    setSelectedSort('relevant');
+    setPricePosition(50);
+    setSelectedRating('4');
+  };
+
+  const handleApplyFilters = () => {
+    setShowFilterModal(false);
+  };
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* Search Header */}
       <View style={styles.header}>
         <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={18} color="#94A3B8" style={{ marginRight: Spacing.xs }} />
+          <Ionicons
+            name="search-outline"
+            size={18}
+            color="#94A3B8"
+            style={styles.searchIcon}
+          />
           <TextInput
             style={styles.input}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Tìm địa điểm, quán ăn..."
-            placeholderTextColor={Colors.blue200}
+            placeholder="Tìm kiếm địa điểm"
+            placeholderTextColor="#94A3B8"
           />
           {searchQuery.length > 0 && (
-            <Pressable onPress={() => setSearchQuery('')} style={styles.clearBtn}>
-              <Ionicons name="close-circle" size={16} color="#94A3B8" />
+            <Pressable
+              onPress={() => setSearchQuery('')}
+              style={styles.clearBtn}
+              hitSlop={8}
+            >
+              <Ionicons name="close-circle" size={18} color="#94A3B8" />
             </Pressable>
           )}
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Filters */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterContainer}>
-          <Pressable style={[styles.filterChip, styles.filterChipActive]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Ionicons name="options-outline" size={14} color="#FFFFFF" />
-              <Text style={[styles.filterText, styles.filterTextActive]}>Lọc</Text>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* Filters bar */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterScroll}
+          contentContainerStyle={styles.filterContainer}
+        >
+          <Pressable
+            style={[styles.filterChip, styles.filterChipActive]}
+            onPress={() => setShowFilterModal(true)}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons name="options-outline" size={15} color="#FFFFFF" />
+              <Text style={[styles.filterText, styles.filterTextActive]}>
+                Lọc
+              </Text>
             </View>
           </Pressable>
-          <Pressable style={styles.filterChip}>
+
+          <Pressable
+            style={styles.filterChip}
+            onPress={() => setShowFilterModal(true)}
+          >
             <Text style={styles.filterText}>Địa điểm</Text>
           </Pressable>
-          <Pressable style={styles.filterChip}>
+          <Pressable
+            style={styles.filterChip}
+            onPress={() => setShowFilterModal(true)}
+          >
             <Text style={styles.filterText}>Giá cả</Text>
           </Pressable>
-          <Pressable style={styles.filterChip}>
+          <Pressable
+            style={styles.filterChip}
+            onPress={() => setShowFilterModal(true)}
+          >
             <Text style={styles.filterText}>Đánh giá</Text>
           </Pressable>
         </ScrollView>
@@ -71,18 +185,27 @@ export default function SearchScreen() {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Lịch sử tìm kiếm</Text>
-              <Pressable onPress={clearAllHistory}>
+              <Pressable onPress={clearAllHistory} hitSlop={6}>
                 <Text style={styles.clearAllText}>Xóa tất cả</Text>
               </Pressable>
             </View>
             <View style={styles.historyList}>
               {history.map((item, index) => (
                 <View key={item} style={styles.historyItem}>
-                  <View style={styles.historyLeft}>
-                    <Ionicons name="time-outline" size={16} color="#94A3B8" />
-                    <Text style={styles.historyText} numberOfLines={1}>{item}</Text>
-                  </View>
-                  <Pressable onPress={() => removeHistoryItem(index)} style={styles.historyDelete}>
+                  <Pressable
+                    style={styles.historyLeft}
+                    onPress={() => setSearchQuery(item)}
+                  >
+                    <Ionicons name="time-outline" size={17} color="#94A3B8" />
+                    <Text style={styles.historyText} numberOfLines={1}>
+                      {item}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => removeHistoryItem(index)}
+                    style={styles.historyDelete}
+                    hitSlop={6}
+                  >
                     <Ionicons name="close" size={16} color="#94A3B8" />
                   </Pressable>
                 </View>
@@ -104,8 +227,12 @@ export default function SearchScreen() {
                 ]}
                 onPress={() => setSearchQuery(item.label)}
               >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  {item.trend && <Ionicons name="trending-up" size={14} color="#1E293B" />}
+                <View
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                >
+                  {item.trend && (
+                    <Ionicons name="trending-up" size={14} color="#0066CC" />
+                  )}
                   <Text
                     style={[
                       styles.suggestionLabel,
@@ -126,13 +253,22 @@ export default function SearchScreen() {
           <View style={styles.gridContainer}>
             {/* Left Tall Card */}
             <View style={styles.leftCol}>
-              {POPULAR_PLACES.filter(p => p.isLarge).map((place) => (
-                <Pressable key={place.id} style={styles.largeCard}>
-                  <Image source={{ uri: place.image }} style={styles.largeCardImage} />
+              {POPULAR_PLACES.filter((p) => p.isLarge).map((place) => (
+                <Pressable
+                  key={place.id}
+                  style={styles.largeCard}
+                  onPress={() => setSearchQuery(place.name)}
+                >
+                  <Image
+                    source={{ uri: place.image }}
+                    style={styles.largeCardImage}
+                  />
                   <View style={styles.cardGradientOverlay} />
                   <View style={styles.cardInfo}>
                     <Text style={styles.cardName}>{place.name}</Text>
-                    <Text style={styles.cardSubtitle}>{place.searchCount}</Text>
+                    <Text style={styles.cardSubtitle}>
+                      {place.searchCount}
+                    </Text>
                   </View>
                 </Pressable>
               ))}
@@ -140,9 +276,16 @@ export default function SearchScreen() {
 
             {/* Right column with 2 small cards */}
             <View style={styles.rightCol}>
-              {POPULAR_PLACES.filter(p => !p.isLarge).map((place) => (
-                <Pressable key={place.id} style={styles.smallCard}>
-                  <Image source={{ uri: place.image }} style={styles.smallCardImage} />
+              {POPULAR_PLACES.filter((p) => !p.isLarge).map((place) => (
+                <Pressable
+                  key={place.id}
+                  style={styles.smallCard}
+                  onPress={() => setSearchQuery(place.name)}
+                >
+                  <Image
+                    source={{ uri: place.image }}
+                    style={styles.smallCardImage}
+                  />
                   <View style={styles.cardGradientOverlay} />
                   <View style={styles.cardInfo}>
                     <Text style={styles.cardName}>{place.name}</Text>
@@ -153,83 +296,266 @@ export default function SearchScreen() {
           </View>
         </View>
 
-        <View style={{ height: Spacing.xl }} />
+        <View style={{ height: 32 }} />
       </ScrollView>
+
+      {/* Filter Bottom Sheet Modal */}
+      <Modal
+        visible={showFilterModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowFilterModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalOverlayDismiss}
+            onPress={() => setShowFilterModal(false)}
+          />
+
+          <View style={styles.modalSheet}>
+            {/* Drag handle */}
+            <View style={styles.dragHandle} />
+
+            {/* Sheet Header */}
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Bộ lọc tìm kiếm</Text>
+              <Pressable
+                onPress={() => setShowFilterModal(false)}
+                style={styles.modalCloseBtn}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color="#0F172A" />
+              </Pressable>
+            </View>
+
+            {/* Modal Body Scroll */}
+            <ScrollView
+              style={styles.modalScroll}
+              contentContainerStyle={styles.modalContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {/* 1. Sắp xếp theo */}
+              <View style={styles.filterSection}>
+                <Text style={styles.filterSectionTitle}>Sắp xếp theo</Text>
+                <View style={styles.optionsWrap}>
+                  {SORT_OPTIONS.map((opt) => {
+                    const active = selectedSort === opt.id;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        style={[
+                          styles.sortChip,
+                          active && styles.sortChipActive,
+                        ]}
+                        onPress={() => setSelectedSort(opt.id)}
+                      >
+                        <Text
+                          style={[
+                            styles.sortChipText,
+                            active && styles.sortChipTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* 2. Khoảng giá với hiển thị số tiền theo thời gian thực */}
+              <View style={styles.filterSection}>
+                <View style={styles.sectionTitleRow}>
+                  <Text style={styles.filterSectionTitle}>Khoảng giá</Text>
+                  <Text style={styles.priceHighlightText}>
+                    {formatPrice(pricePosition)}
+                  </Text>
+                </View>
+
+                {/* Interactive Drag/Touch Slider */}
+                <View style={styles.sliderContainer}>
+                  <View
+                    ref={trackRef}
+                    style={styles.sliderTouchArea}
+                    onLayout={(e) => {
+                      trackWidthRef.current = e.nativeEvent.layout.width;
+                      trackRef.current?.measure((_x, _y, width, _height, pageX) => {
+                        trackWidthRef.current = width;
+                        trackLeftRef.current = pageX;
+                      });
+                    }}
+                    {...panResponder.panHandlers}
+                  >
+                    <View style={styles.sliderTrack}>
+                      <View
+                        style={[
+                          styles.sliderActiveTrack,
+                          { width: `${pricePosition}%` },
+                        ]}
+                      />
+                    </View>
+
+                    {/* Draggable Thumb & Live Tooltip Badge */}
+                    <View
+                      style={[
+                        styles.sliderThumbWrapper,
+                        { left: `${pricePosition}%` },
+                      ]}
+                    >
+                      <View style={styles.sliderTooltip}>
+                        <Text style={styles.sliderTooltipText}>
+                          {formatThumbPrice(pricePosition)}
+                        </Text>
+                        <View style={styles.tooltipArrow} />
+                      </View>
+                      <View style={styles.sliderThumb} />
+                    </View>
+                  </View>
+
+                  {/* Scale Labels */}
+                  <View style={styles.sliderScaleRow}>
+                    <Text style={styles.scaleText}>0 VNĐ</Text>
+                    <Text style={styles.scaleText}>5tr VNĐ</Text>
+                    <Text style={styles.scaleText}>10tr+ VNĐ</Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* 3. Đánh giá */}
+              <View style={styles.filterSection}>
+                <Text style={styles.filterSectionTitle}>Đánh giá</Text>
+                <View style={styles.ratingRow}>
+                  {RATING_OPTIONS.map((rate) => {
+                    const active = selectedRating === rate.id;
+                    return (
+                      <Pressable
+                        key={rate.id}
+                        style={[
+                          styles.ratingCard,
+                          active && styles.ratingCardActive,
+                        ]}
+                        onPress={() => setSelectedRating(rate.id)}
+                      >
+                        <View style={styles.starsRow}>
+                          {Array.from({ length: rate.stars }).map((_, i) => (
+                            <Ionicons
+                              key={i}
+                              name="star"
+                              size={13}
+                              color="#F59E0B"
+                            />
+                          ))}
+                        </View>
+                        <Text
+                          style={[
+                            styles.ratingLabel,
+                            active && styles.ratingLabelActive,
+                          ]}
+                        >
+                          {rate.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            </ScrollView>
+
+            {/* Bottom Actions Row */}
+            <View style={styles.modalFooter}>
+              <Pressable
+                style={styles.resetBtn}
+                onPress={handleResetFilters}
+              >
+                <Text style={styles.resetBtnText}>Đặt lại</Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.applyBtn}
+                onPress={handleApplyFilters}
+              >
+                <Text style={styles.applyBtnText}>Áp dụng</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background },
+  safe: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
   header: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    backgroundColor: Colors.white,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: Colors.separator,
+    borderBottomColor: '#F1F5F9',
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.inputBg,
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.md,
-    height: 48,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    paddingHorizontal: 14,
+    height: 46,
     borderWidth: 1.5,
-    borderColor: Colors.inputBorder,
+    borderColor: '#E2E8F0',
   },
-  searchIcon: { fontSize: 16, marginRight: Spacing.xs, opacity: 0.6 },
+  searchIcon: {
+    marginRight: 8,
+  },
   input: {
     flex: 1,
-    fontSize: FontSize.base,
-    color: Colors.textPrimary,
+    fontSize: 14.5,
+    color: '#0F172A',
     paddingVertical: 0,
   },
   clearBtn: {
-    padding: Spacing.xs,
-  },
-  clearIcon: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontWeight: '700',
+    padding: 4,
   },
   scrollContent: {
-    paddingTop: Spacing.sm,
+    paddingTop: 8,
   },
   filterScroll: {
-    maxHeight: 50,
-    marginVertical: Spacing.sm,
+    maxHeight: 48,
+    marginVertical: 8,
   },
   filterContainer: {
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
+    paddingHorizontal: 16,
+    gap: 8,
     alignItems: 'center',
   },
   filterChip: {
-    backgroundColor: Colors.white,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: BorderRadius.full,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 7,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: Colors.blue100,
+    borderColor: '#E2E8F0',
     justifyContent: 'center',
   },
   filterChipActive: {
-    backgroundColor: Colors.blue500,
-    borderColor: Colors.blue500,
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
   },
   filterText: {
-    fontSize: FontSize.sm,
-    color: Colors.textPrimary,
+    fontSize: 13,
+    color: '#334155',
     fontWeight: '500',
   },
   filterTextActive: {
-    color: Colors.white,
+    color: '#FFFFFF',
+    fontWeight: '600',
   },
   section: {
-    paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
-    gap: Spacing.md,
+    paddingHorizontal: 16,
+    marginTop: 18,
+    gap: 12,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -237,107 +563,101 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sectionTitle: {
-    fontSize: FontSize.md,
+    fontSize: 16,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: '#0F172A',
   },
   clearAllText: {
-    fontSize: FontSize.sm,
-    color: Colors.textMuted,
+    fontSize: 13,
+    color: '#64748B',
     fontWeight: '600',
   },
   historyList: {
-    gap: Spacing.xs,
+    gap: 8,
   },
   historyItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: Colors.white,
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.md,
-    ...Shadow.card,
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
   },
   historyLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: 10,
     flex: 1,
   },
-  historyIcon: {
-    fontSize: 16,
-    color: Colors.textMuted,
-  },
   historyText: {
-    fontSize: FontSize.base,
-    color: Colors.textPrimary,
+    fontSize: 14,
+    color: '#0F172A',
     fontWeight: '500',
     flex: 1,
   },
   historyDelete: {
-    padding: Spacing.xs,
-  },
-  historyDeleteText: {
-    fontSize: 14,
-    color: Colors.blue200,
-    fontWeight: '700',
+    padding: 4,
   },
   suggestionGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.sm,
+    gap: 8,
   },
   suggestionChip: {
-    backgroundColor: Colors.white,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
-    borderRadius: BorderRadius.full,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: Colors.blue100,
-    ...Shadow.card,
+    borderColor: '#E2E8F0',
   },
   suggestionChipActive: {
-    backgroundColor: Colors.blue50,
-    borderColor: Colors.blue200,
+    backgroundColor: '#EEF4FC',
+    borderColor: '#CAD8EF',
   },
   suggestionLabel: {
-    fontSize: FontSize.sm,
-    color: Colors.textPrimary,
+    fontSize: 13,
+    color: '#334155',
     fontWeight: '500',
   },
   suggestionLabelActive: {
-    color: Colors.blue500,
-    fontWeight: '700',
+    color: '#0066CC',
+    fontWeight: '600',
   },
   gridContainer: {
     flexDirection: 'row',
-    gap: Spacing.md,
+    gap: 12,
   },
   leftCol: {
     flex: 1,
   },
   rightCol: {
     flex: 1,
-    gap: Spacing.md,
+    gap: 12,
   },
   largeCard: {
-    height: 256,
-    borderRadius: BorderRadius.lg,
+    height: 236,
+    borderRadius: 16,
     overflow: 'hidden',
     position: 'relative',
-    ...Shadow.card,
   },
   largeCardImage: {
     width: '100%',
     height: '100%',
   },
   smallCard: {
-    height: 120,
-    borderRadius: BorderRadius.lg,
+    height: 112,
+    borderRadius: 16,
     overflow: 'hidden',
     position: 'relative',
-    ...Shadow.card,
   },
   smallCardImage: {
     width: '100%',
@@ -349,22 +669,279 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0, 27, 43, 0.45)', // dark overlay
+    backgroundColor: 'rgba(0, 27, 43, 0.4)',
   },
   cardInfo: {
     position: 'absolute',
-    bottom: Spacing.md,
-    left: Spacing.md,
-    right: Spacing.md,
+    bottom: 12,
+    left: 12,
+    right: 12,
   },
   cardName: {
-    fontSize: FontSize.md,
+    fontSize: 15,
     fontWeight: '700',
-    color: Colors.white,
+    color: '#FFFFFF',
   },
   cardSubtitle: {
-    fontSize: FontSize.xs,
-    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 11,
+    color: 'rgba(255, 255, 255, 0.85)',
     marginTop: 2,
+  },
+
+  // Modal / Bottom Sheet
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalOverlayDismiss: {
+    flex: 1,
+  },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '80%',
+    paddingBottom: 20,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  dragHandle: {
+    width: 40,
+    height: 4,
+    backgroundColor: '#CBD5E1',
+    borderRadius: 2,
+    alignSelf: 'center',
+    marginTop: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalScroll: {
+    maxHeight: 460,
+  },
+  modalContent: {
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    paddingBottom: 16,
+    gap: 20,
+  },
+  filterSection: {
+    gap: 12,
+  },
+  filterSectionTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  priceHighlightText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: '#0066CC',
+  },
+
+  // 1. Sort Chips
+  optionsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  sortChip: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+  },
+  sortChipActive: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+  sortChipText: {
+    fontSize: 13,
+    color: '#334155',
+    fontWeight: '500',
+  },
+  sortChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+
+  // 2. Interactive Slider
+  sliderContainer: {
+    gap: 8,
+    marginTop: 18,
+  },
+  sliderTouchArea: {
+    height: 40,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  sliderTrack: {
+    height: 6,
+    backgroundColor: '#DBEAFE',
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  sliderActiveTrack: {
+    height: '100%',
+    backgroundColor: '#0066CC',
+    borderRadius: 3,
+  },
+  sliderThumbWrapper: {
+    position: 'absolute',
+    top: 10,
+    marginLeft: -10,
+    alignItems: 'center',
+  },
+  sliderThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#0066CC',
+    borderWidth: 3,
+    borderColor: '#FFFFFF',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  sliderTooltip: {
+    position: 'absolute',
+    bottom: 24,
+    backgroundColor: '#0066CC',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 42,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 2,
+    elevation: 3,
+  },
+  sliderTooltipText: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  tooltipArrow: {
+    position: 'absolute',
+    bottom: -4,
+    width: 0,
+    height: 0,
+    borderLeftWidth: 4,
+    borderRightWidth: 4,
+    borderTopWidth: 4,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderTopColor: '#0066CC',
+  },
+  sliderScaleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
+  scaleText: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+
+  // 3. Ratings Row
+  ratingRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  ratingCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  ratingCardActive: {
+    backgroundColor: '#E0EFFE',
+    borderColor: '#0066CC',
+    borderWidth: 1.5,
+  },
+  starsRow: {
+    flexDirection: 'row',
+    gap: 2,
+  },
+  ratingLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  ratingLabelActive: {
+    color: '#0066CC',
+  },
+
+  // Modal Footer
+  modalFooter: {
+    flexDirection: 'row',
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    gap: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  resetBtn: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#0066CC',
+    borderRadius: 24,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resetBtnText: {
+    color: '#0066CC',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  applyBtn: {
+    flex: 1.5,
+    backgroundColor: '#0066CC',
+    borderRadius: 24,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  applyBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });
