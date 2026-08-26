@@ -1,8 +1,8 @@
 /**
- * Gom biến môi trường thành object có cấu trúc, inject qua `ConfigService`.
+ * Groups environment variables into a structured object, injected via `ConfigService`.
  *
- * Dùng: `configService.get<AppConfig['port']>('port')`
- * Đừng đọc `process.env` rải rác trong code — chỉ đọc ở đây.
+ * Usage: `configService.get<AppConfig['port']>('port')`
+ * Don't read `process.env` scattered throughout the code — only read it here.
  */
 export interface AppConfig {
   nodeEnv: string;
@@ -11,6 +11,7 @@ export interface AppConfig {
   corsOrigin: string[] | string;
   database: {
     url: string;
+    directUrl: string;
   };
 }
 
@@ -25,6 +26,7 @@ export default (): AppConfig => {
     corsOrigin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((origin) => origin.trim()),
     database: {
       url: process.env.DATABASE_URL ?? '',
+      directUrl: process.env.DIRECT_URL ?? '',
     },
   };
 };

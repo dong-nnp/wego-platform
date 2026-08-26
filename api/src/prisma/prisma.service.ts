@@ -2,10 +2,10 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { PrismaClient } from '@prisma/client';
 
 /**
- * Wrapper của PrismaClient theo vòng đời của Nest.
+ * Wraps PrismaClient to follow Nest's lifecycle.
  *
- * Module này là `@Global` nên mọi service chỉ cần inject `PrismaService`
- * trong constructor, không phải import `PrismaModule` lại.
+ * This module is `@Global`, so any service only needs to inject `PrismaService`
+ * in its constructor — no need to import `PrismaModule` again.
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -14,12 +14,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   async onModuleInit(): Promise<void> {
     try {
       await this.$connect();
-      this.logger.log('Đã kết nối database');
+      this.logger.log('Database connected');
     } catch (error) {
-      // Không throw: app vẫn boot được để /health báo cáo DB down.
-      // Nhờ vậy dev mới clone repo về vẫn chạy được api khi chưa dựng Postgres.
+      // Don't throw: the app still boots so /health can report the DB as down.
+      // This way, a dev who just cloned the repo can still run the api before setting up Postgres.
       this.logger.error(
-        `Không kết nối được database: ${error instanceof Error ? error.message : String(error)}`,
+        `Could not connect to database: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }
@@ -28,7 +28,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await this.$disconnect();
   }
 
-  /** Ping nhẹ để health check biết DB còn sống hay không. */
+  /** A lightweight ping so the health check knows whether the DB is still alive. */
   async isHealthy(): Promise<boolean> {
     try {
       await this.$queryRaw`SELECT 1`;

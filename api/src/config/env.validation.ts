@@ -8,9 +8,9 @@ export enum Environment {
 }
 
 /**
- * Khai báo mọi biến môi trường mà api cần.
- * Thêm biến mới thì khai ở đây trước, để app fail ngay lúc boot thay vì fail
- * giữa chừng khi có request.
+ * Declares every environment variable the api needs.
+ * Add a new variable here first, so the app fails immediately at boot instead
+ * of failing midway through a request.
  */
 export class EnvironmentVariables {
   @IsEnum(Environment)
@@ -26,7 +26,11 @@ export class EnvironmentVariables {
   @IsString()
   DATABASE_URL: string;
 
-  /** Danh sách origin được phép gọi API, ngăn cách bằng dấu phẩy. */
+  /** Direct connection (bypassing the pooler) — Prisma needs this for migrate/introspect. */
+  @IsString()
+  DIRECT_URL: string;
+
+  /** Comma-separated list of origins allowed to call the API. */
   @IsString()
   @IsOptional()
   CORS_ORIGIN: string = '*';
@@ -46,7 +50,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
       .join('\n');
 
     throw new Error(
-      `Biến môi trường không hợp lệ. Kiểm tra lại file api/.env (xem danh sách biến trong api/README.md):\n${details}`,
+      `Invalid environment variables. Check the api/.env file (see the variable list in api/README.md):\n${details}`,
     );
   }
 

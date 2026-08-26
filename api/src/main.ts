@@ -14,8 +14,8 @@ async function bootstrap(): Promise<void> {
   const config = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
 
-  // Mọi route đều nằm dưới /api/v1, trừ /health (loại trừ bên dưới) để
-  // load balancer gọi được bằng đường ngắn.
+  // Every route lives under /api/v1, except /health (excluded below) so the
+  // load balancer can call it via a short path.
   app.setGlobalPrefix(API_PREFIX, { exclude: ['health', 'health/ready'] });
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
@@ -24,8 +24,8 @@ async function bootstrap(): Promise<void> {
     credentials: true,
   });
 
-  // whitelist: field không khai trong DTO sẽ bị loại bỏ khỏi payload.
-  // transform: tự ép kiểu theo type của DTO (string "1" → number 1).
+  // whitelist: fields not declared in the DTO are stripped from the payload.
+  // transform: auto-coerces types to match the DTO (string "1" → number 1).
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -42,7 +42,7 @@ async function bootstrap(): Promise<void> {
   if (!config.get<boolean>('isProduction')) {
     const swaggerConfig = new DocumentBuilder()
       .setTitle('WeGo API')
-      .setDescription('Tài liệu REST API của WeGo platform')
+      .setDescription('REST API documentation for the WeGo platform')
       .setVersion('1.0')
       .addBearerAuth()
       .build();
@@ -55,10 +55,10 @@ async function bootstrap(): Promise<void> {
   const port = config.get<number>('port') ?? 3000;
   await app.listen(port);
 
-  logger.log(`API chạy tại http://localhost:${port}/${API_PREFIX}/v1`);
-  logger.log(`Health check tại http://localhost:${port}/health`);
+  logger.log(`API running at http://localhost:${port}/${API_PREFIX}/v1`);
+  logger.log(`Health check at http://localhost:${port}/health`);
   if (!config.get<boolean>('isProduction')) {
-    logger.log(`Swagger tại http://localhost:${port}/docs`);
+    logger.log(`Swagger at http://localhost:${port}/docs`);
   }
 }
 

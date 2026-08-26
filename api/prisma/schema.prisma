@@ -1,5 +1,5 @@
 //   npm run db:migrate -w api -- --name init
-// để sinh migration và cập nhật Prisma Client.
+// to generate a migration and update the Prisma Client.
 
 generator client {
   provider = "prisma-client-js"
