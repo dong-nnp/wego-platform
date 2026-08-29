@@ -58,6 +58,13 @@ enum ReviewStatus {
   DELETED
 }
 
+enum PhotoSource {
+  SEED_WIKIMEDIA
+  SEED_UNSPLASH
+  USER_UPLOAD
+  OWNER_UPLOAD // chủ quán upload — chưa dùng, để sẵn cho tương lai
+}
+
 // =========================
 // TRIP
 // =========================
@@ -225,6 +232,7 @@ model User {
   refreshTokens        RefreshToken[]
   placeReviews         PlaceReview[]
   favorites            Favorite[]
+  uploadedPhotos       PlacePhoto[]          @relation("UserUploadedPhotos")
   trips                Trip[]
   tripMembers          TripMember[]
   tripInvitesSent      TripInvite[]          @relation("Inviter")
@@ -331,17 +339,22 @@ model PlaceCache {
 }
 
 model PlacePhoto {
-  id             Int      @id @default(autoincrement())
+  id             Int         @id @default(autoincrement())
   placeCacheId   Int
-  photoReference String
-  isPrimary      Boolean  @default(false)
+  url            String      // URL thực (Wikimedia / Unsplash / Cloudinary)
+  source         PhotoSource @default(USER_UPLOAD)
+  isPrimary      Boolean     @default(false)
+  isIllustrative Boolean     @default(false) // true = ảnh minh họa, không phải ảnh đúng địa điểm
   width          Int?
   height         Int?
-  createdAt      DateTime @default(now())
+  uploadedById   Int?        // null = seed data; có giá trị = user upload
+  createdAt      DateTime    @default(now())
 
   placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  uploadedBy User?      @relation("UserUploadedPhotos", fields: [uploadedById], references: [id], onDelete: SetNull)
 
   @@index([placeCacheId])
+  @@index([uploadedById])
 }
 
 model Tag {
@@ -369,16 +382,29 @@ model PlaceReview {
   placeCacheId Int
   rating       Decimal      @db.Decimal(2, 1)
   comment      String?
-  imageUrl     String?
+  imageUrl     String?      // deprecated — dùng photos relation thay thế
   status       ReviewStatus @default(ACTIVE)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeCache PlaceCache        @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  photos     PlaceReviewPhoto[]
 
   @@unique([userId, placeCacheId])
   @@index([placeCacheId, createdAt])
+}
+
+model PlaceReviewPhoto {
+  id        Int      @id @default(autoincrement())
+  reviewId  Int
+  url       String   // Cloudinary URL
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  review PlaceReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([reviewId])
 }
 
 model Favorite {

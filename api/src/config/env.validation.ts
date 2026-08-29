@@ -26,6 +26,28 @@ export class EnvironmentVariables {
   @IsString()
   DATABASE_URL: string;
 
+  /** Google Places API key — dùng để search/detail địa điểm */
+  @IsString()
+  @IsOptional()
+  GOOGLE_PLACES_API_KEY: string = '';
+
+  /** Cloudinary — lưu ảnh upload từ user */
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_CLOUD_NAME: string = '';
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_API_KEY: string = '';
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_API_SECRET: string = '';
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_UPLOAD_PRESET: string = 'wego_photos';
+
   /** Danh sách origin được phép gọi API, ngăn cách bằng dấu phẩy. */
   @IsString()
   @IsOptional()

@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
 import { HealthModule } from './modules/health/health.module';
+import { PlacesModule } from './modules/places/places.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -18,6 +19,8 @@ import { PrismaModule } from './prisma/prisma.module';
     PrismaModule,
 
     HealthModule,
+    PlacesModule,
   ],
 })
 export class AppModule {}
+

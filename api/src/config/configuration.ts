@@ -12,6 +12,13 @@ export interface AppConfig {
   database: {
     url: string;
   };
+  googlePlacesApiKey: string;
+  cloudinary: {
+    cloudName: string;
+    apiKey: string;
+    apiSecret: string;
+    uploadPreset: string;
+  };
 }
 
 export default (): AppConfig => {
@@ -26,5 +33,13 @@ export default (): AppConfig => {
     database: {
       url: process.env.DATABASE_URL ?? '',
     },
+    googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY ?? '',
+    cloudinary: {
+      cloudName: process.env.CLOUDINARY_CLOUD_NAME ?? '',
+      apiKey: process.env.CLOUDINARY_API_KEY ?? '',
+      apiSecret: process.env.CLOUDINARY_API_SECRET ?? '',
+      uploadPreset: process.env.CLOUDINARY_UPLOAD_PRESET ?? 'wego_photos',
+    },
   };
 };
+
