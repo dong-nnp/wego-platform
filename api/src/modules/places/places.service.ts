@@ -62,14 +62,10 @@ export class PlacesService {
       ),
     );
 
-    // 4. Lấy lại từ DB (có photos đính kèm)
+    // 4. Lấy lại từ DB theo googlePlaceId (đảm bảo lấy đúng kết quả Google trả về)
+    const googleIds = googleResults.map((p) => p.id);
     const fresh = await this.prisma.placeCache.findMany({
-      where: {
-        OR: [
-          { name: { contains: q, mode: 'insensitive' } },
-          { formattedAddress: { contains: q, mode: 'insensitive' } },
-        ],
-      },
+      where: { googlePlaceId: { in: googleIds } },
       take: limit,
       include: {
         photos: { where: { isPrimary: true }, take: 1 },
