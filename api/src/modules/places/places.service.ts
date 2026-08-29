@@ -34,7 +34,7 @@ export class PlacesService {
       },
     });
 
-    if (cached.length >= 3) {
+    if (cached.length >= limit) {
       return this.formatSearchResults(cached);
     }
 
