@@ -39,18 +39,16 @@ async function bootstrap(): Promise<void> {
   app.useGlobalFilters(new AllExceptionsFilter());
   app.enableShutdownHooks();
 
-  if (!config.get<boolean>('isProduction')) {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('WeGo API')
-      .setDescription('Tài liệu REST API của WeGo platform')
-      .setVersion('1.0')
-      .addBearerAuth()
-      .build();
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('WeGo API')
+    .setDescription('Tài liệu REST API của WeGo platform')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
 
-    SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swaggerConfig), {
-      swaggerOptions: { persistAuthorization: true },
-    });
-  }
+  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, swaggerConfig), {
+    swaggerOptions: { persistAuthorization: true },
+  });
 
   const port = config.get<number>('port') ?? 3000;
   await app.listen(port);
