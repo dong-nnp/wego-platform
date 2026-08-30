@@ -32,21 +32,26 @@ export class WikipediaImageService {
       const title = await this.searchTitle(placeName);
       if (!title) return null;
 
-      // 2. Lấy page summary — có thumbnail + originalimage
-      const res = await axios.get<WikipediaSummaryResponse>(
-        `https://vi.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`,
+      // Gọi MediaWiki Action API để lấy thumbnail với kích thước cụ thể (800px)
+      // Cách này an toàn và không bị lỗi 400 Bad Request như tự sửa URL
+      const { data } = await axios.get(
+        `https://vi.wikipedia.org/w/api.php?action=query&prop=pageimages&titles=${encodeURIComponent(title)}&pithumbsize=800&format=json`,
         {
           headers: { 'User-Agent': 'WeGo/1.0 (wego-platform; contact: dev@wego.vn)' },
           timeout: 5000,
         },
       );
 
-      // Dùng thumbnail nguyên bản do API trả về (tránh rate limit và lỗi 400 Bad Request)
-      // Không tự động đổi width (vd 800px) vì Wikimedia Commons sẽ trả về 400 nếu size không hợp lệ
-      const img = res.data.thumbnail;
+      const pages = data.query?.pages;
+      if (!pages) return null;
+
+      // Lấy page đầu tiên trong object pages
+      const pageId = Object.keys(pages)[0];
+      const img = pages[pageId]?.thumbnail;
+
       if (!img?.source) return null;
 
-      this.logger.log(`Wikipedia image found for "${placeName}" → "${title}"`);
+      this.logger.log(`Wikipedia image (800px) found for "${placeName}" → "${title}"`);
 
       return {
         url: img.source,
