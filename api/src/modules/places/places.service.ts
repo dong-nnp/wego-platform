@@ -91,6 +91,19 @@ export class PlacesService {
       ),
     );
 
+    // 3.5. Thử lấy ảnh Wikipedia cho place chưa có ảnh (chạy song song)
+    await Promise.all(
+      googleResults.map(async (gPlace) => {
+        const dbPlace = await this.prisma.placeCache.findUnique({
+          where: { googlePlaceId: gPlace.id },
+          select: { id: true, name: true },
+        });
+        if (dbPlace) {
+          await this.tryFetchWikipediaPhoto(dbPlace.id, dbPlace.name);
+        }
+      }),
+    );
+
     // 4. Lấy lại từ DB theo googlePlaceId (đảm bảo lấy đúng kết quả Google trả về)
     const googleIds = googleResults.map((p) => p.id);
     const fresh = await this.prisma.placeCache.findMany({
