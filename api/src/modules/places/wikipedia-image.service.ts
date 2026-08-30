@@ -32,10 +32,10 @@ export class WikipediaImageService {
       const title = await this.searchTitle(placeName);
       if (!title) return null;
 
-      // Gọi MediaWiki Action API để lấy thumbnail với kích thước cụ thể (800px)
-      // Cách này an toàn và không bị lỗi 400 Bad Request như tự sửa URL
+      // Gọi MediaWiki Action API để lấy thumbnail với kích thước lớn nhất có thể cho frontend (1600px)
+      // 1600px là mức tối đa an toàn (giống Google Places API) để ảnh cực nét trên mọi thiết bị
       const { data } = await axios.get(
-        `https://vi.wikipedia.org/w/api.php?action=query&prop=pageimages&titles=${encodeURIComponent(title)}&pithumbsize=800&format=json`,
+        `https://vi.wikipedia.org/w/api.php?action=query&prop=pageimages&titles=${encodeURIComponent(title)}&pithumbsize=1600&format=json`,
         {
           headers: { 'User-Agent': 'WeGo/1.0 (wego-platform; contact: dev@wego.vn)' },
           timeout: 5000,
@@ -51,7 +51,7 @@ export class WikipediaImageService {
 
       if (!img?.source) return null;
 
-      this.logger.log(`Wikipedia image (800px) found for "${placeName}" → "${title}"`);
+      this.logger.log(`Wikipedia image (1600px) found for "${placeName}" → "${title}"`);
 
       return {
         url: img.source,
