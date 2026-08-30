@@ -1,29 +1,58 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { BusinessStatus, PhotoSource, Prisma } from '@prisma/client';
+import { BusinessStatus, CacheStatus, PhotoSource, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GooglePlacesService, GooglePlace } from './google-places.service';
+import { WikipediaImageService } from './wikipedia-image.service';
+
+/** Cache hợp lệ trong 30 ngày kể từ lần cuối đồng bộ với Google. */
+const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class PlacesService {
+  private readonly logger = new Logger(PlacesService.name);
+
+  /**
+   * In-memory set ngăn nhiều request cùng lúc trigger refresh cho cùng
+   * một googlePlaceId (thundering herd). Entry tự xóa sau khi refresh
+   * hoàn tất (thành công hoặc thất bại).
+   */
+  private readonly refreshingPlaces = new Set<string>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly googlePlaces: GooglePlacesService,
+    private readonly wikipediaImage: WikipediaImageService,
   ) {}
 
   // ─── SEARCH ─────────────────────────────────────────────────────────────────
 
   async search(q: string, limit = 10) {
-    // 1. Check cache DB trước
+    const staleThreshold = new Date(Date.now() - CACHE_TTL_MS);
+
+    // 1. Check cache DB — chỉ lấy record hợp lệ, chưa hết hạn, chưa đóng cửa
     const cached = await this.prisma.placeCache.findMany({
       where: {
-        OR: [
-          { name: { contains: q, mode: 'insensitive' } },
-          { formattedAddress: { contains: q, mode: 'insensitive' } },
+        AND: [
+          {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' } },
+              { formattedAddress: { contains: q, mode: 'insensitive' } },
+            ],
+          },
+          {
+            OR: [
+              { lastUpdated: { gte: staleThreshold } },
+              { lastUpdated: null }, // seed data hoặc record cũ chưa có lastUpdated
+            ],
+          },
         ],
+        cacheStatus: CacheStatus.VALID,
+        businessStatus: { not: BusinessStatus.CLOSED_PERMANENTLY },
       },
       take: limit,
       include: {
@@ -78,18 +107,57 @@ export class PlacesService {
   // ─── GET DETAIL ─────────────────────────────────────────────────────────────
 
   async getByGooglePlaceId(googlePlaceId: string) {
-    const place = await this.prisma.placeCache.findUnique({
-      where: { googlePlaceId },
-      include: {
-        photos: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }] },
-        reviews: {
-          where: { status: 'ACTIVE' },
-          select: { rating: true },
-        },
+    const includeClause = {
+      photos: { orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }] },
+      reviews: {
+        where: { status: 'ACTIVE' as const },
+        select: { rating: true as const },
       },
+    };
+
+    let place = await this.prisma.placeCache.findUnique({
+      where: { googlePlaceId },
+      include: includeClause,
     });
 
-    if (!place) throw new NotFoundException('Địa điểm không tồn tại');
+    // DB miss → thử fetch từ Google rồi lưu vào cache
+    if (!place) {
+      const googleData = await this.googlePlaces.getPlaceById(googlePlaceId);
+      if (!googleData) {
+        throw new NotFoundException('Địa điểm không tồn tại trên Google');
+      }
+
+      await this.prisma.placeCache.create({
+        data: this.mapGoogleToCache(googleData),
+      });
+
+      // Thử lấy ảnh từ Wikipedia cho place mới
+      const newPlace = await this.prisma.placeCache.findUnique({
+        where: { googlePlaceId },
+      });
+      if (newPlace) {
+        await this.tryFetchWikipediaPhoto(newPlace.id, newPlace.name);
+      }
+
+      place = await this.prisma.placeCache.findUnique({
+        where: { googlePlaceId },
+        include: includeClause,
+      });
+
+      if (!place) throw new NotFoundException('Địa điểm không tồn tại');
+    }
+
+    // Lazy refresh (stale-while-revalidate): nếu data cũ hơn TTL → refresh
+    // ngầm từ Google, trả data hiện có ngay cho client không phải chờ.
+    // ⚠️ Fire-and-forget: chỉ an toàn với long-running server (NestJS).
+    //    Nếu migrate sang serverless, cần đổi thành await hoặc dùng queue.
+    const isStale = place.lastUpdated
+      ? Date.now() - place.lastUpdated.getTime() > CACHE_TTL_MS
+      : true; // null = chưa từng đồng bộ với Google
+
+    if (isStale && !this.refreshingPlaces.has(googlePlaceId)) {
+      this.refreshPlaceFromGoogle(googlePlaceId);
+    }
 
     // Tính rating từ user reviews
     const ratings = place.reviews.map((r: { rating: Prisma.Decimal }) => Number(r.rating));
@@ -222,6 +290,7 @@ export class PlacesService {
             longitude: item.location?.lng,
             googleRating: item.rating,
             types: item.types?.join(',') ?? null,
+            lastUpdated: new Date(),
           },
           update: {
             name: item.name,
@@ -306,6 +375,7 @@ export class PlacesService {
       businessStatus: this.mapBusinessStatus(place.businessStatus),
       types: place.types?.join(',') ?? null,
       openingHours: place.regularOpeningHours?.weekdayDescriptions?.join('\n') ?? null,
+      lastUpdated: new Date(),
     };
   }
 
@@ -324,8 +394,93 @@ export class PlacesService {
       businessStatus: this.mapBusinessStatus(place.businessStatus),
       types: place.types?.join(',') ?? null,
       openingHours: place.regularOpeningHours?.weekdayDescriptions?.join('\n') ?? null,
+      cacheStatus: CacheStatus.VALID,
       lastUpdated: new Date(),
     };
+  }
+
+  /**
+   * Refresh ngầm một địa điểm từ Google Places API.
+   * Fire-and-forget — không throw, chỉ log lỗi.
+   */
+  private async refreshPlaceFromGoogle(googlePlaceId: string): Promise<void> {
+    this.refreshingPlaces.add(googlePlaceId);
+    try {
+      const googleData = await this.googlePlaces.getPlaceById(googlePlaceId);
+
+      if (!googleData) {
+        // Google không trả dữ liệu → địa điểm có thể đã bị xóa
+        this.logger.warn(
+          `Google Places API trả null cho ${googlePlaceId} — đánh dấu CLOSED_PERMANENTLY`,
+        );
+        await this.prisma.placeCache.update({
+          where: { googlePlaceId },
+          data: {
+            businessStatus: BusinessStatus.CLOSED_PERMANENTLY,
+            cacheStatus: CacheStatus.EXPIRED,
+            lastUpdated: new Date(),
+          },
+        });
+        return;
+      }
+
+      await this.prisma.placeCache.update({
+        where: { googlePlaceId },
+        data: this.mapGoogleToCacheUpdate(googleData),
+      });
+
+      // Nếu place vẫn chưa có ảnh sau refresh → thử Wikipedia
+      const photoCount = await this.prisma.placePhoto.count({
+        where: { placeCacheId: (await this.prisma.placeCache.findUnique({ where: { googlePlaceId } }))!.id },
+      });
+      if (photoCount === 0) {
+        const place = await this.prisma.placeCache.findUnique({ where: { googlePlaceId } });
+        if (place) {
+          await this.tryFetchWikipediaPhoto(place.id, place.name);
+        }
+      }
+
+      this.logger.log(`Đã refresh cache cho ${googlePlaceId}`);
+    } catch (error) {
+      this.logger.error(
+        `Refresh cache thất bại cho ${googlePlaceId}: ${error instanceof Error ? error.message : error}`,
+      );
+    } finally {
+      this.refreshingPlaces.delete(googlePlaceId);
+    }
+  }
+
+  /**
+   * Thử lấy ảnh đại diện từ Vietnamese Wikipedia.
+   * Chỉ hoạt động cho landmark/di tích nổi tiếng có trang Wikipedia.
+   * Không throw — nếu không tìm thấy thì thôi.
+   */
+  private async tryFetchWikipediaPhoto(placeCacheId: number, placeName: string): Promise<void> {
+    // Đã có ảnh → bỏ qua
+    const existingCount = await this.prisma.placePhoto.count({
+      where: { placeCacheId },
+    });
+    if (existingCount > 0) return;
+
+    const wikiImage = await this.wikipediaImage.findImage(placeName);
+    if (!wikiImage) return;
+
+    try {
+      await this.prisma.placePhoto.create({
+        data: {
+          placeCacheId,
+          url: wikiImage.url,
+          source: PhotoSource.SEED_WIKIMEDIA,
+          isPrimary: true,
+          isIllustrative: true, // ảnh Wikipedia = minh họa, không phải ảnh user chụp
+          width: wikiImage.width,
+          height: wikiImage.height,
+        },
+      });
+      this.logger.log(`Wikipedia photo saved for place #${placeCacheId} ("${placeName}")`);
+    } catch {
+      // Duplicate hoặc lỗi DB → bỏ qua
+    }
   }
 
   private formatSearchResults(places: any[]) {
