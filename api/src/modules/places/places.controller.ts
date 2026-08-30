@@ -9,15 +9,23 @@ import {
   ParseIntPipe,
   HttpCode,
   HttpStatus,
+  UseInterceptors,
+  UploadedFile,
+  BadRequestException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery, ApiParam } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { PlacesService, SeedPlaceItem } from './places.service';
 import { SearchPlacesDto, AddPlacePhotoDto } from './dto/places.dto';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 @ApiTags('places')
 @Controller('places')
 export class PlacesController {
-  constructor(private readonly placesService: PlacesService) {}
+  constructor(
+    private readonly placesService: PlacesService,
+    private readonly cloudinaryService: CloudinaryService,
+  ) {}
 
   // GET /places/search?q=cafe+hanoi&limit=10
   @Get('search')
@@ -50,12 +58,42 @@ export class PlacesController {
 
   // POST /places/:googlePlaceId/photos
   @Post(':googlePlaceId/photos')
-  @ApiOperation({ summary: 'Upload ảnh vào gallery địa điểm' })
+  @ApiOperation({ summary: 'Thêm ảnh vào địa điểm (qua URL)' })
   addPhoto(
     @Param('googlePlaceId') googlePlaceId: string,
     @Body() dto: AddPlacePhotoDto,
   ) {
     return this.placesService.addPhoto(googlePlaceId, dto.userId, dto.photoUrl);
+  }
+
+  // POST /places/:googlePlaceId/upload
+  @Post(':googlePlaceId/upload')
+  @ApiOperation({ summary: 'Upload file ảnh cho địa điểm (dùng cho Swagger/UI)' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: {
+        userId: { type: 'integer', example: 1 },
+        file: { type: 'string', format: 'binary' },
+      },
+    },
+  })
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadPhoto(
+    @Param('googlePlaceId') googlePlaceId: string,
+    @Body('userId', ParseIntPipe) userId: number,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Vui lòng đính kèm file ảnh');
+    }
+    
+    // Upload lên Cloudinary
+    const photoUrl = await this.cloudinaryService.uploadFile(file);
+    
+    // Lưu URL vào database
+    return this.placesService.addPhoto(googlePlaceId, userId, photoUrl);
   }
 
   // DELETE /places/:googlePlaceId/photos/:photoId?userId=1

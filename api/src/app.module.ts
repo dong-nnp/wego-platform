@@ -7,6 +7,8 @@ import { HealthModule } from './modules/health/health.module';
 import { PlacesModule } from './modules/places/places.module';
 import { PrismaModule } from './prisma/prisma.module';
 
+import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -19,6 +21,7 @@ import { PrismaModule } from './prisma/prisma.module';
     PrismaModule,
 
     HealthModule,
+    CloudinaryModule,
     PlacesModule,
   ],
 })
