@@ -41,20 +41,17 @@ export class WikipediaImageService {
         },
       );
 
-      // Dùng thumbnail thay vì originalimage để tránh rate limit Wikimedia
-      // thumbnail thường 330-800px — đủ cho display, tránh ảnh gốc hàng MB
+      // Dùng thumbnail nguyên bản do API trả về (tránh rate limit và lỗi 400 Bad Request)
+      // Không tự động đổi width (vd 800px) vì Wikimedia Commons sẽ trả về 400 nếu size không hợp lệ
       const img = res.data.thumbnail;
       if (!img?.source) return null;
-
-      // Tăng size lên 800px bằng cách replace width trong URL
-      const url800 = img.source.replace(/\/\d+px-/, '/800px-');
 
       this.logger.log(`Wikipedia image found for "${placeName}" → "${title}"`);
 
       return {
-        url: url800,
-        width: 800,
-        height: null, // không biết height sau khi resize
+        url: img.source,
+        width: img.width ?? null,
+        height: img.height ?? null,
         pageTitle: title,
       };
     } catch (error) {
