@@ -41,16 +41,20 @@ export class WikipediaImageService {
         },
       );
 
-      // Ưu tiên ảnh gốc (chất lượng cao), fallback sang thumbnail
-      const img = res.data.originalimage ?? res.data.thumbnail;
+      // Dùng thumbnail thay vì originalimage để tránh rate limit Wikimedia
+      // thumbnail thường 330-800px — đủ cho display, tránh ảnh gốc hàng MB
+      const img = res.data.thumbnail;
       if (!img?.source) return null;
+
+      // Tăng size lên 800px bằng cách replace width trong URL
+      const url800 = img.source.replace(/\/\d+px-/, '/800px-');
 
       this.logger.log(`Wikipedia image found for "${placeName}" → "${title}"`);
 
       return {
-        url: img.source,
-        width: img.width ?? null,
-        height: img.height ?? null,
+        url: url800,
+        width: 800,
+        height: null, // không biết height sau khi resize
         pageTitle: title,
       };
     } catch (error) {
