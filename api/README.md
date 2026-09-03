@@ -13,6 +13,9 @@ NODE_ENV=development
 PORT=3000
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
 CORS_ORIGIN=*
+JWT_ACCESS_SECRET=<chuỗi random dài, ví dụ: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))">
+JWT_ACCESS_TOKEN_TTL_SECONDS=900
+REFRESH_TOKEN_TTL_DAYS=30
 ```
 
 Rồi chạy:
@@ -22,9 +25,12 @@ npm run db:generate            # sinh Prisma Client
 npm run dev:api                # http://localhost:3000
 ```
 
-Biến bắt buộc: `DATABASE_URL`. Ba biến còn lại có giá trị mặc định
-(`development` / `3000` / `*`) — khai báo đầy đủ ở
+Biến bắt buộc: `DATABASE_URL`, `JWT_ACCESS_SECRET`. Các biến còn lại có giá
+trị mặc định — khai báo đầy đủ ở
 [src/config/env.validation.ts](src/config/env.validation.ts).
+
+`JWT_ACCESS_SECRET` phải là chuỗi random riêng cho từng môi trường, không
+commit vào repo, không dùng chung giữa dev/staging/production.
 
 | Đường dẫn | Ý nghĩa |
 | --- | --- |

@@ -34,6 +34,20 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   CORS_ORIGIN: string = '*';
+
+  /** Secret used to sign access tokens. Must be a long random string, never a literal in code. */
+  @IsString()
+  JWT_ACCESS_SECRET: string;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  JWT_ACCESS_TOKEN_TTL_SECONDS: number = 900;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  REFRESH_TOKEN_TTL_DAYS: number = 30;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

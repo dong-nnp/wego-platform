@@ -13,6 +13,13 @@ export interface AppConfig {
     url: string;
     directUrl: string;
   };
+  jwt: {
+    accessSecret: string;
+    accessTokenTtlSeconds: number;
+  };
+  refreshToken: {
+    ttlDays: number;
+  };
 }
 
 export default (): AppConfig => {
@@ -27,6 +34,13 @@ export default (): AppConfig => {
     database: {
       url: process.env.DATABASE_URL ?? '',
       directUrl: process.env.DIRECT_URL ?? '',
+    },
+    jwt: {
+      accessSecret: process.env.JWT_ACCESS_SECRET ?? '',
+      accessTokenTtlSeconds: parseInt(process.env.JWT_ACCESS_TOKEN_TTL_SECONDS ?? '900', 10),
+    },
+    refreshToken: {
+      ttlDays: parseInt(process.env.REFRESH_TOKEN_TTL_DAYS ?? '30', 10),
     },
   };
 };
