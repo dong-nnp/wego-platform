@@ -52,6 +52,7 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   CORS_ORIGIN: string = '*';
+
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

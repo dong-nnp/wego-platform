@@ -8,6 +8,7 @@ import { BusinessStatus, CacheStatus, PhotoSource, Prisma } from '@prisma/client
 import { PrismaService } from '../../prisma/prisma.service';
 import { GooglePlacesService, GooglePlace } from './google-places.service';
 import { WikipediaImageService } from './wikipedia-image.service';
+import { stripDiacritics } from './utils/text.util';
 
 /** Cache hợp lệ trong 30 ngày kể từ lần cuối đồng bộ với Google. */
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -16,12 +17,33 @@ const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export class PlacesService {
   private readonly logger = new Logger(PlacesService.name);
 
+  /** Timeout cho Google API call khi cache-miss (10 giây). */
+  private static readonly FETCH_TIMEOUT_MS = 10_000;
+
   /**
    * In-memory set ngăn nhiều request cùng lúc trigger refresh cho cùng
-   * một googlePlaceId (thundering herd). Entry tự xóa sau khi refresh
+   * một googlePlaceId (thundering herd stale). Entry tự xóa sau khi refresh
    * hoàn tất (thành công hoặc thất bại).
    */
   private readonly refreshingPlaces = new Set<string>();
+
+  /**
+   * Promise cache ngăn thundering herd ở cache-miss (Detail).
+   * Nhiều request cùng 1 place mới → chỉ gọi Google 1 lần, các request
+   * còn lại chờ chung promise.
+   */
+  private readonly fetchPromises = new Map<string, Promise<any>>();
+
+  /**
+   * In-memory set ngăn nhiều search cùng query trigger background refresh
+   * trùng lặp. Key đã normalize (trim + lowercase).
+   */
+  private readonly refreshingQueries = new Set<string>();
+
+  /**
+   * Promise cache ngăn thundering herd cho search cache-miss.
+   */
+  private readonly searchPromises = new Map<string, Promise<any>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -32,29 +54,17 @@ export class PlacesService {
   // ─── SEARCH ─────────────────────────────────────────────────────────────────
 
   async search(q: string, limit = 10) {
-    const staleThreshold = new Date(Date.now() - CACHE_TTL_MS);
+    // Cap limit to 50 max to prevent abuse
+    const maxLimit = Math.min(limit, 50);
 
-    // 1. Check cache DB — chỉ lấy record hợp lệ, chưa hết hạn, chưa đóng cửa
+    // 1. Check cache DB — SWR: trả cả record stale, không filter theo lastUpdated
     const cached = await this.prisma.placeCache.findMany({
       where: {
-        AND: [
-          {
-            OR: [
-              { name: { contains: q, mode: 'insensitive' } },
-              { formattedAddress: { contains: q, mode: 'insensitive' } },
-            ],
-          },
-          {
-            OR: [
-              { lastUpdated: { gte: staleThreshold } },
-              { lastUpdated: null }, // seed data hoặc record cũ chưa có lastUpdated
-            ],
-          },
-        ],
+        searchText: { contains: stripDiacritics(q) },
         cacheStatus: CacheStatus.VALID,
         businessStatus: { not: BusinessStatus.CLOSED_PERMANENTLY },
       },
-      take: limit,
+      take: maxLimit,
       include: {
         photos: {
           where: { isPrimary: true },
@@ -63,17 +73,67 @@ export class PlacesService {
       },
     });
 
-    if (cached.length >= limit) {
+    if (cached.length >= maxLimit) {
+      // Đủ kết quả — trả ngay (SWR), nhưng trigger refresh ngầm nếu có record stale
+      const hasStale = cached.some(p =>
+        p.lastUpdated ? Date.now() - p.lastUpdated.getTime() > CACHE_TTL_MS : true,
+      );
+      if (hasStale) {
+        const key = this.normalizeSearchKey(q, maxLimit);
+        if (!this.refreshingQueries.has(key)) {
+          this.refreshSearchInBackground(q, key, maxLimit);
+        }
+      }
       return this.formatSearchResults(cached);
     }
 
-    // 2. Cache miss → gọi Google Places API
-    let googleResults: GooglePlace[] = [];
+    // 2. Cache miss → gọi Google Places API (có dedup)
+    const key = this.normalizeSearchKey(q, maxLimit);
+    return this.performSearchCacheMissWithDedup(q, key, maxLimit, cached);
+  }
+
+  /**
+   * Thực hiện search cache-miss có dedup để chống bão request.
+   */
+  private async performSearchCacheMissWithDedup(q: string, key: string, maxLimit: number, cached: any[]) {
+    if (this.searchPromises.has(key)) {
+      return this.searchPromises.get(key)!;
+    }
+
+    const searchPromise = this.executeSearchCacheMiss(q, maxLimit, cached);
+    this.searchPromises.set(key, searchPromise);
+
     try {
-      googleResults = await this.googlePlaces.searchText(q, limit);
-    } catch {
-      // Google API lỗi → trả cache có sẵn (dù ít)
+      return await searchPromise;
+    } finally {
+      this.searchPromises.delete(key);
+    }
+  }
+
+  /**
+   * Xử lý gọi Google API, upsert DB, lấy ảnh Wiki và trả kết quả.
+   */
+  private async executeSearchCacheMiss(q: string, maxLimit: number, cached: any[]) {
+    let googleResults: GooglePlace[] = [];
+    
+    let timeoutId: NodeJS.Timeout;
+    const searchWorker = this.googlePlaces.searchText(q, maxLimit);
+    searchWorker.catch(err => this.logger.debug(`Background search fetch failed (after timeout) for "${q}":`, err));
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(
+        () => reject(new Error(`Timeout ${PlacesService.FETCH_TIMEOUT_MS}ms searching ${q}`)),
+        PlacesService.FETCH_TIMEOUT_MS,
+      );
+    });
+
+    try {
+      googleResults = await Promise.race([searchWorker, timeoutPromise]);
+    } catch (err) {
+      this.logger.debug(`Search fetch failed/timeout for "${q}":`, err);
       return this.formatSearchResults(cached);
+    } finally {
+      clearTimeout(timeoutId!);
     }
 
     if (googleResults.length === 0) {
@@ -108,13 +168,20 @@ export class PlacesService {
     const googleIds = googleResults.map((p) => p.id);
     const fresh = await this.prisma.placeCache.findMany({
       where: { googlePlaceId: { in: googleIds } },
-      take: limit,
       include: {
-        photos: { where: { isPrimary: true }, take: 1 },
+        photos: {
+          where: { isPrimary: true },
+          take: 1,
+        },
       },
     });
 
-    return this.formatSearchResults(fresh);
+    // Merge cached and fresh, deduplicate by ID, and slice to maxLimit
+    const mergedMap = new Map();
+    [...cached, ...fresh].forEach((p) => mergedMap.set(p.id, p));
+    const merged = Array.from(mergedMap.values()).slice(0, maxLimit);
+
+    return this.formatSearchResults(merged);
   }
 
   // ─── GET DETAIL ─────────────────────────────────────────────────────────────
@@ -133,31 +200,9 @@ export class PlacesService {
       include: includeClause,
     });
 
-    // DB miss → thử fetch từ Google rồi lưu vào cache
+    // DB miss → fetch từ Google (có dedup + timeout để chống thundering herd)
     if (!place) {
-      const googleData = await this.googlePlaces.getPlaceById(googlePlaceId);
-      if (!googleData) {
-        throw new NotFoundException('Địa điểm không tồn tại trên Google');
-      }
-
-      await this.prisma.placeCache.create({
-        data: this.mapGoogleToCache(googleData),
-      });
-
-      // Thử lấy ảnh từ Wikipedia cho place mới
-      const newPlace = await this.prisma.placeCache.findUnique({
-        where: { googlePlaceId },
-      });
-      if (newPlace) {
-        await this.tryFetchWikipediaPhoto(newPlace.id, newPlace.name);
-      }
-
-      place = await this.prisma.placeCache.findUnique({
-        where: { googlePlaceId },
-        include: includeClause,
-      });
-
-      if (!place) throw new NotFoundException('Địa điểm không tồn tại');
+      return this.fetchPlaceWithDedup(googlePlaceId, includeClause);
     }
 
     // Lazy refresh (stale-while-revalidate): nếu data cũ hơn TTL → refresh
@@ -167,8 +212,10 @@ export class PlacesService {
     const isStale = place.lastUpdated
       ? Date.now() - place.lastUpdated.getTime() > CACHE_TTL_MS
       : true; // null = chưa từng đồng bộ với Google
+    const isExpired = place.cacheStatus === CacheStatus.EXPIRED;
+    const isClosed = place.businessStatus === BusinessStatus.CLOSED_PERMANENTLY;
 
-    if (isStale && !this.refreshingPlaces.has(googlePlaceId)) {
+    if ((isStale || isExpired) && !isClosed && !this.refreshingPlaces.has(googlePlaceId)) {
       this.refreshPlaceFromGoogle(googlePlaceId);
     }
 
@@ -238,21 +285,27 @@ export class PlacesService {
   async addPhoto(googlePlaceId: string, userId: number, photoUrl: string) {
     const place = await this.findCacheOrThrow(googlePlaceId);
 
-    const hasExisting = await this.prisma.placePhoto.count({
-      where: { placeCacheId: place.id },
-    });
+    // Dùng transaction + dummy update để lock row PlaceCache, chặn Race Condition
+    return this.prisma.$transaction(async (tx) => {
+      await tx.placeCache.update({
+        where: { id: place.id },
+        data: { lastUpdated: new Date() },
+      });
 
-    const photo = await this.prisma.placePhoto.create({
-      data: {
-        placeCacheId: place.id,
-        url: photoUrl,
-        source: PhotoSource.USER_UPLOAD,
-        isPrimary: hasExisting === 0,
-        uploadedById: userId,
-      },
-    });
+      const hasExisting = await tx.placePhoto.count({
+        where: { placeCacheId: place.id },
+      });
 
-    return photo;
+      return tx.placePhoto.create({
+        data: {
+          placeCacheId: place.id,
+          url: photoUrl,
+          source: PhotoSource.USER_UPLOAD,
+          isPrimary: hasExisting === 0,
+          uploadedById: userId,
+        },
+      });
+    });
   }
 
   async deletePhoto(googlePlaceId: string, photoId: number, userId: number) {
@@ -284,6 +337,30 @@ export class PlacesService {
     }
   }
 
+  // ─── CACHE INVALIDATION ────────────────────────────────────────────────────
+
+  /**
+   * Admin force refresh — gọi Google API ngay, trả data mới nhất.
+   */
+  async forceRefresh(googlePlaceId: string) {
+    await this.findCacheOrThrow(googlePlaceId);
+    await this.refreshPlaceFromGoogle(googlePlaceId);
+    return this.getByGooglePlaceId(googlePlaceId);
+  }
+
+  /**
+   * User báo sai — đánh dấu EXPIRED, không gọi Google ngay (tránh abuse).
+   * Lần truy cập tiếp theo sẽ tự refresh.
+   */
+  async reportInaccuracy(googlePlaceId: string) {
+    const place = await this.findCacheOrThrow(googlePlaceId);
+    await this.prisma.placeCache.update({
+      where: { id: place.id },
+      data: { cacheStatus: CacheStatus.EXPIRED },
+    });
+    return { message: 'Cảm ơn bạn đã báo cáo. Thông tin sẽ được cập nhật sớm.' };
+  }
+
   // ─── SEED ────────────────────────────────────────────────────────────────────
 
   async seedPlaces(items: SeedPlaceItem[]) {
@@ -299,15 +376,18 @@ export class PlacesService {
             googlePlaceId: item.googlePlaceId,
             name: item.name,
             formattedAddress: item.formattedAddress,
+            searchText: stripDiacritics(`${item.name} ${item.formattedAddress}`),
             latitude: item.location?.lat,
             longitude: item.location?.lng,
             googleRating: item.rating,
             types: item.types?.join(',') ?? null,
+            isCurated: true,
             lastUpdated: new Date(),
           },
           update: {
             name: item.name,
             formattedAddress: item.formattedAddress,
+            searchText: stripDiacritics(`${item.name} ${item.formattedAddress}`),
           },
         });
 
@@ -373,10 +453,13 @@ export class PlacesService {
   }
 
   private mapGoogleToCache(place: GooglePlace): Prisma.PlaceCacheCreateInput {
+    const name = place.displayName?.text ?? '';
+    const address = place.formattedAddress ?? '';
     return {
       googlePlaceId: place.id,
-      name: place.displayName?.text ?? '',
-      formattedAddress: place.formattedAddress ?? '',
+      name,
+      formattedAddress: address,
+      searchText: stripDiacritics(`${name} ${address}`),
       latitude: place.location?.latitude,
       longitude: place.location?.longitude,
       googleRating: place.rating,
@@ -393,9 +476,12 @@ export class PlacesService {
   }
 
   private mapGoogleToCacheUpdate(place: GooglePlace): Prisma.PlaceCacheUpdateInput {
+    const name = place.displayName?.text ?? '';
+    const address = place.formattedAddress ?? '';
     return {
-      name: place.displayName?.text ?? '',
-      formattedAddress: place.formattedAddress ?? '',
+      name,
+      formattedAddress: address,
+      searchText: stripDiacritics(`${name} ${address}`),
       latitude: place.location?.latitude,
       longitude: place.location?.longitude,
       googleRating: place.rating,
@@ -437,20 +523,18 @@ export class PlacesService {
         return;
       }
 
-      await this.prisma.placeCache.update({
+      const updated = await this.prisma.placeCache.update({
         where: { googlePlaceId },
         data: this.mapGoogleToCacheUpdate(googleData),
+        select: { id: true, name: true },
       });
 
       // Nếu place vẫn chưa có ảnh sau refresh → thử Wikipedia
       const photoCount = await this.prisma.placePhoto.count({
-        where: { placeCacheId: (await this.prisma.placeCache.findUnique({ where: { googlePlaceId } }))!.id },
+        where: { placeCacheId: updated.id },
       });
       if (photoCount === 0) {
-        const place = await this.prisma.placeCache.findUnique({ where: { googlePlaceId } });
-        if (place) {
-          await this.tryFetchWikipediaPhoto(place.id, place.name);
-        }
+        await this.tryFetchWikipediaPhoto(updated.id, updated.name);
       }
 
       this.logger.log(`Đã refresh cache cho ${googlePlaceId}`);
@@ -494,6 +578,176 @@ export class PlacesService {
     } catch {
       // Duplicate hoặc lỗi DB → bỏ qua
     }
+  }
+
+  // ─── PROMISE CACHE (Thundering Herd Cache-Miss) ────────────────────────────
+
+  /**
+   * Gọi Google API lấy chi tiết place, có dedup + timeout.
+   * Nếu đã có request đang chạy cho cùng googlePlaceId → chờ chung promise đó.
+   * Nếu Google chậm > 10s → reject, xóa khỏi Map để request sau thử lại.
+   */
+  private async fetchPlaceWithDedup(googlePlaceId: string, includeClause: Prisma.PlaceCacheInclude) {
+    // Nếu đã có promise đang chạy cho ID này → chờ chung
+    if (this.fetchPromises.has(googlePlaceId)) {
+      return this.fetchPromises.get(googlePlaceId)!;
+    }
+
+    let timeoutId: NodeJS.Timeout;
+    const fetchWorker = this.fetchPlaceFromGoogleAndSave(googlePlaceId, includeClause);
+    
+    // Gắn .catch() dọn lỗi ngầm để tránh UnhandledPromiseRejection nếu API chết sau khi đã timeout
+    fetchWorker.catch(err => this.logger.debug(`Background fetch failed (after timeout) cho ${googlePlaceId}:`, err));
+
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(
+        () => reject(new Error(`Timeout ${PlacesService.FETCH_TIMEOUT_MS}ms fetching ${googlePlaceId}`)),
+        PlacesService.FETCH_TIMEOUT_MS,
+      );
+    });
+
+    const fetchPromise = Promise.race([fetchWorker, timeoutPromise]).finally(() => {
+      clearTimeout(timeoutId);
+    });
+
+    this.fetchPromises.set(googlePlaceId, fetchPromise);
+
+    try {
+      return await fetchPromise;
+    } finally {
+      this.fetchPromises.delete(googlePlaceId);
+    }
+  }
+
+  /**
+   * Fetch một place từ Google → lưu DB → lấy ảnh Wikipedia → trả data đầy đủ.
+   */
+  private async fetchPlaceFromGoogleAndSave(googlePlaceId: string, includeClause: Prisma.PlaceCacheInclude) {
+    const googleData = await this.googlePlaces.getPlaceById(googlePlaceId);
+    if (!googleData) {
+      throw new NotFoundException('Địa điểm không tồn tại trên Google');
+    }
+
+    const created = await this.prisma.placeCache.create({
+      data: this.mapGoogleToCache(googleData),
+      select: { id: true, name: true },
+    });
+
+    await this.tryFetchWikipediaPhoto(created.id, created.name);
+
+    const place = await this.prisma.placeCache.findUnique({
+      where: { googlePlaceId },
+      include: includeClause,
+    }) as Prisma.PlaceCacheGetPayload<{ include: { photos: true; reviews: { select: { rating: true } } } }> | null;
+
+    if (!place) throw new NotFoundException('Địa điểm không tồn tại');
+
+    // Tính rating (giống logic trong getByGooglePlaceId)
+    const ratings = place.reviews.map((r) => Number(r.rating));
+    const userRating =
+      ratings.length > 0
+        ? Math.round((ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length) * 10) / 10
+        : null;
+    const distribution: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    ratings.forEach((r: number) => {
+      const key = Math.round(r);
+      if (key >= 1 && key <= 5) distribution[key]++;
+    });
+
+    return {
+      id: place.id,
+      googlePlaceId: place.googlePlaceId,
+      name: place.name,
+      formattedAddress: place.formattedAddress,
+      location: {
+        lat: place.latitude ? Number(place.latitude) : null,
+        lng: place.longitude ? Number(place.longitude) : null,
+      },
+      googleRating: place.googleRating ? Number(place.googleRating) : null,
+      googleReviewCount: place.googleReviewCount,
+      userRating,
+      userReviewCount: ratings.length,
+      priceLevel: place.priceLevel,
+      website: place.website,
+      phoneNumber: place.phoneNumber,
+      openingHours: place.openingHours,
+      googleMapsUri: place.googleMapsUri,
+      businessStatus: place.businessStatus,
+      types: place.types ? place.types.split(',').map((t: string) => t.trim()) : [],
+      photos: place.photos,
+      reviewSummary: {
+        average: userRating,
+        count: ratings.length,
+        distribution,
+      },
+    };
+  }
+
+  // ─── SEARCH BACKGROUND REFRESH (SWR) ──────────────────────────────────────
+
+  /** Normalize key cho search dedup: stripDiacritics + limit */
+  private normalizeSearchKey(q: string, limit: number): string {
+    return `${stripDiacritics(q).trim().toLowerCase().replace(/\s+/g, ' ')}::${limit}`;
+  }
+
+  /**
+   * Background refresh cho search — fire-and-forget.
+   * Gọi Google searchText và upsert kết quả vào DB.
+   */
+  private refreshSearchInBackground(q: string, key: string, limit: number): void {
+    this.refreshingQueries.add(key);
+    this.googlePlaces
+      .searchText(q, limit)
+      .then((results) =>
+        Promise.all(
+          results.map((place) =>
+            this.prisma.placeCache.upsert({
+              where: { googlePlaceId: place.id },
+              create: this.mapGoogleToCache(place),
+              update: this.mapGoogleToCacheUpdate(place),
+            }),
+          ),
+        ),
+      )
+      .then(() => this.logger.log(`Background search refresh completed for "${q}"`))
+      .catch((err) =>
+        this.logger.warn(`Background search refresh failed for "${q}": ${err instanceof Error ? err.message : err}`),
+      )
+      .finally(() => this.refreshingQueries.delete(key));
+  }
+
+  // ─── CLEANUP (EVICTION) ───────────────────────────────────────────────────
+
+  /**
+   * Dọn record không được truy cập > 6 tháng.
+   * Bảo vệ seed data (isCurated = true).
+   * @param dryRun true = chỉ trả danh sách sẽ xóa, không xóa thật
+   */
+  async cleanupStaleRecords(dryRun = true) {
+    const sixMonthsAgo = new Date(Date.now() - 6 * 30 * 24 * 60 * 60 * 1000);
+
+    const candidates = await this.prisma.placeCache.findMany({
+      where: {
+        lastUpdated: { lt: sixMonthsAgo },
+        isCurated: false,
+      },
+      select: { id: true, googlePlaceId: true, name: true, lastUpdated: true },
+    });
+
+    if (dryRun) {
+      this.logger.log(`[Cleanup DRY-RUN] Tìm thấy ${candidates.length} record đủ điều kiện xóa`);
+      return { dryRun: true, count: candidates.length, records: candidates };
+    }
+
+    // Xóa thật — cascade xóa PlacePhoto + PlaceReview
+    const deleted = await this.prisma.placeCache.deleteMany({
+      where: {
+        id: { in: candidates.map((c) => c.id) },
+      },
+    });
+
+    this.logger.warn(`[Cleanup] Đã xóa ${deleted.count} record cũ > 6 tháng`);
+    return { dryRun: false, deleted: deleted.count };
   }
 
   private formatSearchResults(places: any[]) {

@@ -96,16 +96,22 @@ export class GooglePlacesService {
   async getPlaceById(googlePlaceId: string): Promise<GooglePlace | null> {
     if (!this.apiKey) return null;
 
-    const res = await axios.get<GooglePlace>(
-      `${PLACE_DETAIL_URL}/${googlePlaceId}`,
-      {
-        headers: {
-          'X-Goog-Api-Key': this.apiKey,
-          'X-Goog-FieldMask': DETAIL_FIELD_MASK,
+    try {
+      const res = await axios.get<GooglePlace>(
+        `${PLACE_DETAIL_URL}/${googlePlaceId}`,
+        {
+          headers: {
+            'X-Goog-Api-Key': this.apiKey,
+            'X-Goog-FieldMask': DETAIL_FIELD_MASK,
+          },
         },
-      },
-    );
-
-    return res.data ?? null;
+      );
+      return res.data ?? null;
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) {
+        return null;
+      }
+      throw error;
+    }
   }
 }

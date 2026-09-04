@@ -12,6 +12,9 @@ import {
   UseInterceptors,
   UploadedFile,
   BadRequestException,
+  ParseFilePipe,
+  MaxFileSizeValidator,
+  FileTypeValidator,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiConsumes, ApiBody } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -41,6 +44,32 @@ export class PlacesController {
     return this.placesService.seedPlaces(items);
   }
 
+  // POST /places/cleanup — dọn cache cũ (admin, mặc định dry-run)
+  @Post('cleanup')
+  @ApiOperation({ summary: 'Dọn cache cũ > 6 tháng (admin, mặc định dry-run)' })
+  @ApiQuery({ name: 'dryRun', required: false, example: 'true', description: 'true = chỉ liệt kê, false = xóa thật' })
+  cleanup(@Query('dryRun') dryRun?: string) {
+    const isDryRun = dryRun !== 'false';
+    return this.placesService.cleanupStaleRecords(isDryRun);
+  }
+
+  // POST /places/:googlePlaceId/refresh — Admin force refresh cache
+  @Post(':googlePlaceId/refresh')
+  @ApiOperation({ summary: 'Force refresh cache từ Google (admin)' })
+  @ApiParam({ name: 'googlePlaceId', example: 'ChIJlclXM5WrNTERDqL5tGu_ugE' })
+  forceRefresh(@Param('googlePlaceId') googlePlaceId: string) {
+    return this.placesService.forceRefresh(googlePlaceId);
+  }
+
+  // POST /places/:googlePlaceId/report — User báo thông tin sai
+  @Post(':googlePlaceId/report')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({ summary: 'Báo cáo thông tin sai → trigger refresh sớm' })
+  @ApiParam({ name: 'googlePlaceId', example: 'ChIJlclXM5WrNTERDqL5tGu_ugE' })
+  reportInaccuracy(@Param('googlePlaceId') googlePlaceId: string) {
+    return this.placesService.reportInaccuracy(googlePlaceId);
+  }
+
   // GET /places/:googlePlaceId
   @Get(':googlePlaceId')
   @ApiOperation({ summary: 'Chi tiết địa điểm + ảnh + review summary' })
@@ -54,16 +83,6 @@ export class PlacesController {
   @ApiOperation({ summary: 'Danh sách ảnh của địa điểm' })
   getPhotos(@Param('googlePlaceId') googlePlaceId: string) {
     return this.placesService.getPhotos(googlePlaceId);
-  }
-
-  // POST /places/:googlePlaceId/photos
-  @Post(':googlePlaceId/photos')
-  @ApiOperation({ summary: 'Thêm ảnh vào địa điểm (qua URL)' })
-  addPhoto(
-    @Param('googlePlaceId') googlePlaceId: string,
-    @Body() dto: AddPlacePhotoDto,
-  ) {
-    return this.placesService.addPhoto(googlePlaceId, dto.userId, dto.photoUrl);
   }
 
   // POST /places/:googlePlaceId/upload
@@ -83,7 +102,14 @@ export class PlacesController {
   async uploadPhoto(
     @Param('googlePlaceId') googlePlaceId: string,
     @Body('userId', ParseIntPipe) userId: number,
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile(
+      new ParseFilePipe({
+        validators: [
+          new MaxFileSizeValidator({ maxSize: 5 * 1024 * 1024 }), // 5MB
+          new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp)$/i }),
+        ],
+      }),
+    ) file: Express.Multer.File,
   ) {
     if (!file) {
       throw new BadRequestException('Vui lòng đính kèm file ảnh');
