@@ -212,7 +212,9 @@ model User {
   id             Int        @id @default(autoincrement())
   fullName       String     @db.VarChar(100)
   email          String     @unique @db.VarChar(255)
-  passwordHash   String     @db.VarChar(255)
+  // Null for accounts created via Google — they have no password to check.
+  passwordHash   String?    @db.VarChar(255)
+  googleId       String?    @unique @db.VarChar(255)
   avatarUrl      String?
   phoneNumber    String?    @db.VarChar(20)
   dateOfBirth    DateTime?
