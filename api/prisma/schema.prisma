@@ -312,6 +312,8 @@ model PlaceCache {
   description       String?
   types             String?
   formattedAddress  String?
+  searchText        String?         @db.Text
+  isCurated         Boolean         @default(false)
   latitude          Decimal?        @db.Decimal(10, 7)
   longitude         Decimal?        @db.Decimal(10, 7)
   googleRating      Decimal?        @db.Decimal(2, 1)
