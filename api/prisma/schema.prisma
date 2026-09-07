@@ -323,7 +323,9 @@ model PlaceCache {
   businessStatus    BusinessStatus?
   googleMapsUri     String?
   cacheStatus       CacheStatus     @default(VALID)
+  isCurated         Boolean         @default(false) // true = admin seed, không bị auto-cleanup
   lastUpdated       DateTime?
+  searchText        String?
   createdAt         DateTime        @default(now())
 
   category    Category?        @relation(fields: [categoryId], references: [id], onDelete: SetNull)
