@@ -18,91 +18,117 @@ Hệ thống lập kế hoạch du lịch tự động kết hợp LLM (Groq) v�
 
 ---
 
-## 2. API Endpoints (13 endpoints + 1 cron)
+## 2. API Endpoints (14 endpoints + 1 cron)
+
+Prefix base: `/api/v1`
 
 | Method | Path | Mô tả | Quyền |
 |--------|------|-------|-------|
-| POST | `/ai/generate-trip` | Sinh lịch trình (202 async) | owner |
-| GET | `/ai/generate-trip/:tripId/status` | Poll trạng thái | owner |
-| POST | `/ai/conversations` | Tạo conversation | user |
-| POST | `/ai/conversations/:id/messages` | Gửi message (free chat hoặc trip-edit) | owner nếu có tripId |
-| GET | `/ai/conversations/:id` | Lịch sử chat | user |
-| GET | `/ai/conversations?userId=X` | DS conversations | user |
-| POST | `/ai/conversations/:id/build-trip-draft` | Chat → Form bridge | owner |
-| PATCH | `/ai/trips/:tripId/confirm-plan` | DRAFT → PLANNING | owner |
-| POST | `/ai/trips/:tripId/suggestions` | Tạo góp ý | member/owner |
+| POST | `/ai/trips/generate-trip` | Sinh lịch trình AI (202 Accepted, async pipeline) | user/owner |
+| GET | `/ai/trips/generate-trip/:tripId/status` | Poll trạng thái quá trình tạo trip | user/owner |
+| GET | `/ai/trips/:tripId` | **Lấy chi tiết lịch trình** (kèm days, places, placeCache, photos, members) | member/owner |
+| PATCH | `/ai/trips/:tripId/confirm-plan` | Chốt kế hoạch DRAFT → PLANNING | owner |
+| POST | `/ai/conversations` | Tạo conversation mới (nhận `title?`, `tripId?` để gắn với chuyến đi) | user |
+| POST | `/ai/conversations/:id/messages` | Gửi message (tự detect free chat hoặc trip-edit qua `tripId`; tự update DB) | owner nếu có tripId |
+| GET | `/ai/conversations/:id` | Xem chi tiết & lịch sử chat | user |
+| GET | `/ai/conversations` | Danh sách conversations của user | user |
+| POST | `/ai/conversations/:id/build-trip-draft` | Trích xuất context chat → Form bridge | owner |
+| POST | `/ai/trips/:tripId/suggestions` | Thành viên tạo góp ý | member/owner |
 | GET | `/ai/trips/:tripId/suggestions?status=PENDING` | Xem danh sách góp ý | member/owner |
 | DELETE | `/ai/trips/:tripId/suggestions/:id` | Rút lại góp ý (PENDING only) | tác giả suggestion |
 | PATCH | `/ai/trips/:tripId/suggestions/:id/status` | Đánh dấu APPLIED/DISMISSED | owner |
-| POST | `/ai/trips/:tripId/add-suggested-places` | Thêm place từ chat gợi ý | owner |
-| — | Cron `cleanupStuckTrips` | Dọn trip kẹt GENERATING (5 phút) | — |
+| POST | `/ai/trips/:tripId/add-suggested-places` | Thêm place từ gợi ý chat vào lịch trình | owner |
+| — | Cron `cleanupStuckTrips` | Dọn trip kẹt GENERATING > 3 phút (mỗi 5 phút) | — |
 
 ---
 
-## 3. Flow Tổng Quan — Generate Trip (Smart Retrieval Pipeline)
+## 3. Flow Tổng Quan — Generate Trip (Prompt B Pipeline)
 
-Thay vì để AI tự bịa địa điểm (hallucinate), hệ thống dùng **Smart Retrieval**:
+Hệ thống hỗ trợ sinh lịch trình thông minh dựa trên thông tin chi tiết người dùng cung cấp qua `GenerateTripDto`:
 
-1. **Smart Query Generation**: Groq sinh 5–7 search queries dựa trên điểm đến + sở thích.
-2. **Cached Parallel Search**: Search song song Google Places. Tối ưu bằng LRU Cache 2 tầng.
-3. **Dynamic Sample**: Gom nhóm, dedup, sample ngẫu nhiên (`maxTotal = numberOfDays × 10`).
-4. **Pin selectedPlaceIds**: Nếu có `selectedPlaceIds` từ form → các place này được đưa vào đầu danh sách và inject Prompt B (bắt buộc xuất hiện trong lịch trình).
-5. **AI Planning**: Gửi danh sách nén vào Groq (JSON mode) để sinh lịch trình.
-6. **Validate & Verify**: Validate `googlePlaceId`, verify place AI tự đề xuất qua Google Places.
-7. **Save**: Lưu vào `Trip → TripDay → TripPlace`.
+### DTO Input (`GenerateTripDto`)
+- `destination`: Tên điểm đến (ví dụ: "Đà Lạt", "Phú Quốc").
+- `numberOfDays`: Số ngày (1–14).
+- `numberOfPeople`: Số người tham gia.
+- `budget`: Ngân sách dự kiến (VND).
+- `interests`: Mảng sở thích (ví dụ: `["Ẩm thực", "Cafe", "Thiên nhiên"]`).
+- `travelCompanion`: Đối tượng đồng hành (`SOLO`, `COUPLE`, `FRIENDS`, `FAMILY_WITH_KIDS`, `FAMILY_WITH_ELDERLY`).
+- `startDate`: Ngày bắt đầu chuyến đi (tự động tính `endDate = startDate + numberOfDays - 1`).
+- `transportations`: Danh sách phương tiện di chuyển đa chọn (`PLANE`, `CAR`, `TRAIN`, `MOTORBIKE`, `BUS`, `WALK`).
+
+### Prompt B Rules
+- Phân bổ lịch trình hợp lý theo số ngày và khung giờ (`08:00`, `11:30`, `15:00`...).
+- **Quy tắc đối tượng**: Giảm tải độ dốc và số điểm di chuyển nếu có trẻ nhỏ/người già; ưu tiên điểm lãng mạn cho cặp đôi; hoạt động trải nghiệm năng động cho nhóm bạn.
+- **Phương tiện**: Lồng ghép hợp lý các phương tiện được chọn (ví dụ: Máy bay chặng dài, xe máy/đi bộ trong nội thành).
 
 ### Async Pipeline
-- Request → tạo `Trip` status `GENERATING` → trả `202 Accepted + tripId`.
-- Pipeline chạy ngầm. FE poll `/ai/generate-trip/:tripId/status`.
-- Lỗi → `GENERATION_FAILED` + refund credit. Xong → `DRAFT`.
-- **Cron cleanup**: Trip stuck `GENERATING` > 3 phút → cron đổi sang `GENERATION_FAILED` + refund 1 credit (atomic `updateMany` chống double-refund).
+- Request → trừ credit atomic → tạo `Trip` status `GENERATING` → trả `202 Accepted + tripId`.
+- Gọi hàm `generateTripItinerary()` chạy ngầm: Groq Prompt B sinh JSON `{ "days": [...] }` → Transaction lưu `TripDay` & `TripPlace` → cập nhật status `DRAFT`.
+- FE poll `/ai/trips/generate-trip/:tripId/status`. Khi status `DRAFT`, tự động điều hướng sang màn hình chi tiết `/trip/:tripId`.
+- Nếu lỗi → đổi status `GENERATION_FAILED` + tự động hoàn credit (refund).
+- **Cron cleanup**: Trip stuck `GENERATING` > 3 phút → cron dọn và refund 1 credit.
 
 ---
 
-## 4. Trip Status Flow
+## 4. Trip Status Flow & Giao Diện Tương Ứng
 
 ```
-GENERATING → DRAFT → PLANNING → COMPLETED
-               ↓         ↓
-         GENERATION_FAILED  (cron cleanup nếu stuck > 3 phút)
+GENERATING (Polling) → DRAFT (Xem & Sửa AI) → PLANNING (Chốt kế hoạch) → COMPLETED
+                          ↓                           ↓
+                    Chỉnh sửa cùng AI          Thành viên góp ý
 ```
 
-| Status | Owner có thể làm | Member có thể làm |
-|--------|-----------------|-------------------|
-| `DRAFT` | Chat-edit lịch trình (Prompt E) | — |
-| `PLANNING` | Chat-edit + xem/áp dụng góp ý | Tạo/xem/rút `TripSuggestion` |
+| Status | Quyền Owner | Giao diện Frontend tương ứng |
+|--------|-------------|------------------------------|
+| `GENERATING` | Xem màn hình chờ tạo chuyến | Màn hình loader + hiển thị thời gian chờ |
+| `DRAFT` | Xem timeline nháp, Chat-edit (Prompt E), Bấm chốt kế hoạch | **DRAFT View**: Lộ trình nét đứt, timeline AI Insight, hộp tổng chi phí dự kiến, nút *"Chỉnh sửa bằng AI"* mở Chat Drawer và nút *"Đồng ý với kế hoạch"* |
+| `PLANNING` | Xem kế hoạch chính thức, sửa tiếp nếu cần, duyệt góp ý | **PLANNING View**: Ảnh bìa tour, các tab (Timeline, Thành viên, Chi phí, Ghi chú), danh sách địa điểm có ảnh thực tế |
 
-**`confirm-plan`**: `PATCH /ai/trips/:tripId/confirm-plan` → DRAFT → PLANNING.
-- Guard: chỉ owner → 403. Trip không phải DRAFT → 400 (không cho confirm nhiều lần).
+**`confirm-plan`**: `PATCH /ai/trips/:tripId/confirm-plan` → Chuyển DRAFT sang PLANNING.
+- Guard: Chỉ owner mới được chốt. Trip phải đang ở DRAFT (không cho confirm lại nhiều lần).
 
 ---
 
-## 5. Chat Flow (sendMessage)
+## 5. Chat Flow & Tự Động Đồng Bộ Lịch Trình (sendMessage)
 
 ```
 POST /ai/conversations/:id/messages
          ↓
   conversation.tripId?
      ├── null  → Free Chat (Prompt D)
-     └── set   → Trip Edit (owner only)
+     └── set   → Trip Edit (Prompt E, owner only)
                     ├── DRAFT    → Prompt E
                     └── PLANNING → Prompt E + Prompt C (suggestion context)
+                    ↓
+              Groq trả về JSON { "days": [...] }
+                    ↓
+              TỰ ĐỘNG CẬP NHẬT DATABASE (TripDay & TripPlace)
 ```
 
 ### Prompt D — Free Chat (2-step)
 1. **Step 1** (temp=0.3, JSON mode): Phân tích intent — `needsPlaces: boolean`, `queries: string[]`, `destination: string|null`, `directAnswer: boolean`.
-2. **Step 1.5**: Nếu `needsPlaces=true && queries.length > 0` → `Promise.allSettled` search qua `PlacesService.search(q, 4)` cho từng query (tối đa 4 kết quả/query). Dedup by `id`, lấy tối đa **8 places**.
+2. **Step 1.5**: Nếu `needsPlaces=true && queries.length > 0` → `Promise.allSettled` search qua `PlacesService.search(q, 4)`. Dedup by `id`, lấy tối đa **8 places**.
 3. **Step 2** (temp=0.7): Groq viết response CHỈ dùng địa điểm thật từ bước 1.5.
 4. **Fallback**: Nếu `needsPlaces=false` → dùng `buildDirectAnswerPrompt()` 1 bước (temp=0.7).
-5. Lưu `Message.suggestedPlaces` với `placeCacheId` + `googlePlaceId` thật (không regex, không AI-generated ID).
-6. **History window**: Lấy **10 message gần nhất** (skip user message vừa thêm để tránh trùng).
+5. Lưu `Message.suggestedPlaces` với `placeCacheId` + `googlePlaceId` thật.
+6. **History window**: Lấy **10 message gần nhất** (skip 1 user message vừa thêm).
 
-### Prompt E — Trip Edit
+### Prompt E — Trip Edit & Auto Database Sync
 - Chỉ owner. Guard: `trip.userId !== userId` → 403.
 - **Trip context format**: Text outline (Tên place + googlePlaceId), không gửi full JSON — giảm token.
-- Khi PLANNING: append Prompt C block (list TripSuggestion PENDING — filter `status: 'PENDING'`).
-- **History window**: 10 message gần nhất (skip=1 tránh trùng user message vừa insert).
-- Groq call: temp=0.4 (ổn định, ít hallucinate).
+- Khi PLANNING: append Prompt C block (danh sách `TripSuggestion` đang `PENDING`).
+- Groq trả về lời giải thích kèm khối JSON lịch trình mới đã cập nhật:
+  ```json
+  { "days": [...] }
+  ```
+- **Cơ chế Tự Động Cập Nhật Database**:
+  - `sendTripEditMessage()` tự động trích xuất JSON lịch trình từ phản hồi của Groq.
+  - Thực hiện một Prisma `$transaction`:
+    1. Xóa các `TripDay` cũ của trip (kéo theo xóa cascade các `TripPlace` cũ).
+    2. Tạo lại các `TripDay` mới theo cấu trúc ngày AI trả về.
+    3. Tạo các `TripPlace` mới kèm thứ tự `orderIndex`, giờ đến `arrivalTime`, mô tả, chi phí và liên kết `placeCacheId` (nếu có `googlePlaceId`).
+  - Ghi log cập nhật thành công.
+  - Khi người dùng đóng Chat Drawer trên Web, Timeline tự động gọi lại `GET /ai/trips/:tripId` và hiển thị lịch trình mới đã được AI chỉnh sửa ngay lập tức!
 
 ---
 
@@ -213,4 +239,4 @@ CREDIT_COSTS = {
 
 ## 12. Auth TODO
 
-`getCurrentUserId()` hiện là placeholder trả `1`. Cần thay bằng `@CurrentUser()` decorator từ JWT guard khi auth sẵn sàng. Xem `docs/architecture/auth-todo.md`.
+`getCurrentUserId()` hiện là placeholder trả về User ID `3`. Cần thay bằng `@CurrentUser()` decorator từ JWT guard khi auth sẵn sàng. Xem `docs/architecture/auth-todo.md`.
