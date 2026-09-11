@@ -65,45 +65,37 @@ export class AiTripsController {
       throw new BadRequestException('Không đủ lượt tạo trip. Vui lòng nâng gói.');
     }
 
-    // 2. Tạo Trip GENERATING
+    // 2. Tính startDate & endDate
+    let startDate: Date | null = null;
+    let endDate: Date | null = null;
+    if (dto.startDate) {
+      startDate = new Date(dto.startDate);
+      endDate = new Date(startDate);
+      endDate.setDate(endDate.getDate() + (dto.numberOfDays ?? 3) - 1);
+    }
+
+    // 3. Tạo Trip GENERATING
     const trip = await this.prisma.trip.create({
       data: {
         userId,
-        title: `Chuyến đi ${(dto as any).destination ?? 'mới'}`,
+        title: `Chuyến đi ${dto.destination ?? 'mới'}`,
         status: 'GENERATING',
-        numberOfPeople: (dto as any).numberOfPeople ?? null,
-        estimatedBudget: (dto as any).budget ?? null,
+        numberOfPeople: dto.numberOfPeople ?? null,
+        estimatedBudget: dto.budget ?? null,
+        startDate,
+        endDate,
+        description: JSON.stringify({
+          travelCompanion: dto.travelCompanion,
+          transportations: dto.transportations,
+          interests: dto.interests,
+        }),
       },
     });
 
-    // 3. TODO: Chạy pipeline AI ngầm (Smart Retrieval Pipeline)
-    //    Hiện tại tạm chuyển sang DRAFT sau 3 giây để FE test được polling
-    setTimeout(async () => {
-      try {
-        // Tạo 3 ngày mẫu để có data hiển thị
-        const numberOfDays = (dto as any).numberOfDays ?? 3;
-        for (let i = 1; i <= numberOfDays; i++) {
-          await this.prisma.tripDay.create({
-            data: {
-              tripId: trip.id,
-              dayNumber: i,
-              title: `Ngày ${i}`,
-            },
-          });
-        }
-        await this.prisma.trip.update({
-          where: { id: trip.id },
-          data: { status: 'DRAFT' },
-        });
-        logger.log(`Trip #${trip.id} → DRAFT (mock pipeline)`);
-      } catch (err) {
-        await this.prisma.trip.update({
-          where: { id: trip.id },
-          data: { status: 'GENERATION_FAILED' },
-        });
-        logger.error(`Trip #${trip.id} → GENERATION_FAILED`, err);
-      }
-    }, 5000);
+    // 4. Fire-and-forget: Gọi AI sinh lịch trình (Prompt B)
+    this.aiTripPlannerService.generateTripItinerary(trip.id, dto)
+      .then(() => logger.log(`Trip #${trip.id} → DRAFT (AI pipeline)`))
+      .catch((err) => logger.error(`Trip #${trip.id} pipeline error`, err));
 
     return { tripId: trip.id, status: 'GENERATING' };
   }
