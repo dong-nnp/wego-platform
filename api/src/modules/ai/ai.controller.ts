@@ -12,6 +12,9 @@ import {
   Get,
   Delete,
   Query,
+  HttpCode,
+  HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiTripPlannerService } from './ai-trip-planner.service';
@@ -19,6 +22,7 @@ import { AiConversationService } from './ai-conversation.service';
 import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-suggestion.dto';
 import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
+import { GenerateTripDto } from './dto/generate-trip.dto';
 
 // TODO: khi AuthGuard sẵn sàng, uncomment và xóa getCurrentUserId() placeholder
 // import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -37,7 +41,81 @@ export class AiTripsController {
 
   /** Placeholder — thay bằng @CurrentUser() decorator khi Auth sẵn sàng */
   private getCurrentUserId(): number {
-    return 1;
+    return 3;
+  }
+
+  // ─── generate-trip ──────────────────────────────────────────────────────────
+
+  /**
+   * Sinh lịch trình AI (async pipeline).
+   * 1. Trừ credit atomic
+   * 2. Tạo Trip với status GENERATING
+   * 3. Chạy pipeline AI ngầm (fire-and-forget)
+   * 4. Trả 202 Accepted + tripId cho FE poll
+   */
+  @Post('generate-trip')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async generateTrip(@Body() dto: GenerateTripDto) {
+    const userId = this.getCurrentUserId();
+    const logger = new Logger('GenerateTrip');
+
+    // 1. Trừ credit
+    const hasCredit = await this.aiTripPlannerService.holdCredit(userId, 'GENERATE_TRIP');
+    if (!hasCredit) {
+      throw new BadRequestException('Không đủ lượt tạo trip. Vui lòng nâng gói.');
+    }
+
+    // 2. Tạo Trip GENERATING
+    const trip = await this.prisma.trip.create({
+      data: {
+        userId,
+        title: `Chuyến đi ${(dto as any).destination ?? 'mới'}`,
+        status: 'GENERATING',
+        numberOfPeople: (dto as any).numberOfPeople ?? null,
+        estimatedBudget: (dto as any).budget ?? null,
+      },
+    });
+
+    // 3. TODO: Chạy pipeline AI ngầm (Smart Retrieval Pipeline)
+    //    Hiện tại tạm chuyển sang DRAFT sau 3 giây để FE test được polling
+    setTimeout(async () => {
+      try {
+        // Tạo 3 ngày mẫu để có data hiển thị
+        const numberOfDays = (dto as any).numberOfDays ?? 3;
+        for (let i = 1; i <= numberOfDays; i++) {
+          await this.prisma.tripDay.create({
+            data: {
+              tripId: trip.id,
+              dayNumber: i,
+              title: `Ngày ${i}`,
+            },
+          });
+        }
+        await this.prisma.trip.update({
+          where: { id: trip.id },
+          data: { status: 'DRAFT' },
+        });
+        logger.log(`Trip #${trip.id} → DRAFT (mock pipeline)`);
+      } catch (err) {
+        await this.prisma.trip.update({
+          where: { id: trip.id },
+          data: { status: 'GENERATION_FAILED' },
+        });
+        logger.error(`Trip #${trip.id} → GENERATION_FAILED`, err);
+      }
+    }, 5000);
+
+    return { tripId: trip.id, status: 'GENERATING' };
+  }
+
+  /** Poll trạng thái generate trip. */
+  @Get('generate-trip/:tripId/status')
+  async getGenerateTripStatus(@Param('tripId', ParseIntPipe) tripId: number) {
+    const trip = await this.prisma.trip.findUniqueOrThrow({
+      where: { id: tripId },
+      select: { id: true, status: true, title: true, updatedAt: true },
+    });
+    return trip;
   }
 
   // ─── Helper ─────────────────────────────────────────────────────────────────
@@ -291,7 +369,59 @@ export class AiConversationsController {
 
   /** Placeholder — thay bằng @CurrentUser() decorator khi Auth sẵn sàng */
   private getCurrentUserId(): number {
-    return 1;
+    return 3;
+  }
+
+  // ─── create conversation ───────────────────────────────────────────────────
+
+  /** Tạo conversation mới (free chat, chưa gắn trip). */
+  @Post()
+  async createConversation(@Body('title') title?: string) {
+    const userId = this.getCurrentUserId();
+    return this.prisma.conversation.create({
+      data: {
+        userId,
+        title: title ?? 'Chat với WeGo AI',
+        status: 'ACTIVE',
+      },
+    });
+  }
+
+  // ─── list conversations ────────────────────────────────────────────────────
+
+  /** Danh sách conversations của user. */
+  @Get()
+  async listConversations() {
+    const userId = this.getCurrentUserId();
+    return this.prisma.conversation.findMany({
+      where: { userId },
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        messages: {
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+          select: { content: true, createdAt: true },
+        },
+      },
+    });
+  }
+
+  // ─── get conversation detail ────────────────────────────────────────────────
+
+  /** Lịch sử chat của 1 conversation. */
+  @Get(':id')
+  async getConversation(@Param('id', ParseIntPipe) conversationId: number) {
+    const userId = this.getCurrentUserId();
+    const conversation = await this.prisma.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (conversation.userId !== userId) {
+      throw new ForbiddenException('Không có quyền truy cập hội thoại này');
+    }
+    return conversation;
   }
 
   // ─── build-trip-draft ───────────────────────────────────────────────────────

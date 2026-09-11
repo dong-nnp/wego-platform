@@ -1,8 +1,30 @@
-import { IsOptional, IsArray, IsString, ArrayMaxSize } from 'class-validator';
+import { IsOptional, IsArray, IsString, ArrayMaxSize, IsNumber, IsInt, Min, Max } from 'class-validator';
 
 export class GenerateTripDto {
-  // ... other fields that were previously defined, adding selectedPlaceIds
-  
+  @IsOptional()
+  @IsString()
+  destination?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  numberOfDays?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  numberOfPeople?: number;
+
+  @IsOptional()
+  @IsNumber()
+  budget?: number;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  interests?: string[];
+
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(10)
