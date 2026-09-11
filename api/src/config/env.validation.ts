@@ -53,6 +53,15 @@ export class EnvironmentVariables {
   @IsOptional()
   CORS_ORIGIN: string = '*';
 
+  /** Groq API — LLM cho trip planning & AI conversation */
+  @IsString()
+  @IsOptional()
+  GROQ_API_KEY: string = '';
+
+  /** Groq model name — default: llama-3.3-70b-versatile */
+  @IsString()
+  @IsOptional()
+  GROQ_MODEL: string = 'llama-3.3-70b-versatile';
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

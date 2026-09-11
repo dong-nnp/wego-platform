@@ -27,8 +27,20 @@ npm test                 # Jest
 ## Architecture (đọc trước khi sửa code)
 - **Cache & SWR** → `docs/architecture/cache.md` — In-memory Promise Dedup chặn thundering herd, SWR 30 ngày, timeout 10s.
 - **Search không dấu** → `docs/architecture/search.md` — Cột `searchText` + `stripDiacritics()` + GIN `pg_trgm`.
-- **Auth gaps** → `docs/architecture/auth-todo.md` — userId đang lấy từ body/query (chưa JWT), admin routes chưa guard.
+- **Auth gaps** → `docs/architecture/auth-todo.md` — `getCurrentUserId()` là placeholder trả `1`, chưa JWT. Cần thay bằng `@CurrentUser()` decorator.
 - **Place Report** → `docs/roadmap/place-report-design.md` — Blocked by Auth.
+- **AI Trip Planner (v6)** → `docs/architecture/ai-trip-planner.md` — Groq + Google Places, Smart Retrieval, Cache 2 tầng, Async Pipeline, Free Chat 2-step, TripSuggestion CRUD, DRAFT/PLANNING flow.
+
+## AI Module — Key Patterns (v6)
+Trước khi sửa bất cứ gì trong `api/src/modules/ai/`:
+
+1. **2 Controllers tách biệt**: `AiTripsController` (`/ai/trips`) và `AiConversationsController` (`/ai/conversations`).
+2. **sendMessage routing**: Nếu `conversation.tripId != null` → trip-edit (owner only). Nếu null → free chat (Prompt D 2-step).
+3. **Phân quyền**: Owner-only cho chat-edit, confirm-plan, add-suggested-places. Member + owner cho suggestion CRUD.
+4. **Credit atomic**: Dùng `updateMany({ where: { remainingTrips: { gte: cost } } })` — không dùng findUnique + update riêng.
+5. **suggestedPlaces**: Luôn lưu `placeCacheId` thật từ Google Places (không regex, không AI-generated ID).
+6. **$transaction**: `add-suggested-places` bọc transaction toàn bộ bulk insert.
+7. **build-trip-draft cache**: Check `conversation.extractedDestination` trước, skip Groq nếu đã có.
 
 ## Coding Rules
 1. **TypeScript** — Không dùng `any`. Dùng Prisma generated types.

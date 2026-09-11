@@ -1,0 +1,335 @@
+import {
+  Controller,
+  Post,
+  Body,
+  Param,
+  ParseIntPipe,
+  UseGuards,
+  ForbiddenException,
+  BadRequestException,
+  Patch,
+  NotFoundException,
+  Get,
+  Delete,
+  Query,
+} from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { AiTripPlannerService } from './ai-trip-planner.service';
+import { AiConversationService } from './ai-conversation.service';
+import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-suggestion.dto';
+import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
+import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
+
+// TODO: khi AuthGuard sẵn sàng, uncomment và xóa getCurrentUserId() placeholder
+// import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+// import { CurrentUser } from '../../common/decorators/current-user.decorator';
+
+// ============================================================
+// TRIPS CONTROLLER  — prefix: /ai/trips
+// ============================================================
+
+@Controller('ai/trips')
+export class AiTripsController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly aiTripPlannerService: AiTripPlannerService,
+  ) {}
+
+  /** Placeholder — thay bằng @CurrentUser() decorator khi Auth sẵn sàng */
+  private getCurrentUserId(): number {
+    return 1;
+  }
+
+  // ─── Helper ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Kiểm tra user có phải owner hoặc active member của trip không.
+   * Trả về trip record để tái sử dụng, tránh query thêm.
+   */
+  private async verifyTripMembership(
+    tripId: number,
+    userId: number,
+  ): Promise<{ userId: number; status: string; members: { userId: number; status: string }[] }> {
+    const trip = await this.prisma.trip.findUnique({
+      where: { id: tripId },
+      include: { members: true },
+    });
+
+    if (!trip) throw new NotFoundException('Trip không tồn tại');
+
+    const isOwner = trip.userId === userId;
+    const isMember = trip.members.some((m) => m.userId === userId && m.status === 'ACTIVE');
+
+    if (!isOwner && !isMember) {
+      throw new ForbiddenException('Bạn không phải thành viên của trip này');
+    }
+
+    return trip as any;
+  }
+
+  // ─── confirm-plan ───────────────────────────────────────────────────────────
+
+  /** DRAFT → PLANNING. Chỉ owner. */
+  @Patch(':tripId/confirm-plan')
+  async confirmPlan(@Param('tripId', ParseIntPipe) tripId: number) {
+    const userId = this.getCurrentUserId();
+
+    const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
+    if (trip.userId !== userId) {
+      throw new ForbiddenException('Chỉ chủ kế hoạch mới được xác nhận lịch trình');
+    }
+    if (trip.status !== 'DRAFT') {
+      throw new BadRequestException('Chỉ có thể chuyển sang PLANNING từ trạng thái DRAFT');
+    }
+
+    return this.prisma.trip.update({
+      where: { id: tripId },
+      data: { status: 'PLANNING' },
+    });
+  }
+
+  // ─── Suggestions ────────────────────────────────────────────────────────────
+
+  /** Member/owner tạo góp ý. Trip phải ở trạng thái PLANNING. */
+  @Post(':tripId/suggestions')
+  async createSuggestion(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: CreateTripSuggestionDto,
+  ) {
+    const userId = this.getCurrentUserId();
+    const trip = await this.verifyTripMembership(tripId, userId);
+
+    if ((trip as any).status !== 'PLANNING') {
+      throw new BadRequestException('Chỉ góp ý được khi trip ở trạng thái PLANNING');
+    }
+
+    // Mutual exclusion: không được vừa có tripPlaceId vừa có placeCacheId
+    if (dto.tripPlaceId != null && dto.placeCacheId != null) {
+      throw new BadRequestException(
+        'Chỉ được góp ý cho place đã có (tripPlaceId) HOẶC gợi ý place mới (placeCacheId), không cả hai',
+      );
+    }
+
+    // Verify tripPlaceId thuộc trip này
+    if (dto.tripPlaceId != null) {
+      const tripPlace = await this.prisma.tripPlace.findUnique({
+        where: { id: dto.tripPlaceId },
+        include: { tripDay: { select: { tripId: true } } },
+      });
+      if (!tripPlace || (tripPlace as any).tripDay?.tripId !== tripId) {
+        throw new NotFoundException('Địa điểm không tồn tại trong trip này');
+      }
+    }
+
+    // Verify placeCacheId tồn tại
+    if (dto.placeCacheId != null) {
+      await this.prisma.placeCache.findUniqueOrThrow({ where: { id: dto.placeCacheId } });
+    }
+
+    // Rate limit: tối đa 10 suggestion PENDING per user per trip
+    const pendingCount = await this.prisma.tripSuggestion.count({
+      where: { tripId, userId, status: 'PENDING' },
+    });
+    if (pendingCount >= 10) {
+      throw new BadRequestException(
+        'Bạn đã có 10 góp ý chưa xử lý. Vui lòng chờ chủ trip xem xét.',
+      );
+    }
+
+    return this.prisma.tripSuggestion.create({
+      data: {
+        tripId,
+        userId,
+        tripPlaceId: dto.tripPlaceId,
+        placeCacheId: dto.placeCacheId,
+        content: dto.content,
+        status: 'PENDING',
+      },
+    });
+  }
+
+  /** Member/owner xem danh sách góp ý, có thể filter theo `?status=PENDING`. */
+  @Get(':tripId/suggestions')
+  async getSuggestions(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Query('status') status?: string,
+  ) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+
+    const validStatuses = ['PENDING', 'APPLIED', 'DISMISSED'];
+    const statusFilter =
+      status && validStatuses.includes(status.toUpperCase())
+        ? { status: status.toUpperCase() as 'PENDING' | 'APPLIED' | 'DISMISSED' }
+        : {};
+
+    return this.prisma.tripSuggestion.findMany({
+      where: { tripId, ...statusFilter },
+      include: {
+        user: { select: { id: true, fullName: true, avatarUrl: true } },
+        placeCache: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  /** Author rút lại góp ý (chỉ khi còn PENDING). */
+  @Delete(':tripId/suggestions/:id')
+  async deleteSuggestion(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    const userId = this.getCurrentUserId();
+
+    const suggestion = await this.prisma.tripSuggestion.findUniqueOrThrow({ where: { id } });
+    if (suggestion.tripId !== tripId) throw new NotFoundException('Không tìm thấy góp ý');
+    if (suggestion.userId !== userId) {
+      throw new ForbiddenException('Chỉ được xóa góp ý của chính mình');
+    }
+    if (suggestion.status !== 'PENDING') {
+      throw new BadRequestException('Chỉ rút lại được góp ý chưa xử lý (PENDING)');
+    }
+
+    return this.prisma.tripSuggestion.delete({ where: { id } });
+  }
+
+  /** Owner đánh dấu góp ý đã xử lý (APPLIED / DISMISSED). */
+  @Patch(':tripId/suggestions/:id/status')
+  async updateSuggestionStatus(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateSuggestionStatusDto,
+  ) {
+    const userId = this.getCurrentUserId();
+
+    const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
+    if (trip.userId !== userId) {
+      throw new ForbiddenException('Chỉ chủ kế hoạch mới được cập nhật trạng thái góp ý');
+    }
+
+    const suggestion = await this.prisma.tripSuggestion.findUniqueOrThrow({ where: { id } });
+    if (suggestion.tripId !== tripId) {
+      throw new NotFoundException('Không tìm thấy góp ý trong trip này');
+    }
+
+    return this.prisma.tripSuggestion.update({
+      where: { id },
+      data: { status: dto.status },
+    });
+  }
+
+  // ─── Add Suggested Places ───────────────────────────────────────────────────
+
+  /**
+   * Owner thêm place từ chat gợi ý vào lịch trình.
+   * Rule-based: chèn vào ngày có ít place nhất.
+   * Bọc $transaction — all-or-nothing.
+   */
+  @Post(':tripId/add-suggested-places')
+  async addSuggestedPlaces(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: AddSuggestedPlacesDto,
+  ) {
+    const userId = this.getCurrentUserId();
+
+    const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
+    if (trip.userId !== userId) {
+      throw new ForbiddenException('Chỉ chủ kế hoạch mới được thêm place');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const days = await tx.tripDay.findMany({
+        where: { tripId },
+        include: { places: true },
+        orderBy: { dayNumber: 'asc' },
+      });
+
+      if (days.length === 0) {
+        throw new BadRequestException('Lịch trình chưa có ngày nào');
+      }
+
+      const inserted: any[] = [];
+      for (const placeCacheIdStr of dto.placeCacheIds) {
+        const targetDay = days.reduce((min, day) =>
+          day.places.length < min.places.length ? day : min,
+        );
+        const nextOrder =
+          targetDay.places.length > 0
+            ? Math.max(...targetDay.places.map((p) => p.orderIndex)) + 1
+            : 0;
+
+        const place = await tx.tripPlace.create({
+          data: {
+            tripDayId: targetDay.id,
+            placeCacheId: parseInt(placeCacheIdStr, 10),
+            orderIndex: nextOrder,
+            isVerified: true,
+            tripId,
+          },
+        });
+        inserted.push(place);
+        // Cập nhật in-memory để vòng lặp sau tính đúng số lượng
+        targetDay.places.push(place as any);
+      }
+
+      return { inserted: inserted.length, places: inserted };
+    });
+  }
+}
+
+// ============================================================
+// CONVERSATIONS CONTROLLER  — prefix: /ai/conversations
+// ============================================================
+
+@Controller('ai/conversations')
+export class AiConversationsController {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly aiTripPlannerService: AiTripPlannerService,
+    private readonly aiConversationService: AiConversationService,
+  ) {}
+
+  /** Placeholder — thay bằng @CurrentUser() decorator khi Auth sẵn sàng */
+  private getCurrentUserId(): number {
+    return 1;
+  }
+
+  // ─── build-trip-draft ───────────────────────────────────────────────────────
+
+  /**
+   * Chat → Form bridge. Dùng Groq extract context từ conversation history,
+   * cache kết quả vào Conversation.extracted*, trả TripDraftResponse cho FE.
+   */
+  @Post(':id/build-trip-draft')
+  async buildTripDraft(
+    @Param('id', ParseIntPipe) conversationId: number,
+    @Body() dto: BuildTripDraftDto,
+  ) {
+    const userId = this.getCurrentUserId();
+
+    const conversation = await this.prisma.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+    });
+    if (conversation.userId !== userId) {
+      throw new ForbiddenException('Không có quyền truy cập hội thoại này');
+    }
+
+    return this.aiTripPlannerService.buildTripDraft(conversationId, dto);
+  }
+
+  // ─── send message ───────────────────────────────────────────────────────────
+
+  /**
+   * Gửi message vào conversation.
+   * - Nếu conversation.tripId != null → owner-only, chat sửa lịch trình
+   * - Nếu conversation.tripId == null → free chat, 2-step Google Places flow
+   */
+  @Post(':id/messages')
+  async sendMessage(
+    @Param('id', ParseIntPipe) conversationId: number,
+    @Body('content') content: string,
+  ) {
+    const userId = this.getCurrentUserId();
+    return this.aiConversationService.sendMessage(conversationId, userId, content);
+  }
+}

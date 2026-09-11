@@ -8,6 +8,7 @@ import { PlacesModule } from './modules/places/places.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
+import { AiModule } from './modules/ai/ai.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
     HealthModule,
     CloudinaryModule,
     PlacesModule,
+    AiModule,
   ],
 })
 export class AppModule {}
