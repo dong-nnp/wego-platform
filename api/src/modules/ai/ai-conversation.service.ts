@@ -282,6 +282,79 @@ export class AiConversationService {
     const startTime = Date.now();
     const groqResponse = await this.groqService.chatCompletion(messages, { temperature: 0.4 });
 
+    // Cập nhật DB nếu AI trả về JSON lịch trình
+    try {
+      let jsonStr = '';
+      const fenceMatch = groqResponse.content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+      if (fenceMatch) {
+        jsonStr = fenceMatch[1];
+      } else {
+        const firstBrace = groqResponse.content.indexOf('{');
+        const lastBrace = groqResponse.content.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          jsonStr = groqResponse.content.substring(firstBrace, lastBrace + 1);
+        }
+      }
+
+      if (jsonStr) {
+        const parsed = JSON.parse(jsonStr);
+        if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
+          await this.prisma.$transaction(async (tx) => {
+            await tx.tripDay.deleteMany({ where: { tripId } });
+            for (const day of parsed.days) {
+              const tripDay = await tx.tripDay.create({
+                data: {
+                  tripId,
+                  dayNumber: Number(day.dayNumber) || 1,
+                  title: day.title || `Ngày ${day.dayNumber || 1}`,
+                },
+              });
+
+              if (day.places && Array.isArray(day.places)) {
+                for (let i = 0; i < day.places.length; i++) {
+                  const place = day.places[i];
+                  let placeCacheId: number | null = null;
+                  if (place.googlePlaceId) {
+                    const cache = await tx.placeCache.findUnique({
+                      where: { googlePlaceId: place.googlePlaceId },
+                    });
+                    if (cache) placeCacheId = cache.id;
+                  }
+
+                  let arrivalDate: Date | null = null;
+                  if (place.arrivalTime) {
+                    const timeMatch = String(place.arrivalTime).match(/(\d{1,2}):(\d{2})/);
+                    if (timeMatch) {
+                      arrivalDate = new Date(`2027-01-01T${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}:00Z`);
+                    }
+                  }
+
+                  await tx.tripPlace.create({
+                    data: {
+                      tripDayId: tripDay.id,
+                      tripId,
+                      orderIndex: typeof place.orderIndex === 'number' ? place.orderIndex : i,
+                      aiPlaceName: place.aiPlaceName ?? place.name ?? place.title,
+                      aiDescription: place.aiDescription ?? place.description ?? place.note,
+                      placeCacheId,
+                      arrivalTime: arrivalDate,
+                      duration: place.duration ? Number(place.duration) : null,
+                      estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
+                      transportation: place.transportation ?? null,
+                      isVerified: Boolean(placeCacheId),
+                    },
+                  });
+                }
+              }
+            }
+          });
+          this.logger.log(`[sendTripEditMessage] Đã cập nhật lịch trình Trip #${tripId} từ phản hồi AI`);
+        }
+      }
+    } catch (parseErr: any) {
+      this.logger.warn(`[sendTripEditMessage] Không thể parse/cập nhật DB từ tin nhắn AI: ${parseErr.message}`);
+    }
+
     return this.prisma.message.create({
       data: {
         conversationId: conversation.id,

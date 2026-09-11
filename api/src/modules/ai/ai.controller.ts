@@ -110,6 +110,49 @@ export class AiTripsController {
     return trip;
   }
 
+  /** Lấy chi tiết lịch trình trip (kèm days, places, placeCache, photos). */
+  @Get(':tripId')
+  async getTripDetail(@Param('tripId', ParseIntPipe) tripId: number) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+
+    const trip = await this.prisma.trip.findUniqueOrThrow({
+      where: { id: tripId },
+      include: {
+        days: {
+          orderBy: { dayNumber: 'asc' },
+          include: {
+            places: {
+              orderBy: { orderIndex: 'asc' },
+              include: {
+                placeCache: {
+                  include: {
+                    photos: {
+                      take: 3,
+                      orderBy: { isPrimary: 'desc' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        members: {
+          include: {
+            user: {
+              select: { id: true, fullName: true, avatarUrl: true, email: true },
+            },
+          },
+        },
+        user: {
+          select: { id: true, fullName: true, avatarUrl: true },
+        },
+      },
+    });
+
+    return trip;
+  }
+
   // ─── Helper ─────────────────────────────────────────────────────────────────
 
   /**
@@ -366,14 +409,24 @@ export class AiConversationsController {
 
   // ─── create conversation ───────────────────────────────────────────────────
 
-  /** Tạo conversation mới (free chat, chưa gắn trip). */
+  /** Tạo conversation mới (free chat hoặc gắn trip). */
   @Post()
-  async createConversation(@Body('title') title?: string) {
+  async createConversation(
+    @Body('title') title?: string,
+    @Body('tripId') tripId?: number,
+  ) {
     const userId = this.getCurrentUserId();
+    if (tripId) {
+      const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
+      if (trip.userId !== userId) {
+        throw new ForbiddenException('Chỉ chủ kế hoạch mới có thể tạo cuộc trò chuyện cho chuyến đi này');
+      }
+    }
     return this.prisma.conversation.create({
       data: {
         userId,
-        title: title ?? 'Chat với WeGo AI',
+        tripId: tripId ?? null,
+        title: title ?? (tripId ? `Chỉnh sửa chuyến đi #${tripId}` : 'Chat với WeGo AI'),
         status: 'ACTIVE',
       },
     });
