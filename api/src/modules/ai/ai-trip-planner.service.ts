@@ -4,6 +4,8 @@ import { GroqService, ChatMessage } from './groq.service';
 import { CREDIT_COSTS, CreditAction } from './constants/credit-costs';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
+import { PlacesService } from '../places/places.service';
+import { stripDiacritics } from '../places/utils/text.util';
 
 // ─── Prompt A — Extract context từ chat history ──────────────────────────────
 
@@ -53,6 +55,7 @@ QUY TẮC:
 function buildGenerateTripPrompt(
   dto: GenerateTripDto,
   selectedPlaces?: Array<{ name: string; formattedAddress?: string | null; types?: string | null }>,
+  groundedPlaces?: Array<{ name: string; formattedAddress?: string | null; types?: string | null }>,
 ): ChatMessage[] {
   const companion: Record<string, string> = {
     SOLO: 'Đi một mình',
@@ -104,12 +107,32 @@ function buildGenerateTripPrompt(
       })
       .join('\n');
     selectedPlacesSection = `
-ĐỊA ĐIỂM NGƯỜI DÙNG MUỐN GHÉ (BẮT BUỘC đưa vào lịch trình):
+ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH (BẮT BUỘC ĐƯA VÀO LỊCH TRÌNH):
 ${list}
 
-QUY TẮC ĐẶC BIỆT CHO ĐỊA ĐIỂM ĐÃ CHỌN:
-- TẤT CẢ các địa điểm trên PHẢI xuất hiện trong lịch trình, được phân bổ vào ngày và khung giờ phù hợp nhất (ví dụ: bảo tàng/di tích vào ban ngày, quán ăn vào khung giờ ăn uống).
-- Trong trường "aiPlaceName", BẮT BUỘC giữ nguyên tên chính xác như đã liệt kê ở trên để hệ thống có thể nhận diện và liên kết dữ liệu.
+QUY TẮC CHO ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH:
+- TẤT CẢ các địa điểm trên PHẢI xuất hiện trong lịch trình, phân bổ vào ngày và khung giờ phù hợp nhất (ví dụ: điểm tham quan vào ban ngày, quán ăn vào khung giờ ăn uống).
+- Trong trường "aiPlaceName", BẮT BUỘC giữ nguyên tên chính xác như đã liệt kê ở trên.
+`;
+  }
+
+  let groundedPlacesSection = '';
+  if (groundedPlaces && groundedPlaces.length > 0) {
+    const list = groundedPlaces
+      .map((p, idx) => {
+        const details = [p.types, p.formattedAddress].filter(Boolean).join(', ');
+        return `[G${idx + 1}] ${p.name}${details ? ` (${details})` : ''}`;
+      })
+      .join('\n');
+    groundedPlacesSection = `
+DANH SÁCH ĐỊA ĐIỂM THỰC TẾ ĐÃ XÁC MINH TRÊN GOOGLE MAPS TẠI ${dto.destination ?? 'ĐIỂM ĐẾN'}:
+${list}
+
+QUY TẮC BẮT BUỘC VỀ ĐỊA ĐIỂM (CHỐNG BỊA ĐẶT ĐỊA DANH / HALLUCINATION):
+1. Ưu tiên cao nhất: Chọn các địa điểm từ danh sách trên để đưa vào từng bữa ăn, điểm tham quan, cà phê, hoạt động.
+2. TUYỆT ĐỐI KHÔNG tự bịa ra tên quán ăn, nhà hàng, quán cà phê hoặc địa điểm không có thật (như tên ghép mơ hồ, không tồn tại ngoài đời).
+3. "aiPlaceName" PHẢI ghi chính xác tên địa điểm thực tế (ví dụ đúng tên trong danh sách hoặc các danh thắng lớn có thật 100% tại địa phương).
+4. KHÔNG ĐƯỢC ghi chung chung như "Quán ăn địa phương", "Ăn trưa hải sản", "Quán cafe ngắm cảnh", "Chợ đêm". Phải có tên thương hiệu / cơ sở kinh doanh cụ thể.
 `;
   }
 
@@ -130,6 +153,7 @@ THÔNG TIN CHUYẾN ĐI:
 - Giờ đến nơi ngày đầu: ${dto.arrivalTime ?? 'Chưa xác định'}
 - Giờ bay/tàu về ngày cuối: ${dto.returnDepartureTime ?? 'Chưa xác định'}
 ${selectedPlacesSection}
+${groundedPlacesSection}
 LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác:
 {
   "days": [
@@ -204,6 +228,7 @@ export class AiTripPlannerService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly groqService: GroqService,
+    private readonly placesService: PlacesService,
   ) {}
 
   // ─── Credit ─────────────────────────────────────────────────────────────────
@@ -373,9 +398,72 @@ export class AiTripPlannerService {
         );
       }
 
+      // 0.5. Google Grounding: Pre-fetch real places từ Google Places theo điểm đến
+      let groundedPlaces: Array<{
+        id: number;
+        googlePlaceId: string;
+        name: string;
+        formattedAddress?: string | null;
+        types?: string | null;
+      }> = [];
+
+      const dest = dto.destination?.trim();
+      if (dest) {
+        try {
+          const searchQueries = [
+            `địa điểm du lịch tham quan ${dest}`,
+            `quán ăn ngon đặc sản ${dest}`,
+            `nhà hàng hải sản ${dest}`,
+            `quán cafe view đẹp ${dest}`,
+          ];
+
+          // Thêm query theo sở thích nếu có
+          if (dto.interests && dto.interests.length > 0) {
+            const interestTag = dto.interests.slice(0, 2).join(' ');
+            searchQueries.push(`${interestTag} ${dest}`);
+          }
+
+          this.logger.log(`[generate] Pre-fetching real Google Places for destination: "${dest}" with ${searchQueries.length} queries...`);
+
+          const searchResults = await Promise.allSettled(
+            searchQueries.map((query) => this.placesService.search(query, 8)),
+          );
+
+          const groundedMap = new Map<number, typeof groundedPlaces[0]>();
+          for (const res of searchResults) {
+            if (res.status === 'fulfilled' && res.value?.data) {
+              for (const p of res.value.data) {
+                if (!groundedMap.has(p.id)) {
+                  groundedMap.set(p.id, {
+                    id: p.id,
+                    googlePlaceId: p.googlePlaceId,
+                    name: p.name,
+                    formattedAddress: p.formattedAddress,
+                    types: Array.isArray(p.types) ? p.types.join(', ') : p.types,
+                  });
+                }
+              }
+            }
+          }
+
+          groundedPlaces = Array.from(groundedMap.values()).slice(0, 35);
+          this.logger.log(`[generate] Successfully grounded ${groundedPlaces.length} real places from Google Maps for "${dest}"`);
+        } catch (groundErr: any) {
+          this.logger.warn(`[generate] Pre-fetching grounded places failed: ${groundErr.message}. Continuing with fallback.`);
+        }
+      }
+
+      // Tất cả pool địa điểm thực tế đã biết (selected + grounded)
+      const allKnownPlaces = [...selectedPlaces];
+      for (const gp of groundedPlaces) {
+        if (!allKnownPlaces.some((p) => p.id === gp.id || p.googlePlaceId === gp.googlePlaceId)) {
+          allKnownPlaces.push(gp);
+        }
+      }
+
       // 1. Gọi Groq
-      const prompt = buildGenerateTripPrompt(dto, selectedPlaces);
-      const raw = await this.groqService.jsonCompletion(prompt, 0.5);
+      const prompt = buildGenerateTripPrompt(dto, selectedPlaces, groundedPlaces);
+      const raw = await this.groqService.jsonCompletion(prompt, 0.3);
 
       const days = raw['days'] as Array<{
         dayNumber: number;
@@ -410,26 +498,68 @@ export class AiTripPlannerService {
 
           if (day.places && Array.isArray(day.places)) {
             for (const place of day.places) {
-              // Match với selectedPlaces nếu có
-              const matchedPlace = selectedPlaces.find((sp) => {
-                const spName = sp.name.trim().toLowerCase();
-                const aiName = place.aiPlaceName?.trim().toLowerCase() ?? '';
-                return spName === aiName || aiName.includes(spName) || spName.includes(aiName);
+              const aiRawName = (place.aiPlaceName ?? '').trim();
+              const aiNorm = stripDiacritics(aiRawName);
+
+              // 1. Match trong pool known places (selected + grounded từ Google)
+              let matchedPlace = allKnownPlaces.find((kp) => {
+                const kpNorm = stripDiacritics(kp.name ?? '');
+                return (
+                  kpNorm === aiNorm ||
+                  kpNorm.includes(aiNorm) ||
+                  aiNorm.includes(kpNorm)
+                );
               });
+
+              let placeCacheId: number | null = matchedPlace ? matchedPlace.id : null;
+              let isVerified = !!matchedPlace;
+
+              // 2. Nếu chưa match trong grounded pool, query DB PlaceCache xem có sẵn không
+              if (!placeCacheId && aiNorm.length >= 3) {
+                const dbMatch = await tx.placeCache.findFirst({
+                  where: {
+                    searchText: { contains: aiNorm },
+                    businessStatus: { not: 'CLOSED_PERMANENTLY' },
+                  },
+                  select: { id: true, name: true },
+                });
+                if (dbMatch) {
+                  placeCacheId = dbMatch.id;
+                  isVerified = true;
+                }
+              }
+
+              // 3. Fallback: Nếu vẫn chưa có trong PlaceCache, thử tìm kiếm nhanh bằng PlacesService nếu tên có vẻ thật
+              if (!placeCacheId && aiRawName.length >= 3 && dest) {
+                try {
+                  const quickSearch = await this.placesService.search(`${aiRawName} ${dest}`, 1);
+                  if (quickSearch?.data && quickSearch.data.length > 0) {
+                    const top = quickSearch.data[0];
+                    const topNorm = stripDiacritics(top.name);
+                    // Chỉ link nếu tên trả về tương đối khớp (tránh link bừa địa điểm khác hoàn toàn)
+                    if (topNorm.includes(aiNorm) || aiNorm.includes(topNorm)) {
+                      placeCacheId = top.id;
+                      isVerified = true;
+                    }
+                  }
+                } catch {
+                  // ignore search error during generation
+                }
+              }
 
               await tx.tripPlace.create({
                 data: {
                   tripDayId: tripDay.id,
                   tripId,
                   orderIndex: place.orderIndex ?? 0,
-                  placeCacheId: matchedPlace ? matchedPlace.id : null,
+                  placeCacheId,
                   aiPlaceName: place.aiPlaceName,
                   aiDescription: place.aiDescription,
                   arrivalTime: place.arrivalTime ? new Date(`2027-01-01T${place.arrivalTime}:00+07:00`) : null,
                   duration: place.duration ?? null,
                   estimatedCost: place.estimatedCost ?? null,
                   transportation: place.transportation ?? null,
-                  isVerified: !!matchedPlace,
+                  isVerified,
                 },
               });
             }
@@ -443,7 +573,7 @@ export class AiTripPlannerService {
         });
       });
 
-      this.logger.log(`[generate] Trip #${tripId} → DRAFT (${days.length} days, AI pipeline)`);
+      this.logger.log(`[generate] Trip #${tripId} → DRAFT (${days.length} days, AI pipeline grounded with Google Places)`);
 
       // Log AI recommendation
       await this.prisma.aIRecommendationLog.create({

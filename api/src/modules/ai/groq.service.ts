@@ -54,7 +54,7 @@ export class GroqService {
   private readonly baseUrl: string;
 
   private readonly MAX_RETRIES = 3;
-  private readonly TIMEOUT_MS = 30_000;
+  private readonly TIMEOUT_MS = 60_000; // Tăng timeout cho JSON lớn
 
   constructor(private readonly config: ConfigService<AppConfig>) {
     this.apiKey = this.config.get('groq', { infer: true })?.apiKey ?? '';
@@ -98,12 +98,12 @@ export class GroqService {
    */
   async jsonCompletion(
     messages: ChatMessage[],
-    temperature = 0.7,
+    temperature = 0.5,
   ): Promise<Record<string, unknown>> {
     const response = await this.chatCompletion(messages, {
       temperature,
       jsonMode: true,
-      maxTokens: 8192,
+      maxTokens: 16384,
     });
 
     return this.parseJsonResponse(response.content);
@@ -149,7 +149,15 @@ export class GroqService {
       const choice = res.data.choices[0];
 
       if (!choice?.message?.content) {
-        throw new Error('Groq trả về response rỗng');
+        // Empty response — retry nếu còn lượt
+        if (attempt <= this.MAX_RETRIES) {
+          this.logger.warn(
+            `Groq trả về response rỗng (finish_reason=${choice?.finish_reason}). Retry ${attempt}/${this.MAX_RETRIES}...`,
+          );
+          await this.sleep(1000 * attempt);
+          return this.callWithRetry(messages, opts, attempt + 1);
+        }
+        throw new Error(`Groq trả về response rỗng sau ${this.MAX_RETRIES} lần thử (finish_reason=${choice?.finish_reason})`);
       }
 
       this.logger.debug(
