@@ -1,11 +1,15 @@
 import {
   Injectable,
   ForbiddenException,
+  BadRequestException,
+  NotFoundException,
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { Prisma } from '@prisma/client';
 import { GroqService, ChatMessage } from './groq.service';
 import { PlacesService } from '../places/places.service';
+import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
 
 // ─── Prompt D.1 — Intent analysis (free chat, step 1) ──────────────────────
 
@@ -101,44 +105,54 @@ Nếu user muốn lên kế hoạch → gợi ý tạo lịch trình.`,
 function buildDraftEditSystemPrompt(tripContext: string): string {
   return `Bạn là WeGo AI — trợ lý chỉnh sửa lịch trình du lịch.
 
-NGUYÊN TẮC:
-- Bạn đang giúp người dùng CHỈNH SỬA lịch trình đã có sẵn.
-- KHÔNG tạo lịch trình mới từ đầu. Chỉ thay đổi phần user yêu cầu.
+NGUYÊN TẮC CỐT LÕI:
+- Bạn đang giúp người dùng CHỈNH SỬA CẤU TRÚC lịch trình đã có sẵn (thêm, bớt, đổi địa điểm, thứ tự và thời lượng duration).
+- KHÔNG tạo lịch trình mới từ đầu. Chỉ thay đổi phần user yêu cầu, giữ nguyên các ngày và điểm khác.
+- Bạn KHÔNG CẦN tự tính toán phức tạp arrivalTime: Hệ thống backend sẽ tự động tính toán chính xác arrivalTime theo chuỗi toán học tuần tự từ duration + 20 phút di chuyển.
 - Giữ nguyên cấu trúc JSON output như lịch trình gốc.
 
-${tripContext}
+QUY TẮC CẤU TRÚC BUỔI & THỜI LƯỢNG (DURATION):
+- Trật tự orderIndex (0, 1, 2...): Phải phản ánh đúng trình tự tự nhiên trong ngày: Sáng -> Trưa -> Chiều -> Tối.
+- Bữa ăn: Đặt thời lượng duration từ 60 – 90 phút.
+- Điểm tham quan / giải trí: Đặt thời lượng duration từ 60 – 120 phút.
+- Quán cafe / nghỉ ngơi: Đặt thời lượng duration từ 45 – 60 phút.
 
-KHUNG GIỜ BẮT BUỘC (LUÔN TUÂN THỦ KHI CHỈNH SỬA):
-- Bữa sáng: 07:00 – 08:30 (ăn sáng PHẢI bắt đầu trong khoảng này)
-- Tham quan sáng: 09:00 – 11:30
-- Bữa trưa: 11:30 – 13:00 (ăn trưa PHẢI bắt đầu trong khoảng này)
-- Tham quan chiều: 13:30 – 17:30
-- Bữa tối: 18:00 – 19:30 (ăn tối PHẢI bắt đầu trong khoảng này)
-- Hoạt động tối (tùy chọn): 20:00 – 22:00
-- TUYỆT ĐỐI KHÔNG sắp bữa ăn ngoài khung giờ trên (ví dụ: ăn lúc 15:00 hoặc 03:00 là SAI).
-- arrivalTime của địa điểm sau = arrivalTime trước + duration trước + thời gian di chuyển (15-30 phút).
-- Các arrivalTime trong một ngày PHẢI tăng dần theo thứ tự orderIndex.
-- Mỗi bữa ăn: 60-90 phút. Mỗi điểm tham quan: 60-120 phút.
+PHÂN LOẠI PHẢN HỒI (3 NHÁNH):
+1. NHÁNH CLARIFY (Hỏi lại làm rõ - KHÔNG XUẤT JSON):
+   - Áp dụng khi câu lệnh của user MƠ HỒ hoặc THIẾU THÔNG TIN bắt buộc để thực hiện (VD: "muốn xuất phát trễ" nhưng không nói mấy giờ, "đổi quán ăn" nhưng không nói ngày nào / bữa nào, "thêm điểm chơi" nhưng không rõ sở thích).
+   - Hành vi: CHỈ trả lời 1-2 câu lịch sự để hỏi lại thông tin còn thiếu. TUYỆT ĐỐI KHÔNG đoán bừa con số và KHÔNG xuất block JSON.
+2. NHÁNH SUGGESTION / PROPOSAL (Gợi ý hoặc Đề xuất quy mô lớn - KHÔNG XUẤT JSON):
+   - Tư vấn gợi ý: Khi user hỏi "gợi ý quán...", "cho xem 3 quán..." → chỉ liệt kê và phân tích bằng văn bản.
+   - Đề xuất tạo lại toàn bộ 1 ngày (quy mô lớn, rủi ro cao): Khi user yêu cầu "Tạo lại cả ngày X", "Làm mới toàn bộ ngày X" → Hãy liệt kê phương án đề xuất bằng văn bản và hỏi xác nhận: "Bạn có đồng ý áp dụng lịch trình mới này cho Ngày X không?". CHƯA xuất JSON để tránh ghi đè dữ liệu trước khi user đồng ý.
+3. NHÁNH EDIT (Áp dụng thay đổi vào lịch trình - XUẤT BLOCK JSON):
+   - Áp dụng cho các thao tác sửa nhỏ, cụ thể (thêm 1 quán cafe, xóa 1 điểm, đổi 1 món, chỉnh giờ xuất phát đã có số cụ thể) HOẶC khi user đã chốt xác nhận ("Đồng ý", "Chọn quán 2", "Áp dụng đi").
+   - Hành vi: Giải thích ngắn gọn + Trả về block JSON hoàn chỉnh chứa toàn bộ các ngày.
 
-KHI USER YÊU CẦU:
-- "Đổi ngày 2" → chỉ sửa ngày 2, giữ nguyên ngày khác.
-- "Thêm quán cafe" → thêm vào slot phù hợp (sáng sớm hoặc giữa chiều).
-- "Bỏ [tên place]" → xóa khỏi lịch trình, dồn lại orderIndex.
-- "Đổi thứ tự" → swap orderIndex.
-- "Gợi ý thay thế cho [place]" → đề xuất 2-3 alternative cùng khu vực.
-- Khi thêm/đổi/xóa địa điểm → LUÔN tính lại arrivalTime cho tất cả các địa điểm sau trong ngày đó.
+QUY TẮC PHẠM VI: SỞ THÍCH TOÀN CHUYẾN VS HÀNH ĐỘNG 1 LẦN:
+- Sở thích toàn chuyến (Trip-wide Preference): Các câu mang tính thói quen, sở thích ăn uống không gắn ngày cụ thể (VD: "tôi không ăn sáng", "tôi ăn chay", "tôi dị ứng hải sản") → Áp dụng đồng bộ cho TOÀN BỘ CÁC NGÀY trong chuyến đi (xóa toàn bộ bữa sáng ở tất cả các ngày, hoặc đổi tất cả các quán ăn thành món chay).
+- Hành động 1 lần (Single-day Action): Các câu gắn rõ ngày cụ thể (VD: "ngày 2 tôi không ăn trưa", "sáng ngày 1 bỏ quán cafe") → Chỉ thay đổi trên đúng ngày đó, tuyệt đối không ảnh hưởng các ngày khác.
 
-FORMAT TRẢ LỜI:
-1. Giải thích ngắn gọn bạn sẽ thay đổi gì (1-2 câu).
-2. Trả về JSON lịch trình ĐÃ CẬP NHẬT (toàn bộ, không chỉ phần thay đổi) trong block:
+KHI USER YÊU CẦU CỤ THỂ (ÁP DỤNG NHÁNH EDIT):
+- "Bắt đầu trễ / xuất phát lúc [giờ]" (đã có giờ cụ thể, VD: 'bắt đầu lúc 11h trưa', '9h30 mới đi') → cập nhật thuộc tính dayStartTime: "11:00" (hoặc "09:30") cho ngày đó. Các điểm trong ngày sẽ bắt đầu từ khung giờ này (vd bắt đầu lúc 11:00 thì thường mở đầu bằng ăn trưa hoặc tham quan trưa, không xếp ăn sáng).
+- "Xóa / bỏ bữa ăn" → xóa điểm ăn đó khỏi ngày, TUYỆT ĐỐI KHÔNG tự ý chèn lại bất kỳ quán ăn hay điểm ẩm thực nào khác.
+- "Thêm quán cafe" → chèn vào slot hợp lý (giữa sáng hoặc giữa chiều), gán duration 45-60 phút.
+- "Bỏ [tên place]" → xóa khỏi lịch trình, dồn lại orderIndex 0, 1, 2...
+- "Đổi thứ tự" → swap orderIndex giữa các điểm.
+
+FORMAT TRẢ LỜI CHO NHÁNH EDIT:
+1. Giải thích ngắn gọn bạn sẽ thay đổi gì (1-2 câu tiếng Việt tự nhiên).
+2. Trả về JSON lịch trình ĐÃ CẬP NHẬT (toàn bộ các ngày) trong block:
 \`\`\`json
 { "days": [...] }
 \`\`\`
 
 QUAN TRỌNG:
-- googlePlaceId trong output PHẢI giữ nguyên từ lịch trình gốc. KHÔNG ĐƯỢC bịa googlePlaceId mới.
+- googlePlaceId trong output PHẢI giữ nguyên từ lịch trình gốc nếu không đổi địa điểm. KHÔNG ĐƯỢC bịa googlePlaceId mới.
 - Nếu thêm place mới mà không có googlePlaceId → dùng googlePlaceId: null, ghi rõ aiPlaceName.
-- estimatedCost tính bằng VND.`;
+- estimatedCost tính bằng VND.
+
+---
+${tripContext}`;
 }
 
 // ─── Prompt C — Suggestion context block cho PLANNING mode ────────────────
@@ -280,11 +294,11 @@ export class AiConversationService {
       tripContext += buildSuggestionContextBlock(suggestions as any);
     }
 
-    // Lấy 10 message gần nhất (trừ message user vừa thêm) làm history
+    // Lấy tối đa 6 message gần nhất (trừ message user vừa thêm) làm history để tiết kiệm token
     const recentMessages = await this.prisma.message.findMany({
       where: { conversationId: conversation.id },
       orderBy: { createdAt: 'desc' },
-      take: 11, // +1 vì vừa insert user message
+      take: 7, // +1 vì vừa insert user message (lấy 6 message trước)
       skip: 1,  // bỏ qua message user vừa thêm
     });
     const chatHistory: ChatMessage[] = recentMessages
@@ -305,6 +319,7 @@ export class AiConversationService {
     const groqResponse = await this.groqService.chatCompletion(messages, { temperature: 0.4 });
 
     // Cập nhật DB nếu AI trả về JSON lịch trình
+    let previousSnapshot: any = null;
     try {
       let jsonStr = '';
       const fenceMatch = groqResponse.content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
@@ -321,14 +336,44 @@ export class AiConversationService {
       if (jsonStr) {
         const parsed = JSON.parse(jsonStr);
         if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
+          // Lưu snapshot của các ngày và điểm hiện tại TRƯỚC KHI bị sửa để có thể hoàn tác
+          previousSnapshot = trip.days.map((day) => ({
+            dayNumber: day.dayNumber,
+            title: day.title,
+            dayStartTime: day.dayStartTime,
+            dismissedMealWarnings: day.dismissedMealWarnings,
+            places: day.places.map((place) => ({
+              orderIndex: place.orderIndex,
+              placeCacheId: place.placeCacheId,
+              aiPlaceName: place.aiPlaceName,
+              aiDescription: place.aiDescription,
+              arrivalTime: place.arrivalTime,
+              duration: place.duration,
+              estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
+              transportation: place.transportation,
+              note: place.note,
+              isVerified: place.isVerified,
+            })),
+          }));
+
           await this.prisma.$transaction(async (tx) => {
             await tx.tripDay.deleteMany({ where: { tripId } });
             for (const day of parsed.days) {
+              let dayStartTime: Date | null = null;
+              if (day.places && Array.isArray(day.places) && day.places.length > 0 && day.places[0].arrivalTime) {
+                const match = String(day.places[0].arrivalTime).match(/(\d{1,2}):(\d{2})/);
+                if (match) {
+                  dayStartTime = new Date(`2027-01-01T${match[1].padStart(2, '0')}:${match[2]}:00+07:00`);
+                }
+              }
+
               const tripDay = await tx.tripDay.create({
                 data: {
                   tripId,
                   dayNumber: Number(day.dayNumber) || 1,
                   title: day.title || `Ngày ${day.dayNumber || 1}`,
+                  dayStartTime: dayStartTime ?? new Date('2027-01-01T08:00:00+07:00'),
+                  dismissedMealWarnings: [],
                 },
               });
 
@@ -343,14 +388,6 @@ export class AiConversationService {
                     if (cache) placeCacheId = cache.id;
                   }
 
-                  let arrivalDate: Date | null = null;
-                  if (place.arrivalTime) {
-                    const timeMatch = String(place.arrivalTime).match(/(\d{1,2}):(\d{2})/);
-                    if (timeMatch) {
-                      arrivalDate = new Date(`2027-01-01T${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}:00+07:00`);
-                    }
-                  }
-
                   await tx.tripPlace.create({
                     data: {
                       tripDayId: tripDay.id,
@@ -359,18 +396,21 @@ export class AiConversationService {
                       aiPlaceName: place.aiPlaceName ?? place.name ?? place.title,
                       aiDescription: place.aiDescription ?? place.description ?? place.note,
                       placeCacheId,
-                      arrivalTime: arrivalDate,
-                      duration: place.duration ? Number(place.duration) : null,
+                      arrivalTime: null, // Sẽ được cascadePlacesInDay tính toán toán học ngay dưới
+                      duration: place.duration ? Number(place.duration) : 60,
                       estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
                       transportation: place.transportation ?? null,
                       isVerified: Boolean(placeCacheId),
                     },
                   });
                 }
+
+                // Dồn giờ toán học tuần tự từ dayStartTime - Single Source of Truth!
+                await cascadePlacesInDay(tx, tripDay.id, 0);
               }
             }
           });
-          this.logger.log(`[sendTripEditMessage] Đã cập nhật lịch trình Trip #${tripId} từ phản hồi AI`);
+          this.logger.log(`[sendTripEditMessage] Đã cập nhật lịch trình Trip #${tripId} và cascade giờ từ backend`);
         }
       }
     } catch (parseErr: any) {
@@ -382,12 +422,101 @@ export class AiConversationService {
         conversationId: conversation.id,
         sender: 'AI',
         content: groqResponse.content,
+        itinerarySnapshot: previousSnapshot,
         inputTokens: groqResponse.usage.prompt_tokens,
         outputTokens: groqResponse.usage.completion_tokens,
         model: groqResponse.model,
         responseTime: groqResponse.responseTimeMs,
       },
     });
+  }
+
+  /**
+   * Hoàn tác chỉnh sửa lịch trình từ tin nhắn edit gần nhất.
+   */
+  async undoLatestTripEditMessage(tripId: number, messageId: number, userId: number) {
+    const trip = await this.prisma.trip.findUnique({
+      where: { id: tripId },
+    });
+
+    if (!trip) {
+      throw new NotFoundException('Chuyến đi không tồn tại');
+    }
+
+    if (trip.userId !== userId) {
+      throw new ForbiddenException('Chỉ chủ kế hoạch mới được hoàn tác lịch trình');
+    }
+
+    const message = await this.prisma.message.findUnique({
+      where: { id: messageId },
+      include: { conversation: true },
+    });
+
+    if (!message || message.conversation.tripId !== tripId || !message.itinerarySnapshot) {
+      throw new NotFoundException('Không tìm thấy bản lưu lịch trình hợp lệ cho tin nhắn này');
+    }
+
+    // Ràng buộc nghiêm ngặt: messageId phải là tin nhắn edit mới nhất
+    const latestEdit = await this.prisma.message.findFirst({
+      where: {
+        conversation: { tripId },
+        itinerarySnapshot: { not: Prisma.DbNull },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (latestEdit?.id !== messageId) {
+      throw new BadRequestException('Chỉ có thể hoàn tác chỉnh sửa gần nhất');
+    }
+
+    const snapshot = message.itinerarySnapshot as any[];
+    await this.prisma.$transaction(async (tx) => {
+      // 1. Xóa các ngày hiện tại
+      await tx.tripDay.deleteMany({ where: { tripId } });
+
+      // 2. Tái tạo lại chính xác từ snapshot
+      for (const day of snapshot) {
+        const tripDay = await tx.tripDay.create({
+          data: {
+            tripId,
+            dayNumber: day.dayNumber,
+            title: day.title,
+            dayStartTime: day.dayStartTime ? new Date(day.dayStartTime) : new Date('2027-01-01T08:00:00+07:00'),
+            dismissedMealWarnings: day.dismissedMealWarnings || [],
+          },
+        });
+
+        if (day.places && Array.isArray(day.places)) {
+          for (const p of day.places) {
+            await tx.tripPlace.create({
+              data: {
+                tripDayId: tripDay.id,
+                tripId,
+                orderIndex: p.orderIndex,
+                placeCacheId: p.placeCacheId ?? null,
+                aiPlaceName: p.aiPlaceName ?? null,
+                aiDescription: p.aiDescription ?? null,
+                arrivalTime: p.arrivalTime ? new Date(p.arrivalTime) : null,
+                duration: p.duration ?? 60,
+                estimatedCost: p.estimatedCost ? Number(p.estimatedCost) : null,
+                transportation: p.transportation ?? null,
+                note: p.note ?? null,
+                isVerified: p.isVerified ?? false,
+              },
+            });
+          }
+        }
+      }
+
+      // 3. Clear snapshot để không hoàn tác lặp lại
+      await tx.message.update({
+        where: { id: messageId },
+        data: { itinerarySnapshot: Prisma.DbNull },
+      });
+    });
+
+    this.logger.log(`[undoLatestTripEditMessage] Đã hoàn tác lịch trình Trip #${tripId} về trạng thái của Message #${messageId}`);
+    return { success: true, message: 'Đã hoàn tác lịch trình thành công' };
   }
 
   // ─── Free chat mode (không có tripId) ───────────────────────────────────────
@@ -397,11 +526,11 @@ export class AiConversationService {
     userId: number,
     userMessage: string,
   ) {
-    // Lấy 10 message gần nhất làm history (trừ message user vừa thêm)
+    // Lấy tối đa 6 message gần nhất làm history (trừ message user vừa thêm)
     const recentMessages = await this.prisma.message.findMany({
       where: { conversationId: conversation.id },
       orderBy: { createdAt: 'desc' },
-      take: 11,
+      take: 7,
       skip: 1,
     });
     const chatHistory: ChatMessage[] = recentMessages

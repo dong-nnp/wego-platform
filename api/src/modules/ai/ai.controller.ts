@@ -23,7 +23,8 @@ import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-s
 import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
-import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto } from './dto/trip-place-crud.dto';
+import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
+import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
 
 // TODO: khi AuthGuard sẵn sàng, uncomment và xóa getCurrentUserId() placeholder
 // import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -38,6 +39,7 @@ export class AiTripsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly aiTripPlannerService: AiTripPlannerService,
+    private readonly aiConversationService: AiConversationService,
   ) {}
 
   /** Placeholder — thay bằng @CurrentUser() decorator khi Auth sẵn sàng */
@@ -85,6 +87,7 @@ export class AiTripsController {
         estimatedBudget: dto.budget ?? null,
         startDate,
         endDate,
+        returnDepartureTime: dto.returnDepartureTime ?? null,
         description: JSON.stringify({
           travelCompanion: dto.travelCompanion,
           transportations: dto.transportations,
@@ -392,7 +395,7 @@ export class AiTripsController {
     });
   }
 
-  // ─── Manual Itinerary Editing (CRUD) ────────────────────────────────────────
+  // ─── Manual Itinerary Editing (CRUD) with Deterministic Cascade ─────────────
 
   /**
    * Thêm một địa điểm vào ngày cụ thể trong lịch trình thủ công.
@@ -408,54 +411,89 @@ export class AiTripsController {
 
     const day = await this.prisma.tripDay.findUnique({
       where: { id: dayId },
-      include: { places: { orderBy: { orderIndex: 'desc' }, take: 1 } },
+      include: { places: { orderBy: { orderIndex: 'asc' } } },
     });
 
     if (!day || day.tripId !== tripId) {
       throw new NotFoundException('Ngày lịch trình không tồn tại trong chuyến đi này');
     }
 
-    const nextOrder = day.places.length > 0 ? day.places[0].orderIndex + 1 : 0;
+    return this.prisma.$transaction(async (tx) => {
+      const existingPlaces = day.places;
+      const targetIndex =
+        dto.targetOrderIndex !== undefined && dto.targetOrderIndex !== null
+          ? Math.max(0, Math.min(dto.targetOrderIndex, existingPlaces.length))
+          : existingPlaces.length; // Mặc định chèn cuối ngày
 
-    let isVerified = false;
-    if (dto.placeCacheId) {
-      const placeCache = await this.prisma.placeCache.findUnique({
-        where: { id: dto.placeCacheId },
-      });
-      if (placeCache) {
-        isVerified = true;
+      // Nếu chèn vào đầu hoặc giữa: dời index các điểm từ targetIndex trở đi (2-phase để tránh unique collision)
+      if (targetIndex < existingPlaces.length) {
+        for (let i = existingPlaces.length - 1; i >= targetIndex; i--) {
+          await tx.tripPlace.update({
+            where: { id: existingPlaces[i].id },
+            data: { orderIndex: -(existingPlaces[i].orderIndex + 2) },
+          });
+        }
+        for (let i = existingPlaces.length - 1; i >= targetIndex; i--) {
+          await tx.tripPlace.update({
+            where: { id: existingPlaces[i].id },
+            data: { orderIndex: existingPlaces[i].orderIndex + 1 },
+          });
+        }
       }
-    }
 
-    const arrivalTime = dto.arrivalTime
-      ? new Date(`2027-01-01T${dto.arrivalTime}:00+07:00`)
-      : null;
+      let isVerified = false;
+      if (dto.placeCacheId) {
+        const placeCache = await tx.placeCache.findUnique({
+          where: { id: dto.placeCacheId },
+        });
+        if (placeCache) {
+          isVerified = true;
+        }
+      }
 
-    return this.prisma.tripPlace.create({
-      data: {
-        tripDayId: dayId,
-        tripId,
-        orderIndex: nextOrder,
-        placeCacheId: dto.placeCacheId ?? null,
-        aiPlaceName: dto.aiPlaceName ?? null,
-        aiDescription: dto.aiDescription ?? null,
-        arrivalTime,
-        duration: dto.duration ?? null,
-        estimatedCost: dto.estimatedCost ?? null,
-        transportation: dto.transportation ?? null,
-        note: dto.note ?? null,
-        isVerified,
-      },
-      include: {
-        placeCache: {
-          include: { photos: { take: 1 } },
+      // Xác định arrivalTime ban đầu
+      let initialArrivalTime: Date | null = null;
+      if (dto.arrivalTime) {
+        initialArrivalTime = new Date(`2027-01-01T${dto.arrivalTime}:00+07:00`);
+        if (targetIndex === 0) {
+          await tx.tripDay.update({
+            where: { id: dayId },
+            data: { dayStartTime: initialArrivalTime },
+          });
+        }
+      }
+
+      const created = await tx.tripPlace.create({
+        data: {
+          tripDayId: dayId,
+          tripId,
+          orderIndex: targetIndex,
+          placeCacheId: dto.placeCacheId ?? null,
+          aiPlaceName: dto.aiPlaceName ?? null,
+          aiDescription: dto.aiDescription ?? null,
+          arrivalTime: initialArrivalTime,
+          duration: dto.duration ?? 60,
+          estimatedCost: dto.estimatedCost ?? null,
+          transportation: dto.transportation ?? null,
+          note: dto.note ?? null,
+          isVerified,
         },
-      },
+        include: {
+          placeCache: {
+            include: { photos: { take: 1 } },
+          },
+        },
+      });
+
+      // Dồn giờ tự động cho các điểm từ vị trí chèn trở đi
+      const cascadeRes = await cascadePlacesInDay(tx, dayId, targetIndex);
+
+      return { ...created, ...cascadeRes };
     });
   }
 
   /**
-   * Đổi thứ tự địa điểm hoặc di chuyển sang ngày khác trong lịch trình.
+   * Đổi thứ tự địa điểm hoặc di chuyển sang ngày khác trong lịch trình (kéo thả hoặc mũi tên).
    */
   @Patch(':tripId/places/reorder')
   async reorderPlace(
@@ -486,6 +524,8 @@ export class AiTripsController {
     const targetDayId = dto.targetDayId;
 
     return this.prisma.$transaction(async (tx) => {
+      let overflowWarning: string | undefined;
+
       if (sourceDayId === targetDayId) {
         // Cùng ngày: đổi thứ tự trong ngày
         const dayPlaces = await tx.tripPlace.findMany({
@@ -511,6 +551,10 @@ export class AiTripsController {
             data: { orderIndex: i },
           });
         }
+
+        // Cascade lại toàn bộ giờ trong ngày từ dayStartTime
+        const cascadeRes = await cascadePlacesInDay(tx, sourceDayId, 0);
+        overflowWarning = cascadeRes.overflowWarning;
       } else {
         // Khác ngày: chuyển place sang targetDayId
         const sourcePlaces = (
@@ -561,9 +605,18 @@ export class AiTripsController {
             data: { orderIndex: i },
           });
         }
+
+        // 4. Cascade cả ngày đích và ngày nguồn từ dayStartTime của từng ngày
+        const targetRes = await cascadePlacesInDay(tx, targetDayId, 0);
+        await cascadePlacesInDay(tx, sourceDayId, 0);
+        overflowWarning = targetRes.overflowWarning;
       }
 
-      return { success: true, message: 'Đã cập nhật thứ tự địa điểm thành công' };
+      return {
+        success: true,
+        message: 'Đã cập nhật thứ tự địa điểm thành công',
+        overflowWarning,
+      };
     });
   }
 
@@ -607,19 +660,37 @@ export class AiTripsController {
         : null;
     }
 
-    return this.prisma.tripPlace.update({
-      where: { id: placeId },
-      data: dataToUpdate,
-      include: {
-        placeCache: {
-          include: { photos: { take: 1 } },
+    return this.prisma.$transaction(async (tx) => {
+      // Nếu user chủ động sửa giờ của điểm ở vị trí 0 -> cập nhật luôn dayStartTime cho ngày đó
+      if (place.orderIndex === 0 && dataToUpdate.arrivalTime) {
+        await tx.tripDay.update({
+          where: { id: place.tripDayId },
+          data: { dayStartTime: dataToUpdate.arrivalTime },
+        });
+      }
+
+      const updated = await tx.tripPlace.update({
+        where: { id: placeId },
+        data: dataToUpdate,
+        include: {
+          placeCache: {
+            include: { photos: { take: 1 } },
+          },
         },
-      },
+      });
+
+      // Nếu có sửa arrivalTime hoặc duration -> cascade dồn giờ cho các điểm phía sau
+      let overflowInfo: { overflowWarning?: string } = {};
+      if (dto.arrivalTime !== undefined || dto.duration !== undefined) {
+        overflowInfo = await cascadePlacesInDay(tx, place.tripDayId, place.orderIndex + 1);
+      }
+
+      return { ...updated, ...overflowInfo };
     });
   }
 
   /**
-   * Xóa địa điểm khỏi lịch trình và re-index lại các place còn lại trong ngày.
+   * Xóa địa điểm khỏi lịch trình và re-index + cascade lại các place còn lại trong ngày.
    */
   @Delete(':tripId/places/:placeId')
   async deletePlace(
@@ -639,6 +710,7 @@ export class AiTripsController {
     }
 
     const dayId = place.tripDayId;
+    const deletedOrder = place.orderIndex;
 
     return this.prisma.$transaction(async (tx) => {
       // 1. Xóa place
@@ -666,8 +738,58 @@ export class AiTripsController {
         });
       }
 
-      return { success: true, message: 'Đã xóa địa điểm thành công' };
+      // 4. Cascade các điểm từ vị trí bị xóa trở đi
+      const cascadeRes = await cascadePlacesInDay(tx, dayId, deletedOrder);
+
+      return { success: true, message: 'Đã xóa địa điểm thành công', ...cascadeRes };
     });
+  }
+
+  /**
+   * Bỏ qua cảnh báo bữa ăn cho ngày cụ thể (lưu vào CSDL TripDay.dismissedMealWarnings).
+   */
+  @Patch(':tripId/days/:dayId/dismiss-meal-warning')
+  async dismissMealWarning(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('dayId', ParseIntPipe) dayId: number,
+    @Body() dto: DismissMealWarningDto,
+  ) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+
+    const day = await this.prisma.tripDay.findUnique({
+      where: { id: dayId },
+    });
+
+    if (!day || day.tripId !== tripId) {
+      throw new NotFoundException('Ngày lịch trình không tồn tại trong chuyến đi này');
+    }
+
+    const meal = dto.meal.toUpperCase();
+    const current = day.dismissedMealWarnings || [];
+    if (!current.includes(meal)) {
+      await this.prisma.tripDay.update({
+        where: { id: dayId },
+        data: {
+          dismissedMealWarnings: { push: meal },
+        },
+      });
+    }
+
+    return { success: true, message: `Đã bỏ qua cảnh báo bữa ăn ${meal}` };
+  }
+
+  /**
+   * Hoàn tác chỉnh sửa lịch trình từ tin nhắn edit gần nhất.
+   */
+  @Post(':tripId/messages/:messageId/undo-edit')
+  async undoLatestTripEdit(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('messageId', ParseIntPipe) messageId: number,
+  ) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+    return this.aiConversationService.undoLatestTripEditMessage(tripId, messageId, userId);
   }
 }
 

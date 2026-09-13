@@ -489,11 +489,21 @@ export class AiTripPlannerService {
       // 2. Insert TripDay + TripPlace trong transaction
       await this.prisma.$transaction(async (tx) => {
         for (const day of days) {
+          let dayStartTime: Date | null = null;
+          if (day.places && Array.isArray(day.places) && day.places.length > 0 && day.places[0].arrivalTime) {
+            const match = String(day.places[0].arrivalTime).match(/(\d{1,2}):(\d{2})/);
+            if (match) {
+              dayStartTime = new Date(`2027-01-01T${match[1].padStart(2, '0')}:${match[2]}:00+07:00`);
+            }
+          }
+
           const tripDay = await tx.tripDay.create({
             data: {
               tripId,
               dayNumber: day.dayNumber,
               title: day.title,
+              dayStartTime: dayStartTime ?? new Date('2027-01-01T08:00:00+07:00'),
+              dismissedMealWarnings: [],
             },
           });
 

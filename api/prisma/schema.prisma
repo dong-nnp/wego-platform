@@ -441,6 +441,7 @@ model Trip {
   status          TripStatus     @default(DRAFT)
   freeAIEditLimit Int            @default(3)
   usedAIEditCount Int            @default(0)
+  returnDepartureTime String?        @db.VarChar(10)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -459,14 +460,16 @@ model Trip {
 }
 
 model TripDay {
-  id            Int       @id @default(autoincrement())
-  tripId        Int
-  dayNumber     Int
-  title         String?   @db.VarChar(255)
-  date          DateTime?
-  estimatedCost Decimal?  @db.Decimal(12, 2)
-  note          String?
-  createdAt     DateTime  @default(now())
+  id                    Int       @id @default(autoincrement())
+  tripId                Int
+  dayNumber             Int
+  title                 String?   @db.VarChar(255)
+  date                  DateTime?
+  dayStartTime          DateTime?
+  estimatedCost         Decimal?  @db.Decimal(12, 2)
+  note                  String?
+  dismissedMealWarnings String[]  @default([])
+  createdAt             DateTime  @default(now())
 
   trip   Trip        @relation(fields: [tripId], references: [id], onDelete: Cascade)
   places TripPlace[]
@@ -584,8 +587,9 @@ model Message {
   sender          MessageSender
   messageType     MessageType   @default(TEXT)
   content         String
-  suggestedPlaces Json?         // [{ placeCacheId, googlePlaceId, name }] — from Google Places
-  inputTokens     Int?
+  suggestedPlaces   Json?         // [{ placeCacheId, googlePlaceId, name }] — from Google Places
+  itinerarySnapshot Json?         // Snapshot trước khi AI sửa lịch trình (để hoàn tác)
+  inputTokens       Int?
   outputTokens    Int?
   model           String?       @db.VarChar(100)
   responseTime    Int?

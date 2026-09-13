@@ -37,6 +37,17 @@ export class AddTripPlaceDto {
   @IsOptional()
   @IsString()
   note?: string;
+
+  /** Vị trí chèn mong muốn trong ngày (0..n). Nếu bỏ trống sẽ chèn vào cuối ngày */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  targetOrderIndex?: number;
+}
+
+export class DismissMealWarningDto {
+  @IsString()
+  meal: string; // 'BREAKFAST' | 'LUNCH' | 'DINNER'
 }
 
 export class UpdateTripPlaceDto {
