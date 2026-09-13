@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   Alert,
@@ -12,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import {
   INITIAL_SELECTED_PLACES,
@@ -22,9 +24,9 @@ import {
 export default function TripScreen() {
   const [tripName, setTripName] = useState('');
   const [time, setTime] = useState('15/05 - 20/05');
-  const [peopleCount, setPeopleCount] = useState(4);
+  const [peopleCount, setPeopleCount] = useState(2);
   const [budget, setBudget] = useState(10); // 10 Million VNĐ
-  const [transport, setTransport] = useState<'flight' | 'car' | 'train'>('flight');
+  const [transport, setTransport] = useState<'flight' | 'car' | 'train'>('car');
   const [isPublic, setIsPublic] = useState(false);
   const [selectedPlaces, setSelectedPlaces] = useState(INITIAL_SELECTED_PLACES);
 
@@ -64,22 +66,41 @@ export default function TripScreen() {
   };
 
   const handleSubmitPlan = () => {
-    Alert.alert(
-      'Thành công',
-      'Kế hoạch du lịch của bạn đã được tạo thành công!',
-      [{ text: 'Tuyệt vời' }]
-    );
+    const destination = selectedPlaces[0]?.name || (tripName.includes('Đà Lạt') ? 'Đà Lạt' : 'Đà Lạt');
+    router.push({
+      pathname: '/trip-loading' as any,
+      params: {
+        destination,
+        peopleCount: peopleCount.toString(),
+        days: '1',
+        budget: '1.200.000đ',
+      },
+    });
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={styles.safe}>
+      {/* Top Header */}
+      <View style={styles.header}>
+        <WegoLogo variant="blue" size="md" />
+        <View style={styles.headerRight}>
+          <Pressable style={styles.iconBtn}>
+            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <Image
+            source={{ uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' }}
+            style={styles.avatar}
+          />
+        </View>
+      </View>
+
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Header - Transparent background, no bottom border, blue title */}
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Tạo kế hoạch</Text>
+        {/* Page Title */}
+        <View style={styles.titleSection}>
+          <Text style={styles.pageTitle}>Tạo kế hoạch</Text>
         </View>
 
         {/* Basic Info Form */}
@@ -421,15 +442,44 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.lg,
   },
   header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    backgroundColor: 'transparent',
-    alignItems: 'center',
+    backgroundColor: Colors.white,
   },
-  headerTitle: {
-    fontSize: FontSize.lg,
-    fontWeight: '700',
-    color: Colors.blue500,
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.inputBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.separator,
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: Colors.blue400,
+  },
+  titleSection: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.xs,
+  },
+  pageTitle: {
+    fontSize: FontSize.xl,
+    fontWeight: '800',
+    color: Colors.textPrimary,
   },
   section: {
     paddingHorizontal: Spacing.lg,

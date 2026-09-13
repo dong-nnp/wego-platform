@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import {
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -9,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { TOURS } from './data';
 
@@ -19,11 +22,8 @@ export default function CommunityScreen() {
     <SafeAreaView style={styles.safe}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Cộng đồng</Text>
+        <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn}>
-            <Ionicons name="chatbubbles-outline" size={18} color="#1E293B" />
-          </Pressable>
           <Pressable style={styles.iconBtn}>
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
@@ -35,6 +35,11 @@ export default function CommunityScreen() {
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        {/* Page Title */}
+        <View style={styles.titleSection}>
+          <Text style={styles.pageTitle}>Cộng đồng</Text>
+        </View>
+
         {/* Filters */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterContainer}>
           <Pressable
@@ -69,7 +74,23 @@ export default function CommunityScreen() {
         {/* Tour List */}
         <View style={styles.tourList}>
           {TOURS.map((tour) => (
-            <View key={tour.id} style={styles.tourCard}>
+            <Pressable
+              key={tour.id}
+              style={styles.tourCard}
+              onPress={() =>
+                router.push({
+                  pathname: '/community-plan-detail' as any,
+                  params: {
+                    title: tour.title,
+                    author: tour.author.name,
+                    duration: tour.duration,
+                    budget: tour.price,
+                    likes: `${tour.likes} Likes`,
+                    image: tour.coverImage || tour.gridImages?.left,
+                  },
+                })
+              }
+            >
               {/* Cover Image Area */}
               {tour.isGridImage && tour.gridImages ? (
                 <View style={styles.gridImageContainer}>
@@ -83,7 +104,7 @@ export default function CommunityScreen() {
                   {/* Floating Elements on Grid */}
                   <View style={styles.cardHeaderOverlay}>
                     <View style={styles.durationBadge}>
-                      <Ionicons name="time-outline" size={12} color="#1E293B" style={{ marginRight: 3 }} />
+                      <Ionicons name="time-outline" size={13} color="#1E293B" />
                       <Text style={styles.durationText}>{tour.duration}</Text>
                     </View>
                     <Pressable style={styles.heartBtn}>
@@ -96,7 +117,7 @@ export default function CommunityScreen() {
                   <Image source={{ uri: tour.coverImage }} style={styles.coverImage} />
                   <View style={styles.cardHeaderOverlay}>
                     <View style={styles.durationBadge}>
-                      <Ionicons name="time-outline" size={12} color="#1E293B" style={{ marginRight: 3 }} />
+                      <Ionicons name="time-outline" size={13} color="#1E293B" />
                       <Text style={styles.durationText}>{tour.duration}</Text>
                     </View>
                     <Pressable style={styles.heartBtn}>
@@ -141,12 +162,17 @@ export default function CommunityScreen() {
                 </View>
 
                 {/* Action button */}
-                <Pressable style={styles.copyBtn}>
-                  <Ionicons name="copy-outline" size={15} color="#FFFFFF" style={{ marginRight: 6 }} />
+                <Pressable
+                  style={styles.copyBtn}
+                  onPress={() => {
+                    Alert.alert('Sao chép kế hoạch', `Đã sao chép kế hoạch "${tour.title}" vào danh sách của bạn!`);
+                  }}
+                >
+                  <Ionicons name="copy-outline" size={16} color={Colors.blue500} />
                   <Text style={styles.copyBtnText}>Sao chép kế hoạch</Text>
                 </Pressable>
               </View>
-            </View>
+            </Pressable>
           ))}
         </View>
 
@@ -173,10 +199,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
     backgroundColor: Colors.white,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.separator,
   },
-  headerTitle: {
+  titleSection: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.xs,
+  },
+  pageTitle: {
     fontSize: FontSize.xl,
     fontWeight: '800',
     color: Colors.textPrimary,
@@ -290,15 +319,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   durationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: BorderRadius.full,
+    gap: 5,
   },
   durationText: {
     fontSize: FontSize.xs,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: '#1E293B',
   },
   heartBtn: {
     width: 36,
@@ -384,12 +416,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   copyBtn: {
-    height: 40,
+    height: 42,
     borderRadius: BorderRadius.md,
     borderWidth: 1.5,
     borderColor: Colors.blue500,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
     marginTop: 4,
   },
   copyBtnText: {

@@ -150,7 +150,23 @@ export default function HomeScreen() {
           <Text style={styles.sectionTitle}>Kế hoạch cộng đồng</Text>
           <View style={styles.communityList}>
             {COMMUNITY_PLANS.map((plan) => (
-              <Pressable key={plan.id} style={styles.communityItem}>
+              <Pressable
+                key={plan.id}
+                style={styles.communityItem}
+                onPress={() =>
+                  router.push({
+                    pathname: '/community-plan-detail' as any,
+                    params: {
+                      title: plan.title,
+                      author: 'Minh Anh',
+                      duration: plan.info.split('•')[0]?.trim() || '4 Ngày 3 Đêm',
+                      budget: plan.info.split('•')[1]?.trim() || '4.5M VND',
+                      likes: '1.2k Likes',
+                      image: plan.image,
+                    },
+                  })
+                }
+              >
                 <Image source={{ uri: plan.image }} style={styles.communityThumb} />
                 <View style={styles.communityInfo}>
                   <View style={styles.communityHeader}>

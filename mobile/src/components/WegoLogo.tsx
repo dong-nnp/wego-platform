@@ -1,33 +1,53 @@
-import { StyleSheet, Text, View } from 'react-native';
-import { Colors } from '@/lib/theme';
+import { Image, ImageStyle, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
 interface WegoLogoProps {
-  /** 'white' for dark backgrounds, 'blue' for light backgrounds */
+  /** 'white' for dark backgrounds, 'blue' for default/light backgrounds */
   variant?: 'white' | 'blue';
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
+  style?: StyleProp<ViewStyle>;
+  imageStyle?: StyleProp<ImageStyle>;
 }
 
-const SIZES = { sm: 22, md: 30, lg: 42 };
+const SIZES = {
+  sm: { height: 22, width: 65 },
+  md: { height: 28, width: 82 },
+  lg: { height: 40, width: 118 },
+  xl: { height: 54, width: 159 },
+};
 
-export function WegoLogo({ variant = 'blue', size = 'md' }: WegoLogoProps) {
-  const fontSize = SIZES[size];
-  const color = variant === 'white' ? Colors.white : Colors.blue500;
+export function WegoLogo({
+  variant = 'blue',
+  size = 'md',
+  style,
+  imageStyle,
+}: WegoLogoProps) {
+  const dimensions = SIZES[size] || SIZES.md;
+  const source =
+    variant === 'white'
+      ? require('../../assets/images/wego-logo-white.png')
+      : require('../../assets/images/wego-logo.png');
 
   return (
-    <View style={styles.container}>
-      <Text style={[styles.logo, { fontSize, color }]}>wego</Text>
+    <View style={[styles.container, style]}>
+      <Image
+        source={source}
+        style={[
+          {
+            width: dimensions.width,
+            height: dimensions.height,
+          },
+          imageStyle,
+        ]}
+        resizeMode="contain"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
+    justifyContent: 'center',
     alignItems: 'center',
   },
-  logo: {
-    fontWeight: '900',
-    fontStyle: 'italic',
-    letterSpacing: -1.5,
-    includeFontPadding: false,
-  },
 });
+
