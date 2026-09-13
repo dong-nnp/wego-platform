@@ -23,6 +23,7 @@ import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-s
 import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
+import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto } from './dto/trip-place-crud.dto';
 
 // TODO: khi AuthGuard sẵn sàng, uncomment và xóa getCurrentUserId() placeholder
 // import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -388,6 +389,284 @@ export class AiTripsController {
       }
 
       return { inserted: inserted.length, places: inserted };
+    });
+  }
+
+  // ─── Manual Itinerary Editing (CRUD) ────────────────────────────────────────
+
+  /**
+   * Thêm một địa điểm vào ngày cụ thể trong lịch trình thủ công.
+   */
+  @Post(':tripId/days/:dayId/places')
+  async addPlace(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('dayId', ParseIntPipe) dayId: number,
+    @Body() dto: AddTripPlaceDto,
+  ) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+
+    const day = await this.prisma.tripDay.findUnique({
+      where: { id: dayId },
+      include: { places: { orderBy: { orderIndex: 'desc' }, take: 1 } },
+    });
+
+    if (!day || day.tripId !== tripId) {
+      throw new NotFoundException('Ngày lịch trình không tồn tại trong chuyến đi này');
+    }
+
+    const nextOrder = day.places.length > 0 ? day.places[0].orderIndex + 1 : 0;
+
+    let isVerified = false;
+    if (dto.placeCacheId) {
+      const placeCache = await this.prisma.placeCache.findUnique({
+        where: { id: dto.placeCacheId },
+      });
+      if (placeCache) {
+        isVerified = true;
+      }
+    }
+
+    const arrivalTime = dto.arrivalTime
+      ? new Date(`2027-01-01T${dto.arrivalTime}:00+07:00`)
+      : null;
+
+    return this.prisma.tripPlace.create({
+      data: {
+        tripDayId: dayId,
+        tripId,
+        orderIndex: nextOrder,
+        placeCacheId: dto.placeCacheId ?? null,
+        aiPlaceName: dto.aiPlaceName ?? null,
+        aiDescription: dto.aiDescription ?? null,
+        arrivalTime,
+        duration: dto.duration ?? null,
+        estimatedCost: dto.estimatedCost ?? null,
+        transportation: dto.transportation ?? null,
+        note: dto.note ?? null,
+        isVerified,
+      },
+      include: {
+        placeCache: {
+          include: { photos: { take: 1 } },
+        },
+      },
+    });
+  }
+
+  /**
+   * Đổi thứ tự địa điểm hoặc di chuyển sang ngày khác trong lịch trình.
+   */
+  @Patch(':tripId/places/reorder')
+  async reorderPlace(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: ReorderTripPlaceDto,
+  ) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+
+    const place = await this.prisma.tripPlace.findUnique({
+      where: { id: dto.placeId },
+      include: { tripDay: true },
+    });
+
+    if (!place || place.tripDay.tripId !== tripId) {
+      throw new NotFoundException('Địa điểm không tồn tại trong chuyến đi này');
+    }
+
+    const targetDay = await this.prisma.tripDay.findUnique({
+      where: { id: dto.targetDayId },
+    });
+
+    if (!targetDay || targetDay.tripId !== tripId) {
+      throw new NotFoundException('Ngày đích không tồn tại trong chuyến đi này');
+    }
+
+    const sourceDayId = place.tripDayId;
+    const targetDayId = dto.targetDayId;
+
+    return this.prisma.$transaction(async (tx) => {
+      if (sourceDayId === targetDayId) {
+        // Cùng ngày: đổi thứ tự trong ngày
+        const dayPlaces = await tx.tripPlace.findMany({
+          where: { tripDayId: sourceDayId },
+          orderBy: { orderIndex: 'asc' },
+        });
+
+        const others = dayPlaces.filter((p) => p.id !== dto.placeId);
+        const clampedIndex = Math.max(0, Math.min(dto.targetOrderIndex, others.length));
+        others.splice(clampedIndex, 0, place);
+
+        // Phase 1: gán orderIndex âm tạm thời để tránh đụng unique constraint @@unique([tripDayId, orderIndex])
+        for (let i = 0; i < others.length; i++) {
+          await tx.tripPlace.update({
+            where: { id: others[i].id },
+            data: { orderIndex: -(i + 1) },
+          });
+        }
+        // Phase 2: gán orderIndex chuẩn 0..n-1
+        for (let i = 0; i < others.length; i++) {
+          await tx.tripPlace.update({
+            where: { id: others[i].id },
+            data: { orderIndex: i },
+          });
+        }
+      } else {
+        // Khác ngày: chuyển place sang targetDayId
+        const sourcePlaces = (
+          await tx.tripPlace.findMany({
+            where: { tripDayId: sourceDayId },
+            orderBy: { orderIndex: 'asc' },
+          })
+        ).filter((p) => p.id !== dto.placeId);
+
+        const targetPlaces = await tx.tripPlace.findMany({
+          where: { tripDayId: targetDayId },
+          orderBy: { orderIndex: 'asc' },
+        });
+
+        const clampedIndex = Math.max(0, Math.min(dto.targetOrderIndex, targetPlaces.length));
+        targetPlaces.splice(clampedIndex, 0, place);
+
+        // 1. Re-index ngày nguồn (phase 1: âm, phase 2: dương)
+        for (let i = 0; i < sourcePlaces.length; i++) {
+          await tx.tripPlace.update({
+            where: { id: sourcePlaces[i].id },
+            data: { orderIndex: -(i + 1) },
+          });
+        }
+        for (let i = 0; i < sourcePlaces.length; i++) {
+          await tx.tripPlace.update({
+            where: { id: sourcePlaces[i].id },
+            data: { orderIndex: i },
+          });
+        }
+
+        // 2. Chuyển place sang ngày đích (đặt tạm orderIndex âm)
+        await tx.tripPlace.update({
+          where: { id: dto.placeId },
+          data: { tripDayId: targetDayId, orderIndex: -9999 },
+        });
+
+        // 3. Re-index ngày đích
+        for (let i = 0; i < targetPlaces.length; i++) {
+          await tx.tripPlace.update({
+            where: { id: targetPlaces[i].id },
+            data: { orderIndex: -(i + 1) },
+          });
+        }
+        for (let i = 0; i < targetPlaces.length; i++) {
+          await tx.tripPlace.update({
+            where: { id: targetPlaces[i].id },
+            data: { orderIndex: i },
+          });
+        }
+      }
+
+      return { success: true, message: 'Đã cập nhật thứ tự địa điểm thành công' };
+    });
+  }
+
+  /**
+   * Cập nhật thông tin địa điểm trong lịch trình.
+   */
+  @Patch(':tripId/places/:placeId')
+  async updatePlace(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('placeId', ParseIntPipe) placeId: number,
+    @Body() dto: UpdateTripPlaceDto,
+  ) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+
+    const place = await this.prisma.tripPlace.findUnique({
+      where: { id: placeId },
+      include: { tripDay: true },
+    });
+
+    if (!place || place.tripDay.tripId !== tripId) {
+      throw new NotFoundException('Địa điểm không tồn tại trong chuyến đi này');
+    }
+
+    const dataToUpdate: any = {};
+    if (dto.aiPlaceName !== undefined) dataToUpdate.aiPlaceName = dto.aiPlaceName;
+    if (dto.aiDescription !== undefined) dataToUpdate.aiDescription = dto.aiDescription;
+    if (dto.duration !== undefined) dataToUpdate.duration = dto.duration;
+    if (dto.estimatedCost !== undefined) dataToUpdate.estimatedCost = dto.estimatedCost;
+    if (dto.transportation !== undefined) dataToUpdate.transportation = dto.transportation;
+    if (dto.note !== undefined) dataToUpdate.note = dto.note;
+    if (dto.placeCacheId !== undefined) {
+      dataToUpdate.placeCacheId = dto.placeCacheId;
+      if (dto.placeCacheId) {
+        dataToUpdate.isVerified = true;
+      }
+    }
+    if (dto.arrivalTime !== undefined) {
+      dataToUpdate.arrivalTime = dto.arrivalTime
+        ? new Date(`2027-01-01T${dto.arrivalTime}:00+07:00`)
+        : null;
+    }
+
+    return this.prisma.tripPlace.update({
+      where: { id: placeId },
+      data: dataToUpdate,
+      include: {
+        placeCache: {
+          include: { photos: { take: 1 } },
+        },
+      },
+    });
+  }
+
+  /**
+   * Xóa địa điểm khỏi lịch trình và re-index lại các place còn lại trong ngày.
+   */
+  @Delete(':tripId/places/:placeId')
+  async deletePlace(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('placeId', ParseIntPipe) placeId: number,
+  ) {
+    const userId = this.getCurrentUserId();
+    await this.verifyTripMembership(tripId, userId);
+
+    const place = await this.prisma.tripPlace.findUnique({
+      where: { id: placeId },
+      include: { tripDay: true },
+    });
+
+    if (!place || place.tripDay.tripId !== tripId) {
+      throw new NotFoundException('Địa điểm không tồn tại trong chuyến đi này');
+    }
+
+    const dayId = place.tripDayId;
+
+    return this.prisma.$transaction(async (tx) => {
+      // 1. Xóa place
+      await tx.tripPlace.delete({
+        where: { id: placeId },
+      });
+
+      // 2. Lấy các place còn lại sắp xếp theo orderIndex asc
+      const remainingPlaces = await tx.tripPlace.findMany({
+        where: { tripDayId: dayId },
+        orderBy: { orderIndex: 'asc' },
+      });
+
+      // 3. Đánh số lại từ 0..n-1 để tránh gap và tránh unique constraint violation
+      for (let i = 0; i < remainingPlaces.length; i++) {
+        await tx.tripPlace.update({
+          where: { id: remainingPlaces[i].id },
+          data: { orderIndex: -(i + 1) },
+        });
+      }
+      for (let i = 0; i < remainingPlaces.length; i++) {
+        await tx.tripPlace.update({
+          where: { id: remainingPlaces[i].id },
+          data: { orderIndex: i },
+        });
+      }
+
+      return { success: true, message: 'Đã xóa địa điểm thành công' };
     });
   }
 }

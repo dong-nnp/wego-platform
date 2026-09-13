@@ -50,7 +50,10 @@ QUY TẮC:
 
 // ─── Prompt B — Generate Trip Itinerary ──────────────────────────────────────
 
-function buildGenerateTripPrompt(dto: GenerateTripDto): ChatMessage[] {
+function buildGenerateTripPrompt(
+  dto: GenerateTripDto,
+  selectedPlaces?: Array<{ name: string; formattedAddress?: string | null; types?: string | null }>,
+): ChatMessage[] {
   const companion: Record<string, string> = {
     SOLO: 'Đi một mình',
     COUPLE: 'Cặp đôi',
@@ -92,6 +95,24 @@ function buildGenerateTripPrompt(dto: GenerateTripDto): ChatMessage[] {
     lastDayRule = `Ngày cuối cùng: Không đi máy bay → kết thúc trước 16:00-17:00 để còn di chuyển về.`;
   }
 
+  let selectedPlacesSection = '';
+  if (selectedPlaces && selectedPlaces.length > 0) {
+    const list = selectedPlaces
+      .map((p, idx) => {
+        const details = [p.types, p.formattedAddress].filter(Boolean).join(', ');
+        return `${idx + 1}. ${p.name}${details ? ` (${details})` : ''}`;
+      })
+      .join('\n');
+    selectedPlacesSection = `
+ĐỊA ĐIỂM NGƯỜI DÙNG MUỐN GHÉ (BẮT BUỘC đưa vào lịch trình):
+${list}
+
+QUY TẮC ĐẶC BIỆT CHO ĐỊA ĐIỂM ĐÃ CHỌN:
+- TẤT CẢ các địa điểm trên PHẢI xuất hiện trong lịch trình, được phân bổ vào ngày và khung giờ phù hợp nhất (ví dụ: bảo tàng/di tích vào ban ngày, quán ăn vào khung giờ ăn uống).
+- Trong trường "aiPlaceName", BẮT BUỘC giữ nguyên tên chính xác như đã liệt kê ở trên để hệ thống có thể nhận diện và liên kết dữ liệu.
+`;
+  }
+
   return [
     {
       role: 'system',
@@ -108,7 +129,7 @@ THÔNG TIN CHUYẾN ĐI:
 - Ngày bắt đầu: ${startDateText}
 - Giờ đến nơi ngày đầu: ${dto.arrivalTime ?? 'Chưa xác định'}
 - Giờ bay/tàu về ngày cuối: ${dto.returnDepartureTime ?? 'Chưa xác định'}
-
+${selectedPlacesSection}
 LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác:
 {
   "days": [
@@ -325,8 +346,35 @@ export class AiTripPlannerService {
     try {
       this.logger.log(`[generate] Trip #${tripId} — calling Groq Prompt B...`);
 
+      // 0. Resolve selectedPlaceIds từ PlaceCache nếu có
+      let selectedPlaces: Array<{
+        id: number;
+        googlePlaceId: string;
+        name: string;
+        formattedAddress?: string | null;
+        types?: string | null;
+      }> = [];
+
+      if (dto.selectedPlaceIds && dto.selectedPlaceIds.length > 0) {
+        selectedPlaces = await this.prisma.placeCache.findMany({
+          where: {
+            googlePlaceId: { in: dto.selectedPlaceIds },
+          },
+          select: {
+            id: true,
+            googlePlaceId: true,
+            name: true,
+            formattedAddress: true,
+            types: true,
+          },
+        });
+        this.logger.log(
+          `[generate] Trip #${tripId} — resolved ${selectedPlaces.length}/${dto.selectedPlaceIds.length} selected places from PlaceCache`,
+        );
+      }
+
       // 1. Gọi Groq
-      const prompt = buildGenerateTripPrompt(dto);
+      const prompt = buildGenerateTripPrompt(dto, selectedPlaces);
       const raw = await this.groqService.jsonCompletion(prompt, 0.5);
 
       const days = raw['days'] as Array<{
@@ -362,18 +410,26 @@ export class AiTripPlannerService {
 
           if (day.places && Array.isArray(day.places)) {
             for (const place of day.places) {
+              // Match với selectedPlaces nếu có
+              const matchedPlace = selectedPlaces.find((sp) => {
+                const spName = sp.name.trim().toLowerCase();
+                const aiName = place.aiPlaceName?.trim().toLowerCase() ?? '';
+                return spName === aiName || aiName.includes(spName) || spName.includes(aiName);
+              });
+
               await tx.tripPlace.create({
                 data: {
                   tripDayId: tripDay.id,
                   tripId,
                   orderIndex: place.orderIndex ?? 0,
+                  placeCacheId: matchedPlace ? matchedPlace.id : null,
                   aiPlaceName: place.aiPlaceName,
                   aiDescription: place.aiDescription,
-                  arrivalTime: place.arrivalTime ? new Date(`2027-01-01T${place.arrivalTime}:00`) : null,
+                  arrivalTime: place.arrivalTime ? new Date(`2027-01-01T${place.arrivalTime}:00+07:00`) : null,
                   duration: place.duration ?? null,
                   estimatedCost: place.estimatedCost ?? null,
                   transportation: place.transportation ?? null,
-                  isVerified: false,
+                  isVerified: !!matchedPlace,
                 },
               });
             }
