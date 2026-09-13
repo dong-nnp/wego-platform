@@ -255,7 +255,12 @@ export class AiConversationService {
       for (const place of day.places) {
         const name = place.placeCache?.name ?? place.aiPlaceName ?? '(chưa xác định)';
         const timeStr = place.arrivalTime
-          ? `${new Date(place.arrivalTime).getUTCHours().toString().padStart(2, '0')}:${new Date(place.arrivalTime).getUTCMinutes().toString().padStart(2, '0')}`
+          ? new Intl.DateTimeFormat('vi-VN', {
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false,
+              timeZone: 'Asia/Ho_Chi_Minh',
+            }).format(new Date(place.arrivalTime))
           : '??:??';
         const durationStr = place.duration ? `${place.duration} phút` : '?';
         tripContextLines.push(`  - [${timeStr}, ${durationStr}] ${name} (googlePlaceId: ${place.placeCache?.googlePlaceId ?? 'null'})`);
@@ -342,7 +347,7 @@ export class AiConversationService {
                   if (place.arrivalTime) {
                     const timeMatch = String(place.arrivalTime).match(/(\d{1,2}):(\d{2})/);
                     if (timeMatch) {
-                      arrivalDate = new Date(`2027-01-01T${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}:00Z`);
+                      arrivalDate = new Date(`2027-01-01T${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}:00+07:00`);
                     }
                   }
 
