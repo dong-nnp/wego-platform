@@ -6,6 +6,7 @@ import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
 import { PlacesService } from '../places/places.service';
 import { stripDiacritics } from '../places/utils/text.util';
+import { estimateCostForType } from './constants/place-cost.config';
 
 // ─── Prompt A — Extract context từ chat history ──────────────────────────────
 
@@ -185,14 +186,16 @@ QUY TẮC BẮT BUỘC:
    - Bữa tối: 18:00 – 19:30 (ăn tối PHẢI bắt đầu trong khoảng này)
    - Hoạt động tối (tùy chọn): 20:00 – 22:00
    - TUYỆT ĐỐI KHÔNG sắp bữa ăn ngoài khung giờ trên (ví dụ: ăn lúc 15:00 hoặc 03:00 là SAI). Ngoại lệ: Xem quy tắc 6 & 7 để bỏ các bữa ăn không khả thi trong ngày đầu và ngày cuối.
-3. THỜI LƯỢNG:
-   - Mỗi bữa ăn: 60-90 phút. Mỗi điểm tham quan: 60-120 phút.
-   - arrivalTime của địa điểm sau = arrivalTime trước + duration trước + thời gian di chuyển (15-30 phút).
-   - Các arrivalTime trong một ngày PHẢI tăng dần theo thứ tự orderIndex.
-4. Phân bổ ngân sách: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10%.
-5. estimatedCost tính bằng VND cho MỖI NGƯỜI.
-6. ${firstDayRule}
-7. ${lastDayRule}
+3. THỜI LƯỢNG & TỐI ƯU CUNG ĐƯỜNG DI CHUYỂN:
+   - Gom các địa điểm CÙNG KHU VỰC ĐỊA LÝ vào cùng 1 ngày/buổi (Ví dụ Phú Quốc: Bắc đảo ngày 1, Nam đảo ngày 2, Trung tâm Dương Đông ngày 3). TUYỆT ĐỐI KHÔNG xếp sáng Bắc Đảo - trưa Nam Đảo - chiều Bắc Đảo (chạy qua chạy lại 40-50km là vô lý!).
+   - Mỗi bữa ăn: 60-90 phút. Điểm tham quan/vui chơi lớn (như VinWonders, Bà Nà Hills, Safari): 180-240 phút. Điểm tham quan nhẹ/ngắm cảnh: 60-90 phút.
+   - Thời gian di chuyển: Giữa các điểm gần nhau trong cùng cụm: 15-20 phút. Giữa các cụm xa hơn: 35-50 phút.
+   - arrivalTime của điểm sau = arrivalTime trước + duration trước + thời gian di chuyển thực tế. Các arrivalTime trong ngày PHẢI tăng dần liên tục theo orderIndex.
+4. QUY TẮC CHI PHÍ & NGÂN SÁCH:
+   - Trường "estimatedCost" chỉ cần ước lượng thô tượng trưng, hệ thống phía máy chủ sẽ tự động chuẩn hóa và tính lại chính xác chi phí thực tế cho cả đoàn ${dto.numberOfPeople ?? 2} người dựa trên loại hình địa điểm.
+   - Phân bổ ngân sách tổng thể: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10% (trong khoảng ngân sách dự kiến ${budgetText}).
+5. ${firstDayRule}
+6. ${lastDayRule}
 
 QUY TẮC THEO ĐỐI TƯỢNG:
 - FAMILY_WITH_KIDS: Tránh bar/pub/nightlife. Ưu tiên công viên, bảo tàng, khu vui chơi. Thêm thời gian nghỉ ngơi.
@@ -201,11 +204,9 @@ QUY TẮC THEO ĐỐI TƯỢNG:
 - FRIENDS: Có thể thêm nightlife, quán nhậu, hoạt động nhóm.
 - SOLO: Linh hoạt, có thể thêm homestay, giao lưu, khám phá bản địa.
 
-QUY TẮC PHƯƠNG TIỆN:
-- Ưu tiên sử dụng các phương tiện người dùng đã chọn.
-- Nếu có MOTORBIKE → gợi ý thuê xe máy và di chuyển bằng xe máy trong ngày.
-- Nếu chỉ có PLANE → di chuyển nội thành bằng Grab/taxi.
-- Ghi rõ phương tiện di chuyển giữa các điểm trong trường "transportation".
+QUY TẮC PHƯƠNG TIỆN & CHI PHÍ ĐI LẠI:
+- Ưu tiên phương tiện người dùng đã chọn: ${transportText}.
+- Ghi rõ phương tiện cụ thể trong trường "transportation" (ví dụ: "Taxi / Grab 4 chỗ (~15 phút, ~80.000đ)", "Thuê xe máy di chuyển 5km (~10 phút)", "Xe buýt VinBus miễn phí").
 
 ĐỊA ĐIỂM:
 - Gợi ý địa điểm CÓ THẬT, NỔI TIẾNG tại ${dto.destination ?? 'điểm đến'}.
@@ -514,6 +515,8 @@ export class AiTripPlannerService {
               let placeCacheId: number | null = matchedPlace ? matchedPlace.id : null;
               let isVerified = !!matchedPlace;
 
+              let matchedTypes: string | null = matchedPlace?.types ?? null;
+
               // 2. Nếu chưa match trong grounded pool, query DB PlaceCache xem có sẵn không
               if (!placeCacheId && aiNorm.length >= 3) {
                 const dbMatch = await tx.placeCache.findFirst({
@@ -521,10 +524,11 @@ export class AiTripPlannerService {
                     searchText: { contains: aiNorm },
                     businessStatus: { not: 'CLOSED_PERMANENTLY' },
                   },
-                  select: { id: true, name: true },
+                  select: { id: true, name: true, types: true },
                 });
                 if (dbMatch) {
                   placeCacheId = dbMatch.id;
+                  matchedTypes = dbMatch.types ?? null;
                   isVerified = true;
                 }
               }
@@ -539,6 +543,7 @@ export class AiTripPlannerService {
                     // Chỉ link nếu tên trả về tương đối khớp (tránh link bừa địa điểm khác hoàn toàn)
                     if (topNorm.includes(aiNorm) || aiNorm.includes(topNorm)) {
                       placeCacheId = top.id;
+                      matchedTypes = Array.isArray(top.types) ? top.types.join(', ') : (top.types ?? null);
                       isVerified = true;
                     }
                   }
@@ -546,6 +551,14 @@ export class AiTripPlannerService {
                   // ignore search error during generation
                 }
               }
+
+              // 4. Override chi phí thực tế theo loại hình địa điểm (Type-based cost config)
+              // Không để LLM tự tính tiền, mà tính chuẩn hóa cho cả đoàn (số người)
+              const finalEstimatedCost = estimateCostForType(
+                matchedTypes,
+                dto.numberOfPeople ?? 2,
+                place.aiPlaceName ?? '',
+              );
 
               await tx.tripPlace.create({
                 data: {
@@ -557,7 +570,7 @@ export class AiTripPlannerService {
                   aiDescription: place.aiDescription,
                   arrivalTime: place.arrivalTime ? new Date(`2027-01-01T${place.arrivalTime}:00+07:00`) : null,
                   duration: place.duration ?? null,
-                  estimatedCost: place.estimatedCost ?? null,
+                  estimatedCost: finalEstimatedCost,
                   transportation: place.transportation ?? null,
                   isVerified,
                 },
