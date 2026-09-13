@@ -88,6 +88,8 @@ export class AiTripsController {
           travelCompanion: dto.travelCompanion,
           transportations: dto.transportations,
           interests: dto.interests,
+          arrivalTime: dto.arrivalTime,
+          returnDepartureTime: dto.returnDepartureTime,
         }),
       },
     });

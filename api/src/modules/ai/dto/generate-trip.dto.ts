@@ -46,4 +46,14 @@ export class GenerateTripDto {
   @ArrayMaxSize(10)
   @IsString({ each: true })
   selectedPlaceIds?: string[];
+
+  /** Giờ đến nơi ngày đầu tiên, ví dụ: "10:30" (HH:mm) */
+  @IsOptional()
+  @IsString()
+  arrivalTime?: string;
+
+  /** Giờ cần có mặt tại sân bay/ga ngày cuối, ví dụ: "15:00" (HH:mm) */
+  @IsOptional()
+  @IsString()
+  returnDepartureTime?: string;
 }

@@ -108,12 +108,25 @@ NGUYÊN TẮC:
 
 ${tripContext}
 
+KHUNG GIỜ BẮT BUỘC (LUÔN TUÂN THỦ KHI CHỈNH SỬA):
+- Bữa sáng: 07:00 – 08:30 (ăn sáng PHẢI bắt đầu trong khoảng này)
+- Tham quan sáng: 09:00 – 11:30
+- Bữa trưa: 11:30 – 13:00 (ăn trưa PHẢI bắt đầu trong khoảng này)
+- Tham quan chiều: 13:30 – 17:30
+- Bữa tối: 18:00 – 19:30 (ăn tối PHẢI bắt đầu trong khoảng này)
+- Hoạt động tối (tùy chọn): 20:00 – 22:00
+- TUYỆT ĐỐI KHÔNG sắp bữa ăn ngoài khung giờ trên (ví dụ: ăn lúc 15:00 hoặc 03:00 là SAI).
+- arrivalTime của địa điểm sau = arrivalTime trước + duration trước + thời gian di chuyển (15-30 phút).
+- Các arrivalTime trong một ngày PHẢI tăng dần theo thứ tự orderIndex.
+- Mỗi bữa ăn: 60-90 phút. Mỗi điểm tham quan: 60-120 phút.
+
 KHI USER YÊU CẦU:
 - "Đổi ngày 2" → chỉ sửa ngày 2, giữ nguyên ngày khác.
 - "Thêm quán cafe" → thêm vào slot phù hợp (sáng sớm hoặc giữa chiều).
 - "Bỏ [tên place]" → xóa khỏi lịch trình, dồn lại orderIndex.
 - "Đổi thứ tự" → swap orderIndex.
 - "Gợi ý thay thế cho [place]" → đề xuất 2-3 alternative cùng khu vực.
+- Khi thêm/đổi/xóa địa điểm → LUÔN tính lại arrivalTime cho tất cả các địa điểm sau trong ngày đó.
 
 FORMAT TRẢ LỜI:
 1. Giải thích ngắn gọn bạn sẽ thay đổi gì (1-2 câu).
@@ -238,10 +251,14 @@ export class AiConversationService {
     // Build trip context string
     const tripContextLines: string[] = [`LỊCH TRÌNH HIỆN TẠI (${trip.days.length} ngày):`];
     for (const day of trip.days) {
-      tripContextLines.push(`\nNgày ${day.dayNumber}:`);
+      tripContextLines.push(`\nNgày ${day.dayNumber}: ${day.title ?? ''}`);
       for (const place of day.places) {
         const name = place.placeCache?.name ?? place.aiPlaceName ?? '(chưa xác định)';
-        tripContextLines.push(`  - ${name} (googlePlaceId: ${place.placeCache?.googlePlaceId ?? 'null'})`);
+        const timeStr = place.arrivalTime
+          ? `${new Date(place.arrivalTime).getUTCHours().toString().padStart(2, '0')}:${new Date(place.arrivalTime).getUTCMinutes().toString().padStart(2, '0')}`
+          : '??:??';
+        const durationStr = place.duration ? `${place.duration} phút` : '?';
+        tripContextLines.push(`  - [${timeStr}, ${durationStr}] ${name} (googlePlaceId: ${place.placeCache?.googlePlaceId ?? 'null'})`);
       }
     }
     let tripContext = tripContextLines.join('\n');

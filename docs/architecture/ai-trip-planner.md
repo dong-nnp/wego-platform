@@ -237,6 +237,54 @@ CREDIT_COSTS = {
 
 ---
 
-## 12. Auth TODO
+## 12. Hướng Dẫn Tích Hợp Auth Cho Module AI (Auth Migration Guide)
 
-`getCurrentUserId()` hiện là placeholder trả về User ID `3`. Cần thay bằng `@CurrentUser()` decorator từ JWT guard khi auth sẵn sàng. Xem `docs/architecture/auth-todo.md`.
+Hiện tại hệ thống chưa tích hợp Passport JWT, do đó `ai.controller.ts` đang dùng placeholder nội bộ:
+```typescript
+private getCurrentUserId(): number {
+  return 3;
+}
+```
+
+### Cách cập nhật code khi Auth hoàn thiện (3 bước nhanh chóng):
+
+1. **Uncomment Import** ở đầu file `api/src/modules/ai/ai.controller.ts`:
+   ```typescript
+   import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+   import { CurrentUser } from '../../common/decorators/current-user.decorator';
+   ```
+
+2. **Gắn `@UseGuards(JwtAuthGuard)`** lên Controller:
+   ```typescript
+   @UseGuards(JwtAuthGuard)
+   @Controller('ai/trips')
+   export class AiTripsController { ... }
+
+   @UseGuards(JwtAuthGuard)
+   @Controller('ai/conversations')
+   export class AiConversationsController { ... }
+   ```
+
+3. **Xóa `getCurrentUserId()` và dùng `@CurrentUser('id') userId: number`**:
+   - Xóa bỏ method: `private getCurrentUserId(): number { return 3; }`
+   - Trong các handler method, xóa dòng: `const userId = this.getCurrentUserId();`
+   - Thêm param decorator trực tiếp vào method:
+   ```typescript
+   // TRƯỚC ĐÂY:
+   @Post('generate-trip')
+   async generateTrip(@Body() dto: GenerateTripDto) {
+     const userId = this.getCurrentUserId();
+     ...
+   }
+
+   // SAU KHI CÓ AUTH:
+   @Post('generate-trip')
+   async generateTrip(
+     @CurrentUser('id') userId: number,
+     @Body() dto: GenerateTripDto,
+   ) {
+     ...
+   }
+   ```
+
+Chi tiết bảng tra cứu tất cả các endpoint và cấu hình Frontend xem tại: [`docs/architecture/auth-todo.md`](file:///d:/wego-plaform/wego-platform/docs/architecture/auth-todo.md).

@@ -26,6 +26,8 @@ LUÔN trả về JSON với đúng cấu trúc sau, KHÔNG thêm text nào khác
   "numberOfPeople": number | null,
   "travelCompanion": string | null,
   "transportations": string[] | null,
+  "arrivalTime": string | null,
+  "returnDepartureTime": string | null,
   "suggestedPlaceNames": string[]
 }
 
@@ -34,7 +36,10 @@ QUY TẮC:
 - Nếu thông tin không được đề cập → trả null.
 - "suggestedPlaceNames" chỉ bao gồm tên địa điểm CỤ THỂ (quán ăn, khách sạn, điểm tham quan).
 - Nếu người dùng nói "budget tầm 5 triệu" → budget = 5000000.
-- travelCompanion: "SOLO"|"COUPLE"|"FRIENDS"|"FAMILY_WITH_KIDS"|"FAMILY_NO_KIDS"|"FAMILY_WITH_ELDERLY"`,
+- travelCompanion: "SOLO"|"COUPLE"|"FRIENDS"|"FAMILY_WITH_KIDS"|"FAMILY_WITH_ELDERLY"
+- transportations: mảng các phương tiện, chỉ dùng: "PLANE"|"CAR"|"TRAIN"|"MOTORBIKE"|"BUS"|"WALK"
+- arrivalTime: giờ đến nơi ngày đầu, định dạng "HH:mm" (ví dụ: "10:30"). Trích xuất từ câu như "bay đến lúc 10h30", "tàu đến 14:00", "đến nơi khoảng 9h".
+- returnDepartureTime: giờ chuyến bay/tàu/xe về ngày cuối, định dạng "HH:mm". Trích xuất từ câu như "bay về lúc 18h", "tàu về 15:00", "chuyến bay về 20h".`,
     },
     {
       role: 'user',
@@ -64,6 +69,29 @@ function buildGenerateTripPrompt(dto: GenerateTripDto): ChatMessage[] {
   const interestsText = dto.interests?.join(', ') ?? 'Đa dạng';
   const startDateText = dto.startDate ?? 'Chưa xác định';
 
+  // ── Dynamic first-day / last-day scheduling rules ──
+  const hasPlane = dto.transportations?.includes('PLANE') ?? false;
+
+  let firstDayRule: string;
+  if (dto.arrivalTime) {
+    // User provides exact arrival time → start ~1h after (transfer from airport/station)
+    firstDayRule = `Ngày đầu tiên: Người dùng đến nơi lúc ${dto.arrivalTime}. Tính thêm ~60 phút di chuyển từ sân bay/ga/bến xe, hoạt động đầu tiên bắt đầu sau khoảng thời gian này. NGOẠI LỆ giờ ăn: Nếu giờ đến nơi đã qua khung giờ bữa ăn nào (ví dụ đến nơi sau 08:30 bỏ bữa sáng, sau 13:00 bỏ bữa trưa), TUYỆT ĐỐI KHÔNG xếp bữa ăn đó mà chuyển thẳng sang hoạt động kế tiếp phù hợp thực tế.`;
+  } else if (hasPlane) {
+    firstDayRule = `Ngày đầu tiên: Đi máy bay nhưng CHƯA BIẾT giờ đến → mặc định bắt đầu từ 10:00-11:00 (sau khi bay + di chuyển từ sân bay). Bỏ bữa sáng, bắt đầu từ tham quan sáng hoặc bữa trưa.`;
+  } else {
+    firstDayRule = `Ngày đầu tiên: Không đi máy bay → bắt đầu từ 07:00-08:00 với bữa sáng như bình thường.`;
+  }
+
+  let lastDayRule: string;
+  if (dto.returnDepartureTime) {
+    // User provides return flight/train departure time → activities must end 2-2.5h prior (check-in + transfer)
+    lastDayRule = `Ngày cuối cùng: Chuyến bay/tàu/xe về khởi hành lúc ${dto.returnDepartureTime}. Cần có mặt làm thủ tục và tính thời gian di chuyển, do đó TOÀN BỘ hoạt động của ngày cuối PHẢI KẾT THÚC trước ${dto.returnDepartureTime} ít nhất 2 đến 2.5 tiếng. Bỏ qua các hoạt động và bữa ăn sau mốc này (ví dụ: nếu bay về lúc 14:00 → kết thúc trước 11:30-12:00, không xếp hoạt động chiều/tối).`;
+  } else if (hasPlane) {
+    lastDayRule = `Ngày cuối cùng: Đi máy bay nhưng CHƯA BIẾT giờ bay về → mặc định kết thúc trước 15:00-16:00 để kịp ra sân bay. Bỏ hoạt động tối.`;
+  } else {
+    lastDayRule = `Ngày cuối cùng: Không đi máy bay → kết thúc trước 16:00-17:00 để còn di chuyển về.`;
+  }
+
   return [
     {
       role: 'system',
@@ -78,6 +106,8 @@ THÔNG TIN CHUYẾN ĐI:
 - Phương tiện: ${transportText}
 - Sở thích: ${interestsText}
 - Ngày bắt đầu: ${startDateText}
+- Giờ đến nơi ngày đầu: ${dto.arrivalTime ?? 'Chưa xác định'}
+- Giờ bay/tàu về ngày cuối: ${dto.returnDepartureTime ?? 'Chưa xác định'}
 
 LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác:
 {
@@ -102,13 +132,22 @@ LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác
 
 QUY TẮC BẮT BUỘC:
 1. Mỗi ngày có 4-6 địa điểm, xen kẽ hợp lý giữa ĂN UỐNG và THAM QUAN.
-2. Thời gian thực tế:
-   - Sáng: 07:00-11:30 | Trưa: 11:30-13:30 | Chiều: 13:30-17:30 | Tối: 18:00-21:00
+2. KHUNG GIỜ BẮT BUỘC (QUAN TRỌNG NHẤT):
+   - Bữa sáng: 07:00 – 08:30 (ăn sáng PHẢI bắt đầu trong khoảng này)
+   - Tham quan sáng: 09:00 – 11:30
+   - Bữa trưa: 11:30 – 13:00 (ăn trưa PHẢI bắt đầu trong khoảng này)
+   - Tham quan chiều: 13:30 – 17:30
+   - Bữa tối: 18:00 – 19:30 (ăn tối PHẢI bắt đầu trong khoảng này)
+   - Hoạt động tối (tùy chọn): 20:00 – 22:00
+   - TUYỆT ĐỐI KHÔNG sắp bữa ăn ngoài khung giờ trên (ví dụ: ăn lúc 15:00 hoặc 03:00 là SAI). Ngoại lệ: Xem quy tắc 6 & 7 để bỏ các bữa ăn không khả thi trong ngày đầu và ngày cuối.
+3. THỜI LƯỢNG:
    - Mỗi bữa ăn: 60-90 phút. Mỗi điểm tham quan: 60-120 phút.
-3. Phân bổ ngân sách: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10%.
-4. estimatedCost tính bằng VND cho MỖI NGƯỜI.
-5. Ngày đầu: nếu đi máy bay → bắt đầu từ 10:00-11:00 (sau khi bay + di chuyển từ sân bay).
-6. Ngày cuối: kết thúc sớm hơn (trước 16:00) để kịp ra sân bay/ga.
+   - arrivalTime của địa điểm sau = arrivalTime trước + duration trước + thời gian di chuyển (15-30 phút).
+   - Các arrivalTime trong một ngày PHẢI tăng dần theo thứ tự orderIndex.
+4. Phân bổ ngân sách: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10%.
+5. estimatedCost tính bằng VND cho MỖI NGƯỜI.
+6. ${firstDayRule}
+7. ${lastDayRule}
 
 QUY TẮC THEO ĐỐI TƯỢNG:
 - FAMILY_WITH_KIDS: Tránh bar/pub/nightlife. Ưu tiên công viên, bảo tàng, khu vui chơi. Thêm thời gian nghỉ ngơi.
@@ -194,6 +233,8 @@ export class AiTripPlannerService {
       numberOfDays: number | null;
       numberOfPeople: number | null;
       travelCompanion: string | null;
+      arrivalTime: string | null;
+      returnDepartureTime: string | null;
       suggestedPlaceNames: string[];
     };
 
@@ -206,6 +247,8 @@ export class AiTripPlannerService {
         numberOfDays: null,
         numberOfPeople: null,
         travelCompanion: null,
+        arrivalTime: null,
+        returnDepartureTime: null,
         suggestedPlaceNames: [],
       };
     } else {
@@ -221,6 +264,8 @@ export class AiTripPlannerService {
         numberOfDays: (raw['numberOfDays'] as number | null) ?? null,
         numberOfPeople: (raw['numberOfPeople'] as number | null) ?? null,
         travelCompanion: (raw['travelCompanion'] as string | null) ?? null,
+        arrivalTime: (raw['arrivalTime'] as string | null) ?? null,
+        returnDepartureTime: (raw['returnDepartureTime'] as string | null) ?? null,
         suggestedPlaceNames: (raw['suggestedPlaceNames'] as string[]) ?? [],
       };
 
@@ -260,6 +305,8 @@ export class AiTripPlannerService {
       numberOfDays: extracted.numberOfDays,
       numberOfPeople: extracted.numberOfPeople,
       travelCompanion: extracted.travelCompanion,
+      arrivalTime: extracted.arrivalTime,
+      returnDepartureTime: extracted.returnDepartureTime,
       suggestedPlaceNames: extracted.suggestedPlaceNames,
       selectedPlaceIds: mergedPlaceIds,
     };
