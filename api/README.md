@@ -12,10 +12,27 @@ Tự tạo file `api/.env` (không có trong repo) với nội dung:
 NODE_ENV=development
 PORT=3000
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
+DIRECT_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
 CORS_ORIGIN=*
 JWT_ACCESS_SECRET=<chuỗi random dài, ví dụ: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))">
 JWT_ACCESS_TOKEN_TTL_SECONDS=900
 REFRESH_TOKEN_TTL_DAYS=30
+PASSWORD_RESET_SECRET=<chuỗi random riêng, tối thiểu 32 ký tự>
+PASSWORD_RESET_OTP_TTL_SECONDS=600
+PASSWORD_RESET_TOKEN_TTL_SECONDS=600
+PASSWORD_RESET_MAX_ATTEMPTS=5
+PASSWORD_RESET_RESEND_COOLDOWN_SECONDS=60
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=<smtp username>
+SMTP_PASSWORD=<smtp password>
+SMTP_FROM=no-reply@example.com
+GOOGLE_WEB_CLIENT_ID=<google web client id>
+GOOGLE_CLIENT_SECRET=<google client secret>
+GOOGLE_ANDROID_CLIENT_ID=<google android client id>
+GOOGLE_OAUTH_CALLBACK_URL=http://localhost:3000/api/v1/auth/google/callback
+GOOGLE_OAUTH_LINK_CALLBACK_URL=http://localhost:3000/api/v1/auth/google/link-account/callback
 ```
 
 Rồi chạy:
@@ -25,11 +42,11 @@ npm run db:generate            # sinh Prisma Client
 npm run dev:api                # http://localhost:3000
 ```
 
-Biến bắt buộc: `DATABASE_URL`, `JWT_ACCESS_SECRET`. Các biến còn lại có giá
-trị mặc định — khai báo đầy đủ ở
+Biến kết nối, JWT, Google OAuth và SMTP không có giá trị mặc định an toàn nên
+phải được cấu hình trước khi app khởi động. Các TTL/chính sách có giá trị mặc định — khai báo đầy đủ ở
 [src/config/env.validation.ts](src/config/env.validation.ts).
 
-`JWT_ACCESS_SECRET` phải là chuỗi random riêng cho từng môi trường, không
+`JWT_ACCESS_SECRET` và `PASSWORD_RESET_SECRET` phải là hai chuỗi random riêng cho từng môi trường, không
 commit vào repo, không dùng chung giữa dev/staging/production.
 
 | Đường dẫn | Ý nghĩa |

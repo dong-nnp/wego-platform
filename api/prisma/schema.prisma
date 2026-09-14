@@ -223,11 +223,13 @@ model User {
   remainingTrips Int        @default(0)
   isVerified     Boolean    @default(false)
   status         UserStatus @default(ACTIVE)
+  authVersion    Int        @default(0)
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
   preferences          UserPreference[]
   refreshTokens        RefreshToken[]
+  passwordResetOtps    PasswordResetOtp[]
   placeReviews         PlaceReview[]
   favorites            Favorite[]
   uploadedPhotos       PlacePhoto[]          @relation("UserUploadedPhotos")
@@ -273,6 +275,22 @@ model RefreshToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetOtp {
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  otpHash      String    @db.VarChar(64)
+  attemptCount Int       @default(0)
+  expiresAt    DateTime
+  verifiedAt   DateTime?
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
   @@index([expiresAt])
 }
 
@@ -328,13 +346,13 @@ model PlaceCache {
 model PlacePhoto {
   id             Int         @id @default(autoincrement())
   placeCacheId   Int
-  url            String      // URL thực (Wikimedia / Unsplash / Cloudinary)
+  url            String // URL thực (Wikimedia / Unsplash / Cloudinary)
   source         PhotoSource @default(USER_UPLOAD)
   isPrimary      Boolean     @default(false)
   isIllustrative Boolean     @default(false) // true = ảnh minh họa, không phải ảnh đúng địa điểm
   width          Int?
   height         Int?
-  uploadedById   Int?        // null = seed data; có giá trị = user upload
+  uploadedById   Int? // null = seed data; có giá trị = user upload
   createdAt      DateTime    @default(now())
 
   placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
@@ -369,13 +387,13 @@ model PlaceReview {
   placeCacheId Int
   rating       Decimal      @db.Decimal(2, 1)
   comment      String?
-  imageUrl     String?      // deprecated — dùng photos relation thay thế
+  imageUrl     String? // deprecated — dùng photos relation thay thế
   status       ReviewStatus @default(ACTIVE)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
 
-  user       User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-  placeCache PlaceCache        @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeCache PlaceCache         @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
   photos     PlaceReviewPhoto[]
 
   @@unique([userId, placeCacheId])
@@ -385,7 +403,7 @@ model PlaceReview {
 model PlaceReviewPhoto {
   id        Int      @id @default(autoincrement())
   reviewId  Int
-  url       String   // Cloudinary URL
+  url       String // Cloudinary URL
   isPrimary Boolean  @default(false)
   createdAt DateTime @default(now())
 

@@ -20,6 +20,29 @@ export interface AppConfig {
   refreshToken: {
     ttlDays: number;
   };
+  passwordReset: {
+    secret: string;
+    otpTtlSeconds: number;
+    tokenTtlSeconds: number;
+    maxAttempts: number;
+    resendCooldownSeconds: number;
+  };
+  smtp: {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    password: string;
+    from: string;
+  };
+  google: {
+    webClientId: string;
+    clientSecret: string;
+    androidClientId: string;
+    iosClientId?: string;
+    callbackUrl: string;
+    linkCallbackUrl: string;
+  };
 }
 
 export default (): AppConfig => {
@@ -41,6 +64,32 @@ export default (): AppConfig => {
     },
     refreshToken: {
       ttlDays: parseInt(process.env.REFRESH_TOKEN_TTL_DAYS ?? '30', 10),
+    },
+    passwordReset: {
+      secret: process.env.PASSWORD_RESET_SECRET ?? '',
+      otpTtlSeconds: parseInt(process.env.PASSWORD_RESET_OTP_TTL_SECONDS ?? '600', 10),
+      tokenTtlSeconds: parseInt(process.env.PASSWORD_RESET_TOKEN_TTL_SECONDS ?? '600', 10),
+      maxAttempts: parseInt(process.env.PASSWORD_RESET_MAX_ATTEMPTS ?? '5', 10),
+      resendCooldownSeconds: parseInt(
+        process.env.PASSWORD_RESET_RESEND_COOLDOWN_SECONDS ?? '60',
+        10,
+      ),
+    },
+    smtp: {
+      host: process.env.SMTP_HOST ?? '',
+      port: parseInt(process.env.SMTP_PORT ?? '587', 10),
+      secure: process.env.SMTP_SECURE === 'true',
+      user: process.env.SMTP_USER ?? '',
+      password: process.env.SMTP_PASSWORD ?? '',
+      from: process.env.SMTP_FROM ?? '',
+    },
+    google: {
+      webClientId: process.env.GOOGLE_WEB_CLIENT_ID ?? '',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+      androidClientId: process.env.GOOGLE_ANDROID_CLIENT_ID ?? '',
+      iosClientId: process.env.GOOGLE_IOS_CLIENT_ID,
+      callbackUrl: process.env.GOOGLE_OAUTH_CALLBACK_URL ?? '',
+      linkCallbackUrl: process.env.GOOGLE_OAUTH_LINK_CALLBACK_URL ?? '',
     },
   };
 };

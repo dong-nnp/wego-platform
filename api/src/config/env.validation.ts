@@ -1,5 +1,16 @@
 import { plainToInstance } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min, validateSync } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  MinLength,
+  validateSync,
+} from 'class-validator';
 
 export enum Environment {
   Development = 'development',
@@ -48,6 +59,79 @@ export class EnvironmentVariables {
   @Min(1)
   @IsOptional()
   REFRESH_TOKEN_TTL_DAYS: number = 30;
+
+  @IsString()
+  @MinLength(32)
+  PASSWORD_RESET_SECRET: string;
+
+  @IsInt()
+  @Min(60)
+  @IsOptional()
+  PASSWORD_RESET_OTP_TTL_SECONDS: number = 600;
+
+  @IsInt()
+  @Min(60)
+  @IsOptional()
+  PASSWORD_RESET_TOKEN_TTL_SECONDS: number = 600;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  PASSWORD_RESET_MAX_ATTEMPTS: number = 5;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: number = 60;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_HOST: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  SMTP_PORT: number;
+
+  @IsIn(['true', 'false'])
+  SMTP_SECURE: string;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_USER: string;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_PASSWORD: string;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_FROM: string;
+
+  /** Web OAuth client — also used as the confidential client for the Authorization Code flow. */
+  @IsString()
+  GOOGLE_WEB_CLIENT_ID: string;
+
+  /** Secret for the web OAuth client. Never exposed to any frontend. */
+  @IsString()
+  GOOGLE_CLIENT_SECRET: string;
+
+  /** Android OAuth client — accepted as an audience when verifying idToken from the mobile app. */
+  @IsString()
+  GOOGLE_ANDROID_CLIENT_ID: string;
+
+  /** iOS OAuth client — not created yet, add once the mobile team registers it. */
+  @IsString()
+  @IsOptional()
+  GOOGLE_IOS_CLIENT_ID?: string;
+
+  /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used for login/register. */
+  @IsString()
+  GOOGLE_OAUTH_CALLBACK_URL: string;
+
+  /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used to link Google to an already-authenticated account. */
+  @IsString()
+  GOOGLE_OAUTH_LINK_CALLBACK_URL: string;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

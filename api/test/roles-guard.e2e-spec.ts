@@ -16,10 +16,31 @@ import { JwtStrategy } from '../src/modules/auth/strategies/jwt.strategy';
 const TEST_SECRET = 'e2e-test-secret';
 
 // Keyed by the user id encoded in the JWT `sub` claim.
-const USERS_BY_ID: Record<number, { id: number; email: string; role: Role; status: UserStatus }> = {
-  1: { id: 1, email: 'admin@example.com', role: Role.ADMIN, status: UserStatus.ACTIVE },
-  2: { id: 2, email: 'user@example.com', role: Role.USER, status: UserStatus.ACTIVE },
-  3: { id: 3, email: 'banned@example.com', role: Role.ADMIN, status: UserStatus.BANNED },
+const USERS_BY_ID: Record<
+  number,
+  { id: number; email: string; role: Role; status: UserStatus; authVersion: number }
+> = {
+  1: {
+    id: 1,
+    email: 'admin@example.com',
+    role: Role.ADMIN,
+    status: UserStatus.ACTIVE,
+    authVersion: 0,
+  },
+  2: {
+    id: 2,
+    email: 'user@example.com',
+    role: Role.USER,
+    status: UserStatus.ACTIVE,
+    authVersion: 0,
+  },
+  3: {
+    id: 3,
+    email: 'banned@example.com',
+    role: Role.ADMIN,
+    status: UserStatus.BANNED,
+    authVersion: 0,
+  },
 };
 
 @Controller('test-roles')
@@ -85,7 +106,11 @@ describe('RolesGuard (e2e)', () => {
   });
 
   const tokenFor = (userId: number) =>
-    jwtService.sign({ sub: userId, role: USERS_BY_ID[userId].role });
+    jwtService.sign({
+      sub: userId,
+      role: USERS_BY_ID[userId].role,
+      authVersion: USERS_BY_ID[userId].authVersion,
+    });
 
   it('rejects a request with no token', () => {
     return request(app.getHttpServer()).get('/test-roles/admin-only').expect(401);
@@ -109,6 +134,15 @@ describe('RolesGuard (e2e)', () => {
     return request(app.getHttpServer())
       .get('/test-roles/admin-only')
       .set('Authorization', `Bearer ${tokenFor(3)}`)
+      .expect(401);
+  });
+
+  it('rejects an access token issued before the user auth version changed', () => {
+    const staleToken = jwtService.sign({ sub: 1, role: Role.ADMIN, authVersion: -1 });
+
+    return request(app.getHttpServer())
+      .get('/test-roles/admin-only')
+      .set('Authorization', `Bearer ${staleToken}`)
       .expect(401);
   });
 

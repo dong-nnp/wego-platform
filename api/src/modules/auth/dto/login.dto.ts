@@ -1,7 +1,6 @@
-import { ApiPropertyOptional, ApiProperty } from '@nestjs/swagger';
-import { Platform } from '@prisma/client';
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 
 export class LoginDto {
   @ApiProperty({ example: 'user@example.com' })
@@ -17,9 +16,4 @@ export class LoginDto {
   @IsNotEmpty({ message: 'Password must not be empty' })
   @MaxLength(255)
   password: string;
-
-  @ApiPropertyOptional({ enum: Platform, example: Platform.WEB })
-  @IsOptional()
-  @IsEnum(Platform, { message: 'Platform must be one of WEB, IOS, ANDROID' })
-  platform?: Platform;
 }
