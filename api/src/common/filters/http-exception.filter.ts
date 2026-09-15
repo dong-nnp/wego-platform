@@ -17,8 +17,8 @@ export interface ErrorResponseBody {
 }
 
 /**
- * Bắt mọi exception chưa xử lý và trả về một hình dạng JSON duy nhất,
- * để client (web + mobile) chỉ cần viết một hàm parse lỗi.
+ * Catches every unhandled exception and returns a single consistent JSON shape,
+ * so the client (web + mobile) only needs to write one error-parsing function.
  */
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -67,7 +67,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       };
     }
 
-    // Không lộ chi tiết lỗi nội bộ ra ngoài — chi tiết đã nằm trong log.
+    // Don't leak internal error details — the details are already in the log.
     return {
       message: 'Internal server error',
       error: HttpStatus[status] ?? 'Error',
