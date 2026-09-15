@@ -9,7 +9,7 @@ const apiUrl = process.env.NEXT_PUBLIC_API_URL;
 
 if (!apiUrl && typeof window !== 'undefined') {
   console.warn(
-    '[ENV] ⚠️ Chưa cấu hình NEXT_PUBLIC_API_URL trong file .env! Đang dùng fallback: http://localhost:3000',
+    '[ENV] Chưa cấu hình NEXT_PUBLIC_API_URL trong file .env! Đang dùng fallback: http://localhost:3000',
   );
 }
 

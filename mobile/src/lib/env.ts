@@ -11,10 +11,10 @@ const apiUrl = process.env.EXPO_PUBLIC_API_URL;
 
 if (!apiUrl) {
   console.warn(
-    '[ENV] ⚠️ Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env! Đang dùng fallback: http://localhost:3000',
+    '[ENV] Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env! Đang dùng fallback: http://localhost:3000',
   );
 } else {
-  console.log(`[ENV] 🌐 Đã tải API_URL từ .env: ${apiUrl}`);
+  console.log(`[ENV] Đã tải API_URL từ .env: ${apiUrl}`);
 }
 
 export const env = {
