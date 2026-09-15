@@ -26,6 +26,6 @@ config.resolver.nodeModulesPaths = [
 
 // 3. Chỉ dùng đúng hai đường dẫn trên, không lần ngược lên cây thư mục.
 //    Tránh việc Metro vô tình nạp bản react khác của web/.
-config.resolver.disableHierarchicalLookup = true;
+// config.resolver.disableHierarchicalLookup = true;
 
 module.exports = config;

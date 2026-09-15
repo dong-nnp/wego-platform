@@ -3,11 +3,30 @@
   "version": "0.1.0",
   "private": true,
   "description": "WeGo platform monorepo: api (NestJS), mobile (Expo), web (Next.js)",
-  "workspaces": [
-    "api",
-    "mobile",
-    "web"
-  ],
+  "workspaces": {
+    "packages": [
+      "api",
+      "mobile",
+      "web"
+    ],
+    "nohoist": [
+      "**/expo",
+      "**/expo/**",
+      "**/expo-*",
+      "**/expo-*/**",
+      "**/@expo/**",
+      "**/react-native",
+      "**/react-native/**",
+      "**/react-native-*",
+      "**/react-native-*/**",
+      "**/metro",
+      "**/metro/**",
+      "**/metro-*",
+      "**/metro-*/**",
+      "**/@react-native/**",
+      "**/@react-native-community/**"
+    ]
+  },
   "engines": {
     "node": ">=20"
   },
@@ -28,7 +47,8 @@
     "verify": "npm run format:check && npm run lint && npm run type-check && npm run test && npm run build",
     "db:generate": "npm run db:generate -w api",
     "db:migrate": "npm run db:migrate -w api",
-    "db:studio": "npm run db:studio -w api"
+    "db:studio": "npm run db:studio -w api",
+    "postinstall": "node scripts/link-expo-router.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",
