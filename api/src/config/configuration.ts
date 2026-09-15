@@ -12,6 +12,13 @@ export interface AppConfig {
   database: {
     url: string;
   };
+  googlePlacesApiKey: string;
+  /** Groq API — LLM cho trip planning & conversation */
+  groq: {
+    apiKey: string;
+    model: string;
+    baseUrl: string;
+  };
 }
 
 export default (): AppConfig => {
@@ -25,6 +32,12 @@ export default (): AppConfig => {
     corsOrigin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((origin) => origin.trim()),
     database: {
       url: process.env.DATABASE_URL ?? '',
+    },
+    googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY ?? '',
+    groq: {
+      apiKey: process.env.GROQ_API_KEY ?? '',
+      model: process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile',
+      baseUrl: 'https://api.groq.com/openai/v1',
     },
   };
 };

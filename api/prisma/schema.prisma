@@ -76,6 +76,8 @@ enum TripVisibility {
 
 enum TripStatus {
   DRAFT
+  GENERATING
+  GENERATION_FAILED
   PLANNING
   COMPLETED
   CANCELLED
@@ -95,8 +97,8 @@ enum InviteStatus {
 
 enum SuggestionStatus {
   PENDING
-  ACCEPTED
-  REJECTED
+  APPLIED
+  DISMISSED
 }
 
 // =========================
@@ -312,6 +314,8 @@ model PlaceCache {
   description       String?
   types             String?
   formattedAddress  String?
+  searchText        String?         @db.Text
+  isCurated         Boolean         @default(false)
   latitude          Decimal?        @db.Decimal(10, 7)
   longitude         Decimal?        @db.Decimal(10, 7)
   googleRating      Decimal?        @db.Decimal(2, 1)
@@ -439,6 +443,7 @@ model Trip {
   status          TripStatus     @default(DRAFT)
   freeAIEditLimit Int            @default(3)
   usedAIEditCount Int            @default(0)
+  returnDepartureTime String?        @db.VarChar(10)
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -457,14 +462,16 @@ model Trip {
 }
 
 model TripDay {
-  id            Int       @id @default(autoincrement())
-  tripId        Int
-  dayNumber     Int
-  title         String?   @db.VarChar(255)
-  date          DateTime?
-  estimatedCost Decimal?  @db.Decimal(12, 2)
-  note          String?
-  createdAt     DateTime  @default(now())
+  id                    Int       @id @default(autoincrement())
+  tripId                Int
+  dayNumber             Int
+  title                 String?   @db.VarChar(255)
+  date                  DateTime?
+  dayStartTime          DateTime?
+  estimatedCost         Decimal?  @db.Decimal(12, 2)
+  note                  String?
+  dismissedMealWarnings String[]  @default([])
+  createdAt             DateTime  @default(now())
 
   trip   Trip        @relation(fields: [tripId], references: [id], onDelete: Cascade)
   places TripPlace[]
@@ -475,7 +482,7 @@ model TripDay {
 model TripPlace {
   id             Int       @id @default(autoincrement())
   tripDayId      Int
-  placeCacheId   Int
+  placeCacheId   Int?
   orderIndex     Int
   arrivalTime    DateTime?
   leaveTime      DateTime?
@@ -483,12 +490,16 @@ model TripPlace {
   estimatedCost  Decimal?  @db.Decimal(12, 2)
   transportation String?   @db.VarChar(100)
   note           String?
+  aiPlaceName    String?   @db.VarChar(255)
+  aiDescription  String?
+  isVerified     Boolean   @default(false)
+  tripId         Int?      // optional direct link to Trip (for convenience queries)
   createdAt      DateTime  @default(now())
 
-  tripDay    TripDay    @relation(fields: [tripDayId], references: [id], onDelete: Cascade)
-  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
-  trip       Trip?      @relation(fields: [tripId], references: [id])
-  tripId     Int?
+  tripDay     TripDay        @relation(fields: [tripDayId], references: [id], onDelete: Cascade)
+  placeCache  PlaceCache?    @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  trip        Trip?          @relation(fields: [tripId], references: [id])
+  suggestions TripSuggestion[]
 
   @@unique([tripDayId, orderIndex])
 }
@@ -529,18 +540,21 @@ model TripInvite {
 model TripSuggestion {
   id           Int              @id @default(autoincrement())
   tripId       Int
-  placeCacheId Int
+  placeCacheId Int?             // nullable: gợi ý place mới (mutually exclusive với tripPlaceId)
+  tripPlaceId  Int?             // nullable: góp ý về place đã có trong itinerary
   userId       Int
-  comment      String?
+  comment      String?          // @deprecated v6 — dùng `content`, sẽ drop ở v7
+  content      String?          @db.VarChar(500)
   status       SuggestionStatus @default(PENDING)
   createdAt    DateTime         @default(now())
 
-  trip       Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
-  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
-  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip       Trip        @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  placeCache PlaceCache? @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+  tripPlace  TripPlace?  @relation(fields: [tripPlaceId], references: [id], onDelete: SetNull)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([tripId, placeCacheId, userId])
   @@index([tripId, status])
+  @@index([userId, tripId])
 }
 
 // =====================================================
@@ -554,6 +568,10 @@ model Conversation {
   title         String?            @db.VarChar(255)
   status        ConversationStatus @default(ACTIVE)
   lastMessageAt DateTime?
+  // v6: extracted context from chat history (via build-trip-draft)
+  extractedDestination String?     @db.VarChar(255)
+  extractedBudget      Int?
+  extractedCategory    String?     @db.VarChar(255)
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
 
@@ -566,16 +584,18 @@ model Conversation {
 }
 
 model Message {
-  id             Int           @id @default(autoincrement())
-  conversationId Int
-  sender         MessageSender
-  messageType    MessageType   @default(TEXT)
-  content        String
-  inputTokens    Int?
-  outputTokens   Int?
-  model          String?       @db.VarChar(100)
-  responseTime   Int?
-  createdAt      DateTime      @default(now())
+  id              Int           @id @default(autoincrement())
+  conversationId  Int
+  sender          MessageSender
+  messageType     MessageType   @default(TEXT)
+  content         String
+  suggestedPlaces   Json?         // [{ placeCacheId, googlePlaceId, name }] — from Google Places
+  itinerarySnapshot Json?         // Snapshot trước khi AI sửa lịch trình (để hoàn tác)
+  inputTokens       Int?
+  outputTokens    Int?
+  model           String?       @db.VarChar(100)
+  responseTime    Int?
+  createdAt       DateTime      @default(now())
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 

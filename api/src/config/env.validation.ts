@@ -26,10 +26,42 @@ export class EnvironmentVariables {
   @IsString()
   DATABASE_URL: string;
 
+  /** Google Places API key — dùng để search/detail địa điểm */
+  @IsString()
+  @IsOptional()
+  GOOGLE_PLACES_API_KEY: string = '';
+
+  /** Cloudinary — lưu ảnh upload từ user */
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_CLOUD_NAME: string = '';
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_API_KEY: string = '';
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_API_SECRET: string = '';
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_UPLOAD_PRESET: string = 'wego_photos';
+
   /** Danh sách origin được phép gọi API, ngăn cách bằng dấu phẩy. */
   @IsString()
   @IsOptional()
   CORS_ORIGIN: string = '*';
+
+  /** Groq API — LLM cho trip planning & AI conversation */
+  @IsString()
+  @IsOptional()
+  GROQ_API_KEY: string = '';
+
+  /** Groq model name — default: llama-3.3-70b-versatile */
+  @IsString()
+  @IsOptional()
+  GROQ_MODEL: string = 'llama-3.3-70b-versatile';
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

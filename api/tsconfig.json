@@ -13,7 +13,6 @@
     "target": "ES2023",
     "sourceMap": true,
     "outDir": "./dist",
-    "rootDir": "./src",
     "incremental": true,
     // Để cùng chỗ với dist: `nest build` xoá dist thì cache cũng bị xoá theo.
     // Nếu để ngoài, một lần build lỗi sẽ khiến lần build sau emit thiếu file.
