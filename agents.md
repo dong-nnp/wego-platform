@@ -29,18 +29,23 @@ npm test                 # Jest
 - **Search không dấu** → `docs/architecture/search.md` — Cột `searchText` + `stripDiacritics()` + GIN `pg_trgm`.
 - **Auth gaps** → `docs/architecture/auth-todo.md` — `getCurrentUserId()` là placeholder trả `1`, chưa JWT. Cần thay bằng `@CurrentUser()` decorator.
 - **Place Report** → `docs/roadmap/place-report-design.md` — Blocked by Auth.
-- **AI Trip Planner (v6)** → `docs/architecture/ai-trip-planner.md` — Groq + Google Places, Smart Retrieval, Cache 2 tầng, Async Pipeline, Free Chat 2-step, TripSuggestion CRUD, DRAFT/PLANNING flow.
+- **AI Trip Planner (v7)** → `docs/architecture/ai-trip-planner.md` — Groq (`openai/gpt-oss-120b`), Cascade Engine, Undo Snapshot, 3 nhánh CLARIFY/SUGGESTION/EDIT, Itinerary CRUD, Cache 2 tầng.
 
-## AI Module — Key Patterns (v6)
+## AI Module — Key Patterns (v7)
 Trước khi sửa bất cứ gì trong `api/src/modules/ai/`:
 
 1. **2 Controllers tách biệt**: `AiTripsController` (`/ai/trips`) và `AiConversationsController` (`/ai/conversations`).
-2. **sendMessage routing**: Nếu `conversation.tripId != null` → trip-edit (owner only). Nếu null → free chat (Prompt D 2-step).
-3. **Phân quyền**: Owner-only cho chat-edit, confirm-plan, add-suggested-places. Member + owner cho suggestion CRUD.
-4. **Credit atomic**: Dùng `updateMany({ where: { remainingTrips: { gte: cost } } })` — không dùng findUnique + update riêng.
-5. **suggestedPlaces**: Luôn lưu `placeCacheId` thật từ Google Places (không regex, không AI-generated ID).
-6. **$transaction**: `add-suggested-places` bọc transaction toàn bộ bulk insert.
-7. **build-trip-draft cache**: Check `conversation.extractedDestination` trước, skip Groq nếu đã có.
+2. **sendMessage routing & 3 Nhánh AI Chat**: Phân loại rõ `CLARIFY` (hỏi lại khi câu lệnh mơ hồ, không JSON), `SUGGESTION` (gợi ý/tạo lại cả ngày, hỏi xác nhận), `EDIT` (xuất block JSON cập nhật DB).
+3. **Prefix Caching**: System prompt tĩnh đặt ở đầu, dynamic `tripContext` ở cuối. Chat history window `take: 7` (lấy 6 tin nhắn gần nhất = 3 cặp Q&A).
+4. **Undo Snapshot an toàn**: Lưu `itinerarySnapshot` vào `Message` trước khi ghi đè lịch trình. Chỉ cho phép hoàn tác tin nhắn edit mới nhất, clear snapshot sau khi undo.
+5. **Deterministic Time Cascade**: Mọi thao tác thêm/sửa/xóa/reorder place phải gọi `cascadePlacesInDay()` để dồn giờ toán học từ `dayStartTime` (20 phút buffer giữa các điểm).
+6. **Two-phase Indexing**: Reorder place trong cùng ngày/khác ngày phải gán `orderIndex` tạm thành số âm (`-(i + 1)`) trước rồi mới gán `0..n-1` (tránh đụng unique constraint).
+7. **Rule-based Cost Estimation**: Tính chi phí qua `estimateCostForType()` trong `place-cost.config.ts` nhân theo `numberOfPeople`, không để AI tự bịa giá.
+8. **Phân quyền**: Owner-only cho chat-edit, confirm-plan, add-suggested-places, undo-edit. Member + owner cho suggestion CRUD và place CRUD.
+9. **Credit atomic**: Dùng `updateMany({ where: { remainingTrips: { gte: cost } } })` — không dùng findUnique + update riêng.
+10. **suggestedPlaces**: Luôn lưu `placeCacheId` thật từ Google Places (không regex, không AI-generated ID).
+11. **$transaction**: Cập nhật lịch trình AI, reorder hai pha, undo snapshot và bulk insert phải bọc `$transaction` toàn bộ.
+12. **build-trip-draft cache**: Check `conversation.extractedDestination` trước, skip Groq nếu đã có.
 
 ## Coding Rules
 1. **TypeScript** — Không dùng `any`. Dùng Prisma generated types.

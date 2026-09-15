@@ -1,4 +1,4 @@
-# Kiến trúc AI Module (v6) — Groq + Google Places
+# Kiến trúc AI Module (v7) — Groq + Google Places, Cascade Engine & Itinerary CRUD
 
 Hệ thống lập kế hoạch du lịch tự động kết hợp LLM (Groq) và dữ liệu thực tế (Google Places).
 
@@ -10,15 +10,18 @@ Hệ thống lập kế hoạch du lịch tự động kết hợp LLM (Groq) v�
 |------|---------|
 | `ai.controller.ts` | Hai controller: `AiTripsController` (`/ai/trips`) và `AiConversationsController` (`/ai/conversations`) |
 | `ai-trip-planner.service.ts` | Credit atomic deduction, `buildTripDraft` (Prompt A + cache) |
-| `ai-conversation.service.ts` | `sendMessage` — free chat (Prompt D 2-step) và trip-edit (Prompt E + Prompt C) |
+| `ai-conversation.service.ts` | `sendMessage` — free chat (Prompt D 2-step) và trip-edit (Prompt E 3 nhánh: CLARIFY/SUGGESTION/EDIT, Prompt C, Undo snapshot) |
 | `ai-cleanup.service.ts` | Cron mỗi 5 phút dọn trip kẹt `GENERATING` quá 3 phút, refund credit |
-| `groq.service.ts` | Wrapper Groq API — retry 429 (max 3 lần, exponential backoff), timeout 30s, default model `llama-3.3-70b-versatile`, `jsonCompletion()` parse JSON tự động từ response |
+| `groq.service.ts` | Wrapper Groq API — retry 429 (max 3 lần, exponential backoff), timeout 60s, model `openai/gpt-oss-120b` (hỗ trợ Automatic Prompt Caching), `jsonCompletion()` parse JSON tự động |
+| `utils/itinerary-cascade.util.ts` | Thuật toán dồn giờ tuần tự (Deterministic Time Cascade), kiểm tra tràn ngày (Overflow Check) |
+| `constants/place-cost.config.ts` | Bảng giá quy chuẩn & hàm `estimateCostForType()` ước tính chi phí theo category Google Places & từ khóa tên |
 | `constants/credit-costs.ts` | Bảng chi phí credit cho từng action |
+| `dto/trip-place-crud.dto.ts` | DTOs: `AddTripPlaceDto`, `UpdateTripPlaceDto`, `ReorderTripPlaceDto`, `DismissMealWarningDto` |
 | `dto/` | DTOs: `GenerateTripDto`, `BuildTripDraftDto`, `AddSuggestedPlacesDto`, `CreateTripSuggestionDto`, `UpdateSuggestionStatusDto` |
 
 ---
 
-## 2. API Endpoints (14 endpoints + 1 cron)
+## 2. API Endpoints (20 endpoints + 1 cron)
 
 Prefix base: `/api/v1`
 
@@ -38,6 +41,12 @@ Prefix base: `/api/v1`
 | DELETE | `/ai/trips/:tripId/suggestions/:id` | Rút lại góp ý (PENDING only) | tác giả suggestion |
 | PATCH | `/ai/trips/:tripId/suggestions/:id/status` | Đánh dấu APPLIED/DISMISSED | owner |
 | POST | `/ai/trips/:tripId/add-suggested-places` | Thêm place từ gợi ý chat vào lịch trình | owner |
+| POST | `/ai/trips/:tripId/days/:dayId/places` | Thêm địa điểm thủ công vào ngày + cascade dồn giờ | member/owner |
+| PATCH | `/ai/trips/:tripId/places/reorder` | Đổi thứ tự địa điểm / chuyển ngày (two-phase indexing) + cascade | member/owner |
+| PATCH | `/ai/trips/:tripId/places/:placeId` | Sửa chi tiết địa điểm (update dayStartTime nếu index 0) + cascade | member/owner |
+| DELETE | `/ai/trips/:tripId/places/:placeId` | Xóa địa điểm khỏi ngày (re-index 0..n-1) + cascade | member/owner |
+| PATCH | `/ai/trips/:tripId/days/:dayId/dismiss-meal-warning` | Bỏ qua cảnh báo bữa ăn (sáng/trưa/tối) của ngày | member/owner |
+| POST | `/ai/trips/:tripId/messages/:messageId/undo-edit` | Hoàn tác (Undo) lịch trình về snapshot trước khi AI sửa | owner |
 | — | Cron `cleanupStuckTrips` | Dọn trip kẹt GENERATING > 3 phút (mỗi 5 phút) | — |
 
 ---
@@ -111,24 +120,35 @@ POST /ai/conversations/:id/messages
 3. **Step 2** (temp=0.7): Groq viết response CHỈ dùng địa điểm thật từ bước 1.5.
 4. **Fallback**: Nếu `needsPlaces=false` → dùng `buildDirectAnswerPrompt()` 1 bước (temp=0.7).
 5. Lưu `Message.suggestedPlaces` với `placeCacheId` + `googlePlaceId` thật.
-6. **History window**: Lấy **10 message gần nhất** (skip 1 user message vừa thêm).
+6. **History window**: Lấy **6 message gần nhất** (`take: 7`, `skip: 1` user message vừa thêm) — giữ 3 cặp Q&A giúp tiết kiệm tokens đáng kể.
 
 ### Prompt E — Trip Edit & Auto Database Sync
+- **Model**: `openai/gpt-oss-120b` trên Groq.
+- **Tối ưu Automatic Prompt Caching (Prefix Caching)**:
+  - Toàn bộ hướng dẫn tĩnh (~800 tokens gồm nguyên tắc, quy tắc 3 nhánh, format JSON) được đặt ở **đầu prompt**.
+  - Phần dữ liệu động (`tripContext` và `suggestionContextBlock`) được đặt ở **cuối cùng**.
+  - Kết quả: Prefix tĩnh được Groq cache 100%, giảm 50% chi phí token và giảm tối đa độ trễ TTFT.
 - Chỉ owner. Guard: `trip.userId !== userId` → 403.
-- **Trip context format**: Text outline (Tên place + googlePlaceId), không gửi full JSON — giảm token.
-- Khi PLANNING: append Prompt C block (danh sách `TripSuggestion` đang `PENDING`).
-- Groq trả về lời giải thích kèm khối JSON lịch trình mới đã cập nhật:
-  ```json
-  { "days": [...] }
-  ```
-- **Cơ chế Tự Động Cập Nhật Database**:
+- **Phân loại phản hồi 3 nhánh**:
+  1. **NHÁNH CLARIFY** (Hỏi lại làm rõ — KHÔNG xuất JSON, KHÔNG sửa DB): Áp dụng khi câu lệnh mơ hồ hoặc thiếu thông tin bắt buộc (VD: "muốn xuất phát trễ" nhưng chưa nói mấy giờ). AI chỉ hỏi lại lịch sự 1-2 câu.
+  2. **NHÁNH SUGGESTION / PROPOSAL** (Gợi ý hoặc Đề xuất quy mô lớn — KHÔNG xuất JSON, KHÔNG sửa DB): Tư vấn gợi ý quán ăn, hoặc đề xuất tạo lại toàn bộ 1 ngày (rủi ro cao). AI giải thích bằng văn bản và hỏi xác nhận: *"Bạn có đồng ý áp dụng phương án này cho Ngày X không?"*.
+  3. **NHÁNH EDIT** (Áp dụng thay đổi — XUẤT BLOCK JSON & CẬP NHẬT DB): Khi yêu cầu cụ thể rõ ràng ("bắt đầu lúc 11h trưa", "bỏ quán X", "thêm quán cafe Y") HOẶC khi user đã chốt xác nhận ("Đồng ý", "Chọn quán 2", "Áp dụng đi").
+- **Phân biệt phạm vi**:
+  - *Sở thích toàn chuyến (Trip-wide Preference)*: "tôi không ăn sáng", "tôi ăn chay" → Áp dụng đồng bộ cho tất cả các ngày trong chuyến.
+  - *Hành động 1 lần (Single-day Action)*: "ngày 2 không ăn trưa", "bỏ cafe sáng ngày 1" → Chỉ thay đổi trên đúng ngày đó.
+- **Cơ chế Tự Động Cập Nhật Database & Snapshot Hoàn Tác (Undo)**:
   - `sendTripEditMessage()` tự động trích xuất JSON lịch trình từ phản hồi của Groq.
   - Thực hiện một Prisma `$transaction`:
-    1. Xóa các `TripDay` cũ của trip (kéo theo xóa cascade các `TripPlace` cũ).
-    2. Tạo lại các `TripDay` mới theo cấu trúc ngày AI trả về.
-    3. Tạo các `TripPlace` mới kèm thứ tự `orderIndex`, giờ đến `arrivalTime`, mô tả, chi phí và liên kết `placeCacheId` (nếu có `googlePlaceId`).
-  - Ghi log cập nhật thành công.
-  - Khi người dùng đóng Chat Drawer trên Web, Timeline tự động gọi lại `GET /ai/trips/:tripId` và hiển thị lịch trình mới đã được AI chỉnh sửa ngay lập tức!
+    1. **Lưu Snapshot**: Lưu toàn bộ các ngày và địa điểm hiện tại vào `Message.itinerarySnapshot` trước khi xóa/sửa.
+    2. **Xóa `TripDay` cũ** (kéo theo xóa cascade các `TripPlace` cũ).
+    3. **Tạo lại các `TripDay` mới**: Giữ `dayStartTime` nếu AI cập nhật mốc xuất phát cụ thể, và bảo lưu `dismissedMealWarnings`.
+    4. **Tạo các `TripPlace` mới**: Kèm thứ tự `orderIndex`, giờ đến `arrivalTime`, thời lượng `duration`, mô tả, chi phí và liên kết `placeCacheId`.
+    5. **Cascade dồn giờ**: Chạy `cascadePlacesInDay` để chuẩn hóa arrivalTime toán học cho toàn bộ các ngày.
+- **Cơ chế Hoàn tác (Undo)**:
+  - Endpoint: `POST /ai/trips/:tripId/messages/:messageId/undo-edit`.
+  - **Ràng buộc an toàn dữ liệu**: Chỉ cho phép hoàn tác tin nhắn edit **mới nhất** (`latestEdit.id === messageId`) để tránh ghi đè làm mất các chỉnh sửa mới hơn.
+  - Tái tạo lại chính xác các ngày và địa điểm từ `itinerarySnapshot`.
+  - Xóa `itinerarySnapshot` của message về `null` sau khi hoàn tác thành công để ngăn chặn việc hoàn tác lặp lại.
 
 ---
 
@@ -187,20 +207,76 @@ POST /ai/conversations/:id/build-trip-draft
 
 ---
 
-## 8. Cache 2 Tầng (Generate Trip)
+## 8. Itinerary CRUD & Deterministic Time Cascade Engine
+
+Hệ thống cung cấp bộ API CRUD trực tiếp cho địa điểm trên lịch trình kết hợp thuật toán dồn giờ tự động (`cascadePlacesInDay` trong `itinerary-cascade.util.ts`), giúp đảm bảo dòng thời gian luôn chính xác theo chuỗi toán học.
+
+### Các thao tác CRUD địa điểm:
+1. **Thêm địa điểm (`POST /ai/trips/:tripId/days/:dayId/places`)**:
+   - Chèn vào vị trí `targetIndex` (mặc định chèn cuối ngày).
+   - Nếu chèn ở vị trí `0` kèm `arrivalTime` → tự động cập nhật `dayStartTime` cho ngày đó.
+   - Gọi `cascadePlacesInDay(tx, dayId, targetIndex)` để dồn giờ các điểm phía sau.
+2. **Đổi thứ tự / Di chuyển ngày (`PATCH /ai/trips/:tripId/places/reorder`)**:
+   - **Cùng ngày**: Di chuyển giữa các vị trí trong ngày.
+     - *Kỹ thuật Two-Phase Indexing*: Để tránh vi phạm unique constraint `@@unique([tripDayId, orderIndex])` của PostgreSQL/Prisma, hệ thống gán `orderIndex` tạm thành số âm (`-(i + 1)`), sau đó mới gán lại `orderIndex` chuẩn `0..n-1`.
+     - Cascade lại toàn bộ giờ trong ngày từ `dayStartTime` (`fromOrderIndex = 0`).
+   - **Khác ngày**: Di chuyển địa điểm sang ngày đích `targetDayId`. Re-index cả ngày nguồn và ngày đích bằng two-phase indexing, đồng thời cascade lại thời gian của cả 2 ngày.
+3. **Cập nhật địa điểm (`PATCH /ai/trips/:tripId/places/:placeId`)**:
+   - Cho phép sửa: `aiPlaceName`, `aiDescription`, `duration`, `estimatedCost`, `transportation`, `note`, `placeCacheId`, `arrivalTime`.
+   - Nếu sửa `arrivalTime` của điểm đầu ngày (`orderIndex: 0`) → tự động đồng bộ sang `dayStartTime` của ngày.
+   - Nếu có thay đổi `arrivalTime` hoặc `duration` → cascade dồn giờ cho các điểm phía sau (`fromOrderIndex = place.orderIndex + 1`).
+4. **Xóa địa điểm (`DELETE /ai/trips/:tripId/places/:placeId`)**:
+   - Xóa `TripPlace` khỏi DB.
+   - Đánh số lại các điểm còn lại liên tục từ `0..n-1` (dùng two-phase indexing âm/dương).
+   - Cascade dồn giờ từ vị trí bị xóa trở đi.
+5. **Bỏ qua cảnh báo bữa ăn (`PATCH /ai/trips/:tripId/days/:dayId/dismiss-meal-warning`)**:
+   - Khi người dùng chủ động bỏ bữa (sáng/trưa/tối) hoặc không muốn thấy thông báo thiếu bữa ăn, hệ thống lưu mã bữa (`BREAKFAST`, `LUNCH`, `DINNER`) vào mảng `TripDay.dismissedMealWarnings`.
+
+### Thuật toán Deterministic Time Cascade (`cascadePlacesInDay`):
+- **Mốc neo bắt đầu (`cursor`)**:
+  - Nếu `fromOrderIndex === 0`: Lấy từ `TripDay.dayStartTime` (nếu chưa có thì mặc định `08:00`).
+  - Nếu `fromOrderIndex > 0`: Lấy từ điểm đứng trước (`prevPlace.arrivalTime + prevDuration + 20 phút di chuyển`).
+- **Buffer di chuyển**: Cố định **20 phút** giữa 2 địa điểm liên tiếp.
+- **Kiểm tra tràn ngày (Overflow Check)**:
+  - Nếu là **ngày cuối cùng** của chuyến và chuyến có `returnDepartureTime` (giờ xuất phát về): Cảnh báo nếu điểm cuối kết thúc sau ngưỡng `returnDepartureTime - 120 phút` (cần ít nhất 2 tiếng trước giờ về để kịp di chuyển/check-in).
+  - Với các ngày bình thường: Cảnh báo nếu hoạt động kết thúc sau `22:30`.
+
+---
+
+## 9. Rule-based Cost Estimation (`place-cost.config.ts`)
+
+Thay vì để AI tự bịa chi phí tùy tiện, hệ thống áp dụng bộ quy tắc tính chi phí chuẩn xác dựa trên danh mục (`types`) của Google Places và số lượng người tham gia (`numberOfPeople`):
+
+| Loại hình địa điểm | Khoảng giá cơ bản (VND / người) | Ghi chú |
+|---|---|---|
+| Nhà hàng (`restaurant`) | 120.000 – 250.000 | Bữa trưa/tối tiêu chuẩn |
+| Hải sản (`seafood_restaurant`) | 250.000 – 450.000 | Ưu tiên từ khóa "hải sản", "seafood" |
+| Quán ăn bình dân (`food`) | 80.000 – 180.000 | Cơm, phở, bún... |
+| Cafe / Trà sữa (`cafe`, `coffee_shop`, `bakery`) | 35.000 – 65.000 | Đồ uống giải khát |
+| Quán Bar / Club (`bar`, `night_club`) | 120.000 – 500.000 | Hoạt động đêm |
+| Khu vui chơi lớn (`amusement_park`, `theme_park`) | 600.000 – 950.000 | Ưu tiên từ khóa "VinWonders", "Bà Nà", "Safari", "cáp treo" |
+| Công viên nước / Thảo cầm viên (`water_park`, `zoo`) | 200.000 – 600.000 | Vé vào cổng |
+| Bảo tàng / Di tích (`museum`, `historical_landmark`) | 20.000 – 60.000 | Vé tham quan văn hóa |
+| Chợ / Mua sắm (`market`, `shopping_mall`) | 50.000 – 150.000 | Ăn vặt, quà lưu niệm |
+| Điểm tự nhiên / Tâm linh / Nghỉ dưỡng | **0 VND** | Bãi biển, công viên, chùa, nhà thờ, check-in khách sạn/resort |
+| Fallback mặc định | 60.000 – 150.000 | Các địa điểm chưa phân loại |
+
+---
+
+## 10. Cache 2 Tầng (Generate Trip)
 - **Tầng 1 (Pool Cache)**: Key = `destination + sorted interests`. Chứa pool lớn địa điểm.
 - **Tầng 2 (Query Cache)**: Key = `destination + raw query`. Fallback khi tầng 1 miss.
 - **Eviction**: LRU Cache, giới hạn 200–500 entries, TTL 24h.
 
 ---
 
-## 9. Credit / Quota
+## 11. Credit / Quota
 
 ```typescript
 CREDIT_COSTS = {
   GENERATE_TRIP: 1,
   REGENERATE_TRIP: 1,
-  EDIT_MESSAGE: 0,         // dùng freeAIEditLimit
+  EDIT_MESSAGE: 0,         // dùng freeAIEditLimit (mặc định 3 lượt/trip)
   BUILD_TRIP_DRAFT: 0,     // miễn phí
   ADD_SUGGESTED_PLACES: 0, // miễn phí
   SUGGESTION_STATUS: 0,    // miễn phí
@@ -213,31 +289,35 @@ CREDIT_COSTS = {
 
 ---
 
-## 10. Schema Changes (v6)
+## 12. Schema Changes (v6 & v7)
 
-| Model | Thay đổi |
-|-------|---------|
-| `SuggestionStatus` | `ACCEPTED/REJECTED` → `APPLIED/DISMISSED` |
-| `Conversation` | +`extractedDestination`, `extractedBudget`, `extractedCategory` |
-| `Message` | +`suggestedPlaces Json?` |
-| `TripSuggestion` | `placeCacheId` nullable, +`tripPlaceId Int?`, +`content String?`, bỏ unique constraint |
-| `TripPlace` | +`suggestions TripSuggestion[]` (relation ngược) |
+| Model | Thay đổi (v6) | Thay đổi (v7) |
+|-------|--------------|--------------|
+| `Trip` | — | +`returnDepartureTime String?`, +`freeAIEditLimit Int (def: 3)`, +`usedAIEditCount Int (def: 0)` |
+| `TripDay` | — | +`dayStartTime DateTime?`, +`dismissedMealWarnings String[]` |
+| `Message` | +`suggestedPlaces Json?` | +`itinerarySnapshot Json?` (lưu snapshot phục vụ Undo) |
+| `TripSuggestion` | `placeCacheId` nullable, +`tripPlaceId Int?`, +`content String?`, bỏ unique constraint | — |
+| `TripPlace` | +`suggestions TripSuggestion[]` (relation ngược) | — |
+| `Conversation` | +`extractedDestination`, `extractedBudget`, `extractedCategory` | — |
 
 ---
 
-## 11. Các tối ưu đáng chú ý
+## 13. Các tối ưu đáng chú ý
 
 - **Companion Rules**: Prompt phân biệt gia đình có trẻ nhỏ/người già, cặp đôi, nhóm bạn (generate-trip pipeline).
 - **Location Bias Động**: Bán kính verify thay đổi theo loại điểm đến (generate-trip pipeline).
+- **Prefix Caching trên Groq**: Đưa toàn bộ hướng dẫn tĩnh lên đầu prompt để hưởng giảm 50% chi phí token và giảm tối đa TTFT với model `openai/gpt-oss-120b`.
 - **Compression Context**: Chat edit gửi outline text (~200 tokens) thay vì full JSON (~3000 tokens).
+- **Deterministic Time Cascade**: Dồn giờ tự động dựa trên `dayStartTime` + duration + 20 phút transit buffer, không phụ thuộc vào LLM tính giờ.
+- **Rule-based Cost Estimation**: Chi phí tính tự động theo `types` của Google Places và nhân theo `numberOfPeople`, chống AI bịa giá.
 - **allSettled trong Free Chat**: `Promise.allSettled` cho từng search query — 1 query Google fail không block toàn bộ response.
-- **`$transaction`**: `add-suggested-places` bọc transaction toàn bộ bulk insert — lỗi giữa chừng rollback hết.
-- **History window**: Cả free chat và trip-edit đều lấy 10 message gần nhất. Dùng `skip: 1` để bỏ qua user message vừa insert (tránh gửi 2 lần vào prompt).
+- **`$transaction`**: Các thao tác cập nhật lịch trình, reorder hai pha, bulk insert và undo đều bọc transaction toàn bộ — lỗi giữa chừng rollback sạch sẽ.
+- **History window**: Cả free chat và trip-edit đều lấy tối đa 6 message gần nhất (`take: 7`, `skip: 1`).
 - **Cache hit limitation**: `build-trip-draft` cache chỉ lưu `destination + budget + category(string)`, không lưu `interests[]`, `numberOfDays`, `numberOfPeople` — FE nên hỏi lại user nếu cần những field này.
 
 ---
 
-## 12. Hướng Dẫn Tích Hợp Auth Cho Module AI (Auth Migration Guide)
+## 14. Hướng Dẫn Tích Hợp Auth Cho Module AI (Auth Migration Guide)
 
 Hiện tại hệ thống chưa tích hợp Passport JWT, do đó `ai.controller.ts` đang dùng placeholder nội bộ:
 ```typescript
