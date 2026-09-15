@@ -43,6 +43,18 @@ enum Platform {
   ANDROID
 }
 
+enum UploadPurpose {
+  AVATAR
+  REVIEW
+  POST_COVER
+}
+
+enum UploadAssetStatus {
+  TEMPORARY
+  ATTACHED
+  ORPHANED
+}
+
 // =========================
 // PLACE
 // =========================
@@ -217,7 +229,7 @@ model User {
   googleId       String?    @unique @db.VarChar(255)
   avatarUrl      String?
   phoneNumber    String?    @db.VarChar(20)
-  dateOfBirth    DateTime?
+  dateOfBirth    DateTime?  @db.Date
   gender         Gender?
   role           Role       @default(USER)
   remainingTrips Int        @default(0)
@@ -230,6 +242,7 @@ model User {
   preferences          UserPreference[]
   refreshTokens        RefreshToken[]
   passwordResetOtps    PasswordResetOtp[]
+  uploadAssets         UploadAsset[]
   placeReviews         PlaceReview[]
   favorites            Favorite[]
   uploadedPhotos       PlacePhoto[]          @relation("UserUploadedPhotos")
@@ -292,6 +305,28 @@ model PasswordResetOtp {
 
   @@index([userId, createdAt])
   @@index([expiresAt])
+}
+
+model UploadAsset {
+  id         Int               @id @default(autoincrement())
+  userId     Int
+  provider   String            @default("CLOUDINARY") @db.VarChar(30)
+  publicId   String            @unique @db.VarChar(255)
+  secureUrl  String            @unique
+  purpose    UploadPurpose
+  status     UploadAssetStatus @default(TEMPORARY)
+  width      Int?
+  height     Int?
+  bytes      Int?
+  format     String?           @db.VarChar(20)
+  attachedAt DateTime?
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, status])
+  @@index([status, createdAt])
 }
 
 // =====================================================
