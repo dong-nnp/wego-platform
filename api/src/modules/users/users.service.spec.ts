@@ -1,0 +1,106 @@
+import { BadRequestException } from '@nestjs/common';
+import { Gender, UploadAssetStatus, UploadPurpose, UserStatus } from '@prisma/client';
+
+import { PrismaService } from '../../prisma/prisma.service';
+import { UsersService } from './users.service';
+
+const profileRecord = () => ({
+  id: 1,
+  fullName: 'Test User',
+  email: 'user@example.com',
+  avatarUrl: null,
+  phoneNumber: null,
+  dateOfBirth: new Date('2000-01-01T00:00:00.000Z'),
+  gender: Gender.OTHER,
+  remainingTrips: 3,
+  isVerified: true,
+  status: UserStatus.ACTIVE,
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  _count: { trips: 4, placeReviews: 5, favorites: 6 },
+});
+
+describe('UsersService', () => {
+  let service: UsersService;
+  let prisma: {
+    user: { findUnique: jest.Mock; update: jest.Mock };
+    uploadAsset: { findFirst: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
+    $transaction: jest.Mock;
+  };
+
+  beforeEach(() => {
+    prisma = {
+      user: { findUnique: jest.fn(), update: jest.fn() },
+      uploadAsset: {
+        findFirst: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
+      $transaction: jest.fn(async (callback: (tx: typeof prisma) => unknown) => callback(prisma)),
+    };
+    service = new UsersService(prisma as unknown as PrismaService);
+  });
+
+  it('returns the documented profile and filtered statistic counts', async () => {
+    prisma.user.findUnique.mockResolvedValue(profileRecord());
+
+    await expect(service.getProfile(1)).resolves.toEqual({
+      id: 1,
+      fullName: 'Test User',
+      email: 'user@example.com',
+      avatarUrl: null,
+      phoneNumber: null,
+      dateOfBirth: '2000-01-01',
+      gender: Gender.OTHER,
+      remainingTrips: 3,
+      isVerified: true,
+      status: UserStatus.ACTIVE,
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      stats: { tripsCount: 4, reviewsCount: 5, favoritesCount: 6 },
+    });
+  });
+
+  it('rejects an empty update', async () => {
+    await expect(service.updateProfile(1, {})).rejects.toThrow(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a future date of birth', async () => {
+    await expect(service.updateProfile(1, { dateOfBirth: '2999-01-01' })).rejects.toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('only attaches an owned avatar upload and orphans the old one atomically', async () => {
+    const newUrl = 'https://res.cloudinary.com/test/new.jpg';
+    const oldUrl = 'https://res.cloudinary.com/test/old.jpg';
+    prisma.user.findUnique.mockResolvedValue({ avatarUrl: oldUrl });
+    prisma.uploadAsset.findFirst.mockResolvedValue({ id: 22 });
+    prisma.user.update.mockResolvedValue({ ...profileRecord(), avatarUrl: newUrl });
+
+    await service.updateProfile(1, { avatarUrl: newUrl });
+
+    expect(prisma.uploadAsset.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: 1,
+        secureUrl: newUrl,
+        purpose: UploadPurpose.AVATAR,
+        status: { in: [UploadAssetStatus.TEMPORARY, UploadAssetStatus.ATTACHED] },
+      },
+      select: { id: true },
+    });
+    expect(prisma.uploadAsset.updateMany).toHaveBeenCalledWith({
+      where: { userId: 1, secureUrl: oldUrl, status: UploadAssetStatus.ATTACHED },
+      data: { status: UploadAssetStatus.ORPHANED, attachedAt: null },
+    });
+  });
+
+  it('rejects an avatar URL not owned by the current user', async () => {
+    prisma.user.findUnique.mockResolvedValue({ avatarUrl: null });
+    prisma.uploadAsset.findFirst.mockResolvedValue(null);
+
+    await expect(
+      service.updateProfile(1, { avatarUrl: 'https://res.cloudinary.com/other/image.jpg' }),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+});

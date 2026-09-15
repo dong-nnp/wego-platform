@@ -36,6 +36,20 @@ NODE_ENV=development
 PORT=3000
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
 CORS_ORIGIN=*
+JWT_ACCESS_SECRET=<chuỗi random riêng>
+JWT_ACCESS_TOKEN_TTL_SECONDS=900
+REFRESH_TOKEN_TTL_DAYS=30
+PASSWORD_RESET_SECRET=<chuỗi random riêng, tối thiểu 32 ký tự>
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=<smtp username>
+SMTP_PASSWORD=<smtp password>
+SMTP_FROM=no-reply@example.com
+CLOUDINARY_CLOUD_NAME=<cloudinary cloud name>
+CLOUDINARY_API_KEY=<cloudinary api key>
+CLOUDINARY_API_SECRET=<cloudinary api secret>
+CLOUDINARY_UPLOAD_FOLDER=wego
 ```
 
 **`web/.env.local`**
