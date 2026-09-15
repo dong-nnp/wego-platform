@@ -35,6 +35,12 @@ export interface AppConfig {
     password: string;
     from: string;
   };
+  cloudinary: {
+    cloudName: string;
+    apiKey: string;
+    apiSecret: string;
+    uploadFolder: string;
+  };
   google: {
     webClientId: string;
     clientSecret: string;
@@ -82,6 +88,12 @@ export default (): AppConfig => {
       user: process.env.SMTP_USER ?? '',
       password: process.env.SMTP_PASSWORD ?? '',
       from: process.env.SMTP_FROM ?? '',
+    },
+    cloudinary: {
+      cloudName: process.env.CLOUDINARY_CLOUD_NAME ?? '',
+      apiKey: process.env.CLOUDINARY_API_KEY ?? '',
+      apiSecret: process.env.CLOUDINARY_API_SECRET ?? '',
+      uploadFolder: process.env.CLOUDINARY_UPLOAD_FOLDER ?? 'wego',
     },
     google: {
       webClientId: process.env.GOOGLE_WEB_CLIENT_ID ?? '',

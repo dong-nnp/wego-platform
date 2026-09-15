@@ -7,8 +7,10 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   MinLength,
+  Matches,
   validateSync,
 } from 'class-validator';
 
@@ -107,6 +109,25 @@ export class EnvironmentVariables {
   @IsString()
   @IsNotEmpty()
   SMTP_FROM: string;
+
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_CLOUD_NAME: string;
+
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_API_KEY: string;
+
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_API_SECRET: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @IsOptional()
+  @MaxLength(100)
+  @Matches(/^[a-zA-Z0-9/_-]+$/)
+  CLOUDINARY_UPLOAD_FOLDER: string = 'wego';
 
   /** Web OAuth client — also used as the confidential client for the Authorization Code flow. */
   @IsString()
