@@ -24,9 +24,9 @@ export class PasswordResetMailer {
     await this.transporter.sendMail({
       from: this.from,
       to: email,
-      subject: 'Mã OTP đặt lại mật khẩu WEGO',
-      text: `Mã OTP đặt lại mật khẩu WEGO của bạn là ${otp}. Mã có hiệu lực trong ${ttlMinutes} phút.`,
-      html: `<p>Mã OTP đặt lại mật khẩu WEGO của bạn là <strong>${otp}</strong>.</p><p>Mã có hiệu lực trong ${ttlMinutes} phút.</p>`,
+      subject: '[WEGO Account] - Mã xác thực OTP',
+      text: `Mã OTP đặt lại mật khẩu WEGO Account của bạn là ${otp}. Mã có hiệu lực trong ${ttlMinutes} phút.`,
+      html: `<p>Mã OTP đặt lại mật khẩu WEGO Account của bạn là <strong>${otp}</strong>.</p><p>Mã có hiệu lực trong ${ttlMinutes} phút.</p>`,
     });
   }
 }
