@@ -5,6 +5,14 @@
  * lúc build — nên phải viết `process.env.NEXT_PUBLIC_API_URL` đầy đủ, không
  * được truy cập động kiểu `process.env[key]`.
  */
+const apiUrl = process.env.NEXT_PUBLIC_API_URL;
+
+if (!apiUrl && typeof window !== 'undefined') {
+  console.warn(
+    '[ENV] ⚠️ Chưa cấu hình NEXT_PUBLIC_API_URL trong file .env! Đang dùng fallback: http://localhost:3000',
+  );
+}
+
 export const env = {
-  apiUrl: process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000',
+  apiUrl: apiUrl || 'http://localhost:3000',
 } as const;
