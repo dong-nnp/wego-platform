@@ -70,7 +70,7 @@ export default (): AppConfig => {
     corsOrigin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((origin) => origin.trim()),
     database: {
       url: process.env.DATABASE_URL ?? '',
-      directUrl: process.env.DIRECT_URL ?? '',
+      directUrl: process.env.DIRECT_URL || process.env.DATABASE_URL || '',
     },
     jwt: {
       accessSecret: process.env.JWT_ACCESS_SECRET ?? '',
@@ -115,7 +115,7 @@ export default (): AppConfig => {
     appWebUrl: process.env.APP_WEB_URL ?? 'http://localhost:5173',
     groq: {
       apiKey: process.env.GROQ_API_KEY ?? '',
-      model: process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile',
+      model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
       baseUrl: 'https://api.groq.com/openai/v1',
     },
   };
