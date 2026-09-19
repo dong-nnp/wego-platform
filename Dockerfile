@@ -1,5 +1,5 @@
 # ─── Stage 1: Build ─────────────────────────────────────────────────────────
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ RUN mkdir -p web mobile && \
     echo '{"name":"mobile","version":"0.1.0","private":true}' > mobile/package.json
 
 # Install dependencies (cả root + api workspace)
-RUN npm ci --workspace=api --include-workspace-root
+RUN npm ci --workspace=api --include-workspace-root --ignore-scripts
 
 # Generate Prisma Client
 RUN npx prisma generate --schema=api/prisma/schema.prisma
@@ -24,7 +24,7 @@ RUN npx prisma generate --schema=api/prisma/schema.prisma
 RUN npm run build -w api
 
 # ─── Stage 2: Production ────────────────────────────────────────────────────
-FROM node:20-alpine AS production
+FROM node:22-alpine AS production
 
 WORKDIR /app
 
@@ -41,7 +41,7 @@ RUN mkdir -p web mobile && \
     echo '{"name":"mobile","version":"0.1.0","private":true}' > mobile/package.json
 
 # Install production deps only
-RUN npm ci --workspace=api --include-workspace-root --omit=dev
+RUN npm ci --workspace=api --include-workspace-root --omit=dev --ignore-scripts
 
 # Generate Prisma Client (production)
 RUN npx prisma generate --schema=api/prisma/schema.prisma

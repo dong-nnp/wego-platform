@@ -48,7 +48,7 @@
     "db:generate": "npm run db:generate -w api",
     "db:migrate": "npm run db:migrate -w api",
     "db:studio": "npm run db:studio -w api",
-    "postinstall": "node scripts/link-expo-router.mjs"
+    "postinstall": "node -e \"if (require('fs').existsSync('scripts/link-expo-router.mjs')) import('./scripts/link-expo-router.mjs')\""
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",
