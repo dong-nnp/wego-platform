@@ -3,8 +3,11 @@ import { ConfigModule } from '@nestjs/config';
 
 import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
+import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { PlacesModule } from './modules/places/places.module';
+import { UploadModule } from './modules/upload/upload.module';
+import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
@@ -21,11 +24,13 @@ import { AiModule } from './modules/ai/ai.module';
     }),
     PrismaModule,
 
+    AuthModule,
     HealthModule,
     CloudinaryModule,
     PlacesModule,
     AiModule,
+    UsersModule,
+    UploadModule,
   ],
 })
 export class AppModule {}
-

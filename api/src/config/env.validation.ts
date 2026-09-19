@@ -1,5 +1,18 @@
 import { plainToInstance } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min, validateSync } from 'class-validator';
+import {
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  Matches,
+  validateSync,
+} from 'class-validator';
 
 export enum Environment {
   Development = 'development',
@@ -8,9 +21,9 @@ export enum Environment {
 }
 
 /**
- * Khai báo mọi biến môi trường mà api cần.
- * Thêm biến mới thì khai ở đây trước, để app fail ngay lúc boot thay vì fail
- * giữa chừng khi có request.
+ * Declares every environment variable the api needs.
+ * Add a new variable here first, so the app fails immediately at boot instead
+ * of failing midway through a request.
  */
 export class EnvironmentVariables {
   @IsEnum(Environment)
@@ -26,6 +39,10 @@ export class EnvironmentVariables {
   @IsString()
   DATABASE_URL: string;
 
+  /** Direct connection (bypassing the pooler) — Prisma needs this for migrate/introspect. */
+  @IsString()
+  DIRECT_URL: string;
+
   /** Google Places API key — dùng để search/detail địa điểm */
   @IsString()
   @IsOptional()
@@ -33,20 +50,23 @@ export class EnvironmentVariables {
 
   /** Cloudinary — lưu ảnh upload từ user */
   @IsString()
-  @IsOptional()
-  CLOUDINARY_CLOUD_NAME: string = '';
+  @IsNotEmpty()
+  CLOUDINARY_CLOUD_NAME: string;
 
   @IsString()
-  @IsOptional()
-  CLOUDINARY_API_KEY: string = '';
+  @IsNotEmpty()
+  CLOUDINARY_API_KEY: string;
 
   @IsString()
-  @IsOptional()
-  CLOUDINARY_API_SECRET: string = '';
+  @IsNotEmpty()
+  CLOUDINARY_API_SECRET: string;
 
   @IsString()
+  @IsNotEmpty()
   @IsOptional()
-  CLOUDINARY_UPLOAD_PRESET: string = 'wego_photos';
+  @MaxLength(100)
+  @Matches(/^[a-zA-Z0-9/_-]+$/)
+  CLOUDINARY_UPLOAD_FOLDER: string = 'wego';
 
   /** Danh sách origin được phép gọi API, ngăn cách bằng dấu phẩy. */
   @IsString()
@@ -62,6 +82,93 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   GROQ_MODEL: string = 'llama-3.3-70b-versatile';
+
+  /** Secret used to sign access tokens. Must be a long random string, never a literal in code. */
+  @IsString()
+  JWT_ACCESS_SECRET: string;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  JWT_ACCESS_TOKEN_TTL_SECONDS: number = 900;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  REFRESH_TOKEN_TTL_DAYS: number = 30;
+
+  @IsString()
+  @MinLength(32)
+  PASSWORD_RESET_SECRET: string;
+
+  @IsInt()
+  @Min(60)
+  @IsOptional()
+  PASSWORD_RESET_OTP_TTL_SECONDS: number = 600;
+
+  @IsInt()
+  @Min(60)
+  @IsOptional()
+  PASSWORD_RESET_TOKEN_TTL_SECONDS: number = 600;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  PASSWORD_RESET_MAX_ATTEMPTS: number = 5;
+
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  PASSWORD_RESET_RESEND_COOLDOWN_SECONDS: number = 60;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_HOST: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  SMTP_PORT: number;
+
+  @IsIn(['true', 'false'])
+  SMTP_SECURE: string;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_USER: string;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_PASSWORD: string;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_FROM: string;
+
+  /** Web OAuth client — also used as the confidential client for the Authorization Code flow. */
+  @IsString()
+  GOOGLE_WEB_CLIENT_ID: string;
+
+  /** Secret for the web OAuth client. Never exposed to any frontend. */
+  @IsString()
+  GOOGLE_CLIENT_SECRET: string;
+
+  /** Android OAuth client — accepted as an audience when verifying idToken from the mobile app. */
+  @IsString()
+  GOOGLE_ANDROID_CLIENT_ID: string;
+
+  /** iOS OAuth client — not created yet, add once the mobile team registers it. */
+  @IsString()
+  @IsOptional()
+  GOOGLE_IOS_CLIENT_ID?: string;
+
+  /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used for login/register. */
+  @IsString()
+  GOOGLE_OAUTH_CALLBACK_URL: string;
+
+  /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used to link Google to an already-authenticated account. */
+  @IsString()
+  GOOGLE_OAUTH_LINK_CALLBACK_URL: string;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
@@ -78,7 +185,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
       .join('\n');
 
     throw new Error(
-      `Biến môi trường không hợp lệ. Kiểm tra lại file api/.env (xem danh sách biến trong api/README.md):\n${details}`,
+      `Invalid environment variables. Check the api/.env file (see the variable list in api/README.md):\n${details}`,
     );
   }
 
