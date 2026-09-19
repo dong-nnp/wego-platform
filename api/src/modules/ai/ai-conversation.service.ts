@@ -219,6 +219,10 @@ export class AiConversationService {
       where: { id: conversationId },
     });
 
+    if (conversation.userId !== userId) {
+      throw new ForbiddenException('Không có quyền truy cập hội thoại này');
+    }
+
     // Lưu user message
     await this.prisma.message.create({
       data: {
@@ -260,6 +264,18 @@ export class AiConversationService {
     // Guard: chỉ owner mới được chat-edit
     if (trip.userId !== userId) {
       throw new ForbiddenException('Chỉ chủ kế hoạch mới được chỉnh sửa lịch trình qua chat');
+    }
+
+    // Check giới hạn AI edit trước khi gọi Groq
+    if (trip.usedAIEditCount >= trip.freeAIEditLimit) {
+      return this.prisma.message.create({
+        data: {
+          conversationId: conversation.id,
+          sender: 'AI',
+          content: `Chuyến đi đã sử dụng hết lượt chỉnh sửa AI (${trip.usedAIEditCount}/${trip.freeAIEditLimit} lượt). Bạn có thể quy đổi 1 lượt tạo chuyến để nhận thêm 5 lượt chỉnh sửa AI cho chuyến đi này.`,
+          responseTime: 0,
+        },
+      });
     }
 
     // Build trip context string
@@ -357,6 +373,27 @@ export class AiConversationService {
           }));
 
           await this.prisma.$transaction(async (tx) => {
+            // Lấy limit mới nhất trong DB để đảm bảo không bị stale nếu user vừa nạp thêm credit
+            const currentTrip = await tx.trip.findUniqueOrThrow({
+              where: { id: tripId },
+              select: { freeAIEditLimit: true },
+            });
+
+            // Tăng counter atomic với điều kiện usedAIEditCount < freeAIEditLimit
+            const incResult = await tx.trip.updateMany({
+              where: {
+                id: tripId,
+                usedAIEditCount: { lt: currentTrip.freeAIEditLimit },
+              },
+              data: {
+                usedAIEditCount: { increment: 1 },
+              },
+            });
+
+            if (incResult.count === 0) {
+              throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI. Vui lòng quy đổi thêm lượt.');
+            }
+
             await tx.tripDay.deleteMany({ where: { tripId } });
             for (const day of parsed.days) {
               let dayStartTime: Date | null = null;
@@ -513,6 +550,12 @@ export class AiConversationService {
         where: { id: messageId },
         data: { itinerarySnapshot: Prisma.DbNull },
       });
+
+      // 4. Hoàn lại 1 lượt edit AI đã dùng (nếu > 0)
+      await tx.trip.updateMany({
+        where: { id: tripId, usedAIEditCount: { gt: 0 } },
+        data: { usedAIEditCount: { decrement: 1 } },
+      });
     });
 
     this.logger.log(`[undoLatestTripEditMessage] Đã hoàn tác lịch trình Trip #${tripId} về trạng thái của Message #${messageId}`);
@@ -622,4 +665,35 @@ export class AiConversationService {
       },
     });
   }
+
+  /**
+   * Xóa vĩnh viễn một cuộc hội thoại (chỉ áp dụng cho free-chat, tripId == null).
+   * Chặn xóa nếu conversation đang gắn với chuyến đi để bảo vệ lịch sử hoàn tác (undo).
+   */
+  async deleteConversation(conversationId: number, userId: number) {
+    const conversation = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+    });
+
+    if (!conversation) {
+      throw new NotFoundException('Không tìm thấy cuộc trò chuyện');
+    }
+
+    if (conversation.userId !== userId) {
+      throw new ForbiddenException('Không có quyền xóa cuộc trò chuyện này');
+    }
+
+    if (conversation.tripId) {
+      throw new BadRequestException(
+        'Không thể xóa lịch sử chat của chuyến đi này — hãy xóa chuyến đi nếu muốn dọn dẹp.',
+      );
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.message.deleteMany({ where: { conversationId } });
+      await tx.conversation.delete({ where: { id: conversationId } });
+      return { success: true, message: 'Đã xóa cuộc trò chuyện thành công' };
+    });
+  }
 }
+

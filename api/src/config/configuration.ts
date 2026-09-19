@@ -50,6 +50,7 @@ export interface AppConfig {
     linkCallbackUrl: string;
   };
   googlePlacesApiKey: string;
+  appWebUrl: string;
   /** Groq API — LLM cho trip planning & conversation */
   groq: {
     apiKey: string;
@@ -111,6 +112,7 @@ export default (): AppConfig => {
       linkCallbackUrl: process.env.GOOGLE_OAUTH_LINK_CALLBACK_URL ?? '',
     },
     googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY ?? '',
+    appWebUrl: process.env.APP_WEB_URL ?? 'http://localhost:5173',
     groq: {
       apiKey: process.env.GROQ_API_KEY ?? '',
       model: process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile',

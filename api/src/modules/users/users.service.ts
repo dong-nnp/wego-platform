@@ -126,4 +126,61 @@ export class UsersService {
       },
     };
   }
+
+  async getMyFavorites(userId: number, page: number = 1, limit: number = 10) {
+    const validPage = page > 0 ? page : 1;
+    const validLimit = limit > 0 ? Math.min(limit, 50) : 10;
+    const skip = (validPage - 1) * validLimit;
+
+    const [total, favorites] = await Promise.all([
+      this.prisma.favorite.count({ where: { userId } }),
+      this.prisma.favorite.findMany({
+        where: { userId },
+        skip,
+        take: validLimit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          placeCache: {
+            select: {
+              id: true,
+              googlePlaceId: true,
+              name: true,
+              formattedAddress: true,
+              googleRating: true,
+              googleReviewCount: true,
+              photos: {
+                take: 1,
+                orderBy: { isPrimary: 'desc' },
+                select: { url: true },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      data: favorites.map((f) => ({
+        id: f.id,
+        placeCacheId: f.placeCacheId,
+        createdAt: f.createdAt,
+        place: {
+          id: f.placeCache.id,
+          googlePlaceId: f.placeCache.googlePlaceId,
+          name: f.placeCache.name,
+          formattedAddress: f.placeCache.formattedAddress,
+          rating: f.placeCache.googleRating ? Number(f.placeCache.googleRating) : null,
+          reviewCount: f.placeCache.googleReviewCount,
+          coverPhoto: f.placeCache.photos?.[0]?.url ?? null,
+        },
+      })),
+      meta: {
+        total,
+        page: validPage,
+        limit: validLimit,
+        totalPages: Math.ceil(total / validLimit) || 1,
+      },
+    };
+  }
 }
+

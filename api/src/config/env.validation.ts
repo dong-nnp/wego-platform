@@ -169,6 +169,11 @@ export class EnvironmentVariables {
   /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used to link Google to an already-authenticated account. */
   @IsString()
   GOOGLE_OAUTH_LINK_CALLBACK_URL: string;
+
+  /** Frontend Web base URL dùng để tạo invite links (ví dụ: http://localhost:5173 hoặc https://wego.app) */
+  @IsString()
+  @IsOptional()
+  APP_WEB_URL: string = 'http://localhost:5173';
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

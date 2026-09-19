@@ -12,6 +12,8 @@ import { PrismaModule } from './prisma/prisma.module';
 
 import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
 import { AiModule } from './modules/ai/ai.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
+import { TripsModule } from './modules/trips/trips.module';
 
 @Module({
   imports: [
@@ -28,6 +30,8 @@ import { AiModule } from './modules/ai/ai.module';
     HealthModule,
     CloudinaryModule,
     PlacesModule,
+    ReviewsModule,
+    TripsModule,
     AiModule,
     UsersModule,
     UploadModule,

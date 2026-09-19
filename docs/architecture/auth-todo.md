@@ -196,7 +196,7 @@ apiClient.interceptors.response.use(
 
 ## 4. Tóm Tắt Quy Trình Triển Khai (Checklist 4 Bước)
 
-- [ ] **Bước 1**: Tạo module `Auth` (`auth.service.ts`, `auth.controller.ts`, Passport JWT Strategy).
-- [ ] **Bước 2**: Tạo 2 file core `api/src/common/guards/jwt-auth.guard.ts` và `api/src/common/decorators/current-user.decorator.ts`.
-- [ ] **Bước 3**: Sửa `ai.controller.ts` (xóa `getCurrentUserId()`, thay bằng `@CurrentUser('id') userId: number` theo bảng mục 2.1).
+- [x] **Bước 1**: Tạo module `Auth` (`auth.service.ts`, `auth.controller.ts`, Passport JWT Strategy).
+- [x] **Bước 2**: Tạo 2 file core `api/src/common/guards/jwt-auth.guard.ts` và `api/src/common/decorators/current-user.decorator.ts`.
+- [x] **Bước 3**: Sửa `ai.controller.ts` (xóa `getCurrentUserId()`, gắn `@UseGuards(JwtAuthGuard)` và inject `@CurrentUser() user: AuthenticatedUser`).
 - [ ] **Bước 4**: Thêm interceptor gắn Bearer Token trong `api-client.ts` ở Frontend.

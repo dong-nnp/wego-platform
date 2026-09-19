@@ -21,33 +21,62 @@ Hệ thống lập kế hoạch du lịch tự động kết hợp LLM (Groq) v�
 
 ---
 
-## 2. API Endpoints (20 endpoints + 1 cron)
+## 2. API Endpoints (22 endpoints AI + 1 cron)
 
 Prefix base: `/api/v1`
+
+### 2.1. AI Trips & Conversations Controller
 
 | Method | Path | Mô tả | Quyền |
 |--------|------|-------|-------|
 | POST | `/ai/trips/generate-trip` | Sinh lịch trình AI (202 Accepted, async pipeline) | user/owner |
-| GET | `/ai/trips/generate-trip/:tripId/status` | Poll trạng thái quá trình tạo trip | user/owner |
-| GET | `/ai/trips/:tripId` | **Lấy chi tiết lịch trình** (kèm days, places, placeCache, photos, members) | member/owner |
+| GET | `/ai/trips/generate-trip/:tripId/status` | Poll trạng thái quá trình tạo trip | member/owner |
+| GET | `/ai/trips/:tripId` | **Lấy chi tiết lịch trình** (kèm days, places, placeCache, photos, members, remainingTrips, isOwner) | member/owner |
 | PATCH | `/ai/trips/:tripId/confirm-plan` | Chốt kế hoạch DRAFT → PLANNING | owner |
 | POST | `/ai/conversations` | Tạo conversation mới (nhận `title?`, `tripId?` để gắn với chuyến đi) | user |
-| POST | `/ai/conversations/:id/messages` | Gửi message (tự detect free chat hoặc trip-edit qua `tripId`; tự update DB) | owner nếu có tripId |
+| POST | `/ai/conversations/:id/messages` | Gửi message (tự detect free chat hoặc trip-edit qua `tripId`; kiểm tra giới hạn `freeAIEditLimit`) | owner nếu có tripId |
 | GET | `/ai/conversations/:id` | Xem chi tiết & lịch sử chat | user |
 | GET | `/ai/conversations` | Danh sách conversations của user | user |
+| DELETE | `/ai/conversations/:id` | Xóa cuộc trò chuyện (chỉ cho free-chat, chặn xóa conversation gắn tripId) | user |
 | POST | `/ai/conversations/:id/build-trip-draft` | Trích xuất context chat → Form bridge | owner |
+| POST | `/ai/trips/:tripId/convert-credit-to-edits` | Quy đổi 1 credit tạo chuyến (remainingTrips) thành +5 lượt chỉnh sửa AI | owner |
 | POST | `/ai/trips/:tripId/suggestions` | Thành viên tạo góp ý | member/owner |
 | GET | `/ai/trips/:tripId/suggestions?status=PENDING` | Xem danh sách góp ý | member/owner |
 | DELETE | `/ai/trips/:tripId/suggestions/:id` | Rút lại góp ý (PENDING only) | tác giả suggestion |
 | PATCH | `/ai/trips/:tripId/suggestions/:id/status` | Đánh dấu APPLIED/DISMISSED | owner |
 | POST | `/ai/trips/:tripId/add-suggested-places` | Thêm place từ gợi ý chat vào lịch trình | owner |
-| POST | `/ai/trips/:tripId/days/:dayId/places` | Thêm địa điểm thủ công vào ngày + cascade dồn giờ | member/owner |
-| PATCH | `/ai/trips/:tripId/places/reorder` | Đổi thứ tự địa điểm / chuyển ngày (two-phase indexing) + cascade | member/owner |
-| PATCH | `/ai/trips/:tripId/places/:placeId` | Sửa chi tiết địa điểm (update dayStartTime nếu index 0) + cascade | member/owner |
-| DELETE | `/ai/trips/:tripId/places/:placeId` | Xóa địa điểm khỏi ngày (re-index 0..n-1) + cascade | member/owner |
-| PATCH | `/ai/trips/:tripId/days/:dayId/dismiss-meal-warning` | Bỏ qua cảnh báo bữa ăn (sáng/trưa/tối) của ngày | member/owner |
-| POST | `/ai/trips/:tripId/messages/:messageId/undo-edit` | Hoàn tác (Undo) lịch trình về snapshot trước khi AI sửa | owner |
+| POST | `/ai/trips/:tripId/days/:dayId/places` | Thêm địa điểm thủ công vào ngày + cascade dồn giờ | owner |
+| PATCH | `/ai/trips/:tripId/places/reorder` | Đổi thứ tự địa điểm / chuyển ngày (two-phase indexing) + cascade | owner |
+| PATCH | `/ai/trips/:tripId/places/:placeId` | Sửa chi tiết địa điểm (update dayStartTime nếu index 0) + cascade | owner |
+| DELETE | `/ai/trips/:tripId/places/:placeId` | Xóa địa điểm khỏi ngày (re-index 0..n-1) + cascade | owner |
+| PATCH | `/ai/trips/:tripId/days/:dayId/dismiss-meal-warning` | Bỏ qua cảnh báo bữa ăn (sáng/trưa/tối) của ngày | owner |
+| POST | `/ai/trips/:tripId/messages/:messageId/undo-edit` | Hoàn tác (Undo) lịch trình về snapshot trước khi AI sửa (hoàn lại 1 lượt edit) | owner |
 | — | Cron `cleanupStuckTrips` | Dọn trip kẹt GENERATING > 3 phút (mỗi 5 phút) | — |
+
+### 2.2. Core Trips Module (`/trips`)
+
+| Method | Path | Mô tả | Quyền |
+|--------|------|-------|-------|
+| GET | `/trips` | Lấy danh sách chuyến đi của tôi (lọc theo role ALL/OWNER/MEMBER, status, phân trang, tối ưu N+1 với `_count`) | user |
+| PATCH | `/trips/:tripId` | Cập nhật thông tin cơ bản chuyến đi (title, dates, budget, visibility, status) | owner |
+| DELETE | `/trips/:tripId` | Xóa vĩnh viễn chuyến đi (transaction all-or-nothing dọn sạch Message, Conversation, Places, Days, Members) | owner |
+| POST | `/trips/:tripId/days` | Thêm một ngày mới vào cuối lịch trình | owner |
+| DELETE | `/trips/:tripId/days/:dayId` | Xóa một ngày và tự động dồn `dayNumber` các ngày sau lên | owner |
+| POST | `/trips/:tripId/invites` | Tạo link mời và mã QR cho chuyến đi (mặc định 7 ngày) | owner |
+| GET | `/trips/:tripId/invites` | Lấy danh sách link mời đang active kèm QR code | owner |
+| DELETE | `/trips/:tripId/invites/:inviteId` | Thu hồi / hủy link mời | owner |
+| GET | `/trips/invites/:token` | Xem trước tóm tắt chuyến đi qua link mời (Công khai, không cần đăng nhập) | public |
+| POST | `/trips/invites/:token/accept` | Chấp nhận tham gia chuyến đi | user |
+| GET | `/trips/:tripId/members` | Xem danh sách thành viên chuyến đi (Owner + Members) | member/owner |
+| DELETE | `/trips/:tripId/members/:memberId` | Xóa thành viên khỏi chuyến đi | owner |
+| POST | `/trips/:tripId/leave` | Thành viên tự rời khỏi chuyến đi | member |
+
+### 2.3. Places & Users Utility Extensions
+
+| Method | Path | Mô tả | Quyền |
+|--------|------|-------|-------|
+| POST | `/places/:id/favorite` | Lưu hoặc bỏ lưu địa điểm yêu thích (Toggle, chấp nhận placeCacheId số hoặc googlePlaceId chuỗi) | user |
+| GET | `/users/me/favorites` | Lấy danh sách địa điểm yêu thích của tôi kèm phân trang | user |
 
 ---
 
@@ -178,6 +207,9 @@ POST /ai/conversations/:id/build-trip-draft
   "numberOfDays": "number | null",
   "numberOfPeople": "number | null",
   "travelCompanion": "SOLO | COUPLE | FRIENDS | FAMILY_WITH_KIDS | FAMILY_NO_KIDS | FAMILY_WITH_ELDERLY | null",
+  "transportations": "string[] | null",
+  "arrivalTime": "string | null",
+  "returnDepartureTime": "string | null",
   "suggestedPlaceNames": "string[]"
 }
 ```
@@ -270,22 +302,35 @@ Thay vì để AI tự bịa chi phí tùy tiện, hệ thống áp dụng bộ 
 
 ---
 
-## 11. Credit / Quota
+## 11. Credit / Quota & AI Edit Limits
 
 ```typescript
 CREDIT_COSTS = {
   GENERATE_TRIP: 1,
   REGENERATE_TRIP: 1,
-  EDIT_MESSAGE: 0,         // dùng freeAIEditLimit (mặc định 3 lượt/trip)
-  BUILD_TRIP_DRAFT: 0,     // miễn phí
-  ADD_SUGGESTED_PLACES: 0, // miễn phí
-  SUGGESTION_STATUS: 0,    // miễn phí
+  EDIT_MESSAGE: 0,         // Dùng freeAIEditLimit riêng, không trừ remainingTrips
+  BUILD_TRIP_DRAFT: 0,     // Miễn phí
+  ADD_SUGGESTED_PLACES: 0, // Miễn phí
+  SUGGESTION_STATUS: 0,    // Miễn phí
 }
 ```
 
-- **Atomic deduction**: `updateMany({ where: { remainingTrips: { gte: cost } } })` — chống TOCTOU.
+### 11.1. Cơ chế trừ Credit tạo chuyến (`remainingTrips`)
+- **Atomic deduction**: `updateMany({ where: { id: userId, remainingTrips: { gte: cost } }, data: { remainingTrips: { decrement: cost } } })` — chống race condition (TOCTOU).
 - **Auto-refund**: Cron `cleanupStuckTrips` refund nếu trip stuck → `GENERATION_FAILED`.
 - **Double-refund guard**: Dùng `updateMany` với re-check `status=GENERATING` → chỉ 1 cron thắng.
+
+### 11.2. Cơ chế Giới hạn lượt Chỉnh sửa AI (`freeAIEditLimit` & `usedAIEditCount`)
+- Mỗi chuyến đi khởi tạo với hạn mức mặc định `freeAIEditLimit: 3` và số lượt đã dùng `usedAIEditCount: 0`.
+- **Pre-check trước khi gọi Groq**: Kiểm tra `usedAIEditCount >= freeAIEditLimit`. Nếu đã hết lượt, từ chối ngay lập tức và hướng dẫn quy đổi credit mà không tốn phí token AI.
+- **Chỉ tính phí khi thực sự ghi DB**:
+  - Nhánh `CLARIFY` (hỏi lại thông tin) hoặc `SUGGESTION` (chỉ liệt kê gợi ý) → **Không trừ lượt**.
+  - Nhánh `EDIT` (thực sự thay đổi địa điểm / ngày của chuyến đi) → Tăng `usedAIEditCount` atomic trong transaction với điều kiện `usedAIEditCount: { lt: freeAIEditLimit }`.
+- **Hoàn trả lượt khi Hoàn tác (Undo)**: Khi chủ trip bấm nút `Hoàn tác (Undo)`, hệ thống khôi phục `itinerarySnapshot` đồng thời **giảm `usedAIEditCount` đi 1 đơn vị** trong cùng transaction (trả lại đúng lượt vừa hoàn tác).
+- **Quy đổi Credit tạo chuyến sang lượt AI Edit (`POST /ai/trips/:tripId/convert-credit-to-edits`)**:
+  - Cho phép chủ chuyến đi chuyển đổi: **1 credit `remainingTrips` = +5 lượt chỉnh sửa AI** (`freeAIEditLimit += 5`).
+  - Thực hiện atomic transaction: trừ 1 `remainingTrips` của user và tăng 5 `freeAIEditLimit` của trip. Chặn nếu trip đã hoàn thành hoặc hủy.
+- **Khóa quyền chỉnh sửa thủ công**: Tất cả thao tác sửa lịch trình thủ công (thêm/sửa/xóa/reorder địa điểm, thêm/xóa ngày) đều tuân thủ chính sách **Owner-only** và hoàn toàn miễn phí.
 
 ---
 
@@ -317,54 +362,34 @@ CREDIT_COSTS = {
 
 ---
 
-## 14. Hướng Dẫn Tích Hợp Auth Cho Module AI (Auth Migration Guide)
+## 14. Tích Hợp Auth Cho Module AI (Đã Hoàn Thành)
 
-Hiện tại hệ thống chưa tích hợp Passport JWT, do đó `ai.controller.ts` đang dùng placeholder nội bộ:
+Module AI đã hoàn thành tích hợp Passport JWT Authentication với:
+- `@UseGuards(JwtAuthGuard)` trên cả `AiTripsController` và `AiConversationsController`.
+- `@CurrentUser() user: AuthenticatedUser` inject trực tiếp thông tin user đã xác thực vào các handler method.
+- Đã xóa toàn bộ placeholder `getCurrentUserId()`.
+
 ```typescript
-private getCurrentUserId(): number {
-  return 3;
+// Imports:
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
+
+// Cấp Controller:
+@UseGuards(JwtAuthGuard)
+@Controller('ai/trips')
+export class AiTripsController { ... }
+
+// Cấp Route Handler:
+@Post('generate-trip')
+@HttpCode(HttpStatus.ACCEPTED)
+async generateTrip(
+  @CurrentUser() user: AuthenticatedUser,
+  @Body() dto: GenerateTripDto,
+) {
+  const userId = user.id;
+  ...
 }
 ```
-
-### Cách cập nhật code khi Auth hoàn thiện (3 bước nhanh chóng):
-
-1. **Uncomment Import** ở đầu file `api/src/modules/ai/ai.controller.ts`:
-   ```typescript
-   import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-   import { CurrentUser } from '../../common/decorators/current-user.decorator';
-   ```
-
-2. **Gắn `@UseGuards(JwtAuthGuard)`** lên Controller:
-   ```typescript
-   @UseGuards(JwtAuthGuard)
-   @Controller('ai/trips')
-   export class AiTripsController { ... }
-
-   @UseGuards(JwtAuthGuard)
-   @Controller('ai/conversations')
-   export class AiConversationsController { ... }
-   ```
-
-3. **Xóa `getCurrentUserId()` và dùng `@CurrentUser('id') userId: number`**:
-   - Xóa bỏ method: `private getCurrentUserId(): number { return 3; }`
-   - Trong các handler method, xóa dòng: `const userId = this.getCurrentUserId();`
-   - Thêm param decorator trực tiếp vào method:
-   ```typescript
-   // TRƯỚC ĐÂY:
-   @Post('generate-trip')
-   async generateTrip(@Body() dto: GenerateTripDto) {
-     const userId = this.getCurrentUserId();
-     ...
-   }
-
-   // SAU KHI CÓ AUTH:
-   @Post('generate-trip')
-   async generateTrip(
-     @CurrentUser('id') userId: number,
-     @Body() dto: GenerateTripDto,
-   ) {
-     ...
-   }
-   ```
 
 Chi tiết bảng tra cứu tất cả các endpoint và cấu hình Frontend xem tại: [`docs/architecture/auth-todo.md`](file:///d:/wego-plaform/wego-platform/docs/architecture/auth-todo.md).

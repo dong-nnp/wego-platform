@@ -4,7 +4,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { BusinessStatus, CacheStatus, PhotoSource, Prisma } from '@prisma/client';
+import { BusinessStatus, CacheStatus, PhotoSource, Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GooglePlacesService, GooglePlace } from './google-places.service';
 import { WikipediaImageService } from './wikipedia-image.service';
@@ -54,8 +54,8 @@ export class PlacesService {
   // ─── SEARCH ─────────────────────────────────────────────────────────────────
 
   async search(q: string, limit = 10) {
-    // Cap limit to 50 max to prevent abuse
-    const maxLimit = Math.min(limit, 50);
+    // Cap limit to 20 max to match Google Places API limit and DTO validation
+    const maxLimit = Math.min(Math.max(limit, 1), 20);
 
     // 1. Check cache DB — SWR: trả cả record stale, không filter theo lastUpdated
     const cached = await this.prisma.placeCache.findMany({
@@ -219,55 +219,7 @@ export class PlacesService {
       this.refreshPlaceFromGoogle(googlePlaceId);
     }
 
-    // Tính rating từ user reviews
-    const ratings = place.reviews.map((r: { rating: Prisma.Decimal }) => Number(r.rating));
-    const userRating =
-      ratings.length > 0
-        ? Math.round((ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length) * 10) / 10
-        : null;
-
-    // Rating distribution
-    const distribution: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-    ratings.forEach((r: number) => {
-      const key = Math.round(r);
-      if (key >= 1 && key <= 5) distribution[key]++;
-    });
-
-    return {
-      id: place.id,
-      googlePlaceId: place.googlePlaceId,
-      name: place.name,
-      formattedAddress: place.formattedAddress,
-      location: {
-        lat: place.latitude ? Number(place.latitude) : null,
-        lng: place.longitude ? Number(place.longitude) : null,
-      },
-      googleRating: place.googleRating ? Number(place.googleRating) : null,
-      googleReviewCount: place.googleReviewCount,
-      userRating,
-      userReviewCount: ratings.length,
-      priceLevel: place.priceLevel,
-      website: place.website,
-      phoneNumber: place.phoneNumber,
-      openingHours: place.openingHours,
-      businessStatus: place.businessStatus,
-      googleMapsUri: place.googleMapsUri,
-      types: place.types ? place.types.split(',').map((t: string) => t.trim()) : [],
-      photos: place.photos.map((p) => ({
-        id: p.id,
-        url: p.url,
-        source: p.source,
-        isPrimary: p.isPrimary,
-        isIllustrative: p.isIllustrative,
-        width: p.width,
-        height: p.height,
-      })),
-      reviewSummary: {
-        average: userRating,
-        count: ratings.length,
-        distribution,
-      },
-    };
+    return this.formatPlaceDetailResponse(place);
   }
 
   // ─── PHOTOS ─────────────────────────────────────────────────────────────────
@@ -308,7 +260,7 @@ export class PlacesService {
     });
   }
 
-  async deletePhoto(googlePlaceId: string, photoId: number, userId: number) {
+  async deletePhoto(googlePlaceId: string, photoId: number, userId: number, userRole?: Role) {
     const place = await this.findCacheOrThrow(googlePlaceId);
 
     const photo = await this.prisma.placePhoto.findFirst({
@@ -316,7 +268,7 @@ export class PlacesService {
     });
 
     if (!photo) throw new NotFoundException('Ảnh không tồn tại');
-    if (photo.uploadedById !== userId) {
+    if (photo.uploadedById !== userId && userRole !== Role.ADMIN) {
       throw new ConflictException('Bạn không có quyền xóa ảnh này');
     }
 
@@ -628,8 +580,10 @@ export class PlacesService {
       throw new NotFoundException('Địa điểm không tồn tại trên Google');
     }
 
-    const created = await this.prisma.placeCache.create({
-      data: this.mapGoogleToCache(googleData),
+    const created = await this.prisma.placeCache.upsert({
+      where: { googlePlaceId },
+      create: this.mapGoogleToCache(googleData),
+      update: this.mapGoogleToCacheUpdate(googleData),
       select: { id: true, name: true },
     });
 
@@ -642,12 +596,27 @@ export class PlacesService {
 
     if (!place) throw new NotFoundException('Địa điểm không tồn tại');
 
-    // Tính rating (giống logic trong getByGooglePlaceId)
-    const ratings = place.reviews.map((r) => Number(r.rating));
+    return this.formatPlaceDetailResponse(place);
+  }
+
+  /**
+   * Chuẩn hóa cấu trúc response chi tiết địa điểm, tính toán rating distribution
+   * và map photos DTO đồng nhất giữa cache hit và cache miss.
+   */
+  private formatPlaceDetailResponse(
+    place: Prisma.PlaceCacheGetPayload<{
+      include: {
+        photos: true;
+        reviews: { select: { rating: true } };
+      };
+    }>,
+  ) {
+    const ratings = place.reviews.map((r: { rating: Prisma.Decimal }) => Number(r.rating));
     const userRating =
       ratings.length > 0
         ? Math.round((ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length) * 10) / 10
         : null;
+
     const distribution: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
     ratings.forEach((r: number) => {
       const key = Math.round(r);
@@ -671,10 +640,18 @@ export class PlacesService {
       website: place.website,
       phoneNumber: place.phoneNumber,
       openingHours: place.openingHours,
-      googleMapsUri: place.googleMapsUri,
       businessStatus: place.businessStatus,
+      googleMapsUri: place.googleMapsUri,
       types: place.types ? place.types.split(',').map((t: string) => t.trim()) : [],
-      photos: place.photos,
+      photos: place.photos.map((p) => ({
+        id: p.id,
+        url: p.url,
+        source: p.source,
+        isPrimary: p.isPrimary,
+        isIllustrative: p.isIllustrative,
+        width: p.width,
+        height: p.height,
+      })),
       reviewSummary: {
         average: userRating,
         count: ratings.length,
@@ -776,6 +753,55 @@ export class PlacesService {
           : null,
       })),
     };
+  }
+
+  /**
+   * Lưu hoặc bỏ lưu địa điểm yêu thích (Toggle).
+   * placeIdentifier có thể là placeCacheId (số) hoặc googlePlaceId (chuỗi).
+   */
+  async toggleFavorite(placeIdentifier: string | number, userId: number) {
+    let placeCache = null;
+    const numericId = Number(placeIdentifier);
+    if (!isNaN(numericId) && Number.isInteger(numericId) && numericId > 0 && String(numericId) === String(placeIdentifier).trim()) {
+      placeCache = await this.prisma.placeCache.findUnique({ where: { id: numericId } });
+    } else {
+      const googlePlaceId = String(placeIdentifier).trim();
+      placeCache = await this.prisma.placeCache.findUnique({ where: { googlePlaceId } });
+      if (!placeCache) {
+        try {
+          await this.getByGooglePlaceId(googlePlaceId);
+          placeCache = await this.prisma.placeCache.findUnique({ where: { googlePlaceId } });
+        } catch {
+          // Bỏ qua nếu Google không tìm thấy
+        }
+      }
+    }
+
+    if (!placeCache) {
+      throw new NotFoundException('Không tìm thấy thông tin địa điểm');
+    }
+
+    const existing = await this.prisma.favorite.findUnique({
+      where: {
+        userId_placeCacheId: {
+          userId,
+          placeCacheId: placeCache.id,
+        },
+      },
+    });
+
+    if (existing) {
+      await this.prisma.favorite.delete({ where: { id: existing.id } });
+      return { isFavorite: false, message: 'Đã bỏ lưu địa điểm khỏi danh sách yêu thích' };
+    } else {
+      await this.prisma.favorite.create({
+        data: {
+          userId,
+          placeCacheId: placeCache.id,
+        },
+      });
+      return { isFavorite: true, message: 'Đã lưu địa điểm vào danh sách yêu thích' };
+    }
   }
 }
 

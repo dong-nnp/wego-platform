@@ -15,12 +15,19 @@ import {
   ParseFilePipe,
   MaxFileSizeValidator,
   FileTypeValidator,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Role } from '@prisma/client';
 import { PlacesService, SeedPlaceItem } from './places.service';
-import { SearchPlacesDto, AddPlacePhotoDto } from './dto/places.dto';
+import { SearchPlacesDto } from './dto/places.dto';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 
 @ApiTags('places')
 @Controller('places')
@@ -37,15 +44,21 @@ export class PlacesController {
     return this.placesService.search(dto.q, dto.limit);
   }
 
-  // POST /places/seed  — import seed data vào DB
+  // POST /places/seed  — import seed data vào DB (admin)
   @Post('seed')
-  @ApiOperation({ summary: 'Import seed data (place photos) vào DB' })
+  @Roles(Role.ADMIN)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Import seed data (place photos) vào DB (admin)' })
   seed(@Body() items: SeedPlaceItem[]) {
     return this.placesService.seedPlaces(items);
   }
 
   // POST /places/cleanup — dọn cache cũ (admin, mặc định dry-run)
   @Post('cleanup')
+  @Roles(Role.ADMIN)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Dọn cache cũ > 6 tháng (admin, mặc định dry-run)' })
   @ApiQuery({ name: 'dryRun', required: false, example: 'true', description: 'true = chỉ liệt kê, false = xóa thật' })
   cleanup(@Query('dryRun') dryRun?: string) {
@@ -55,6 +68,9 @@ export class PlacesController {
 
   // POST /places/:googlePlaceId/refresh — Admin force refresh cache
   @Post(':googlePlaceId/refresh')
+  @Roles(Role.ADMIN)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Force refresh cache từ Google (admin)' })
   @ApiParam({ name: 'googlePlaceId', example: 'ChIJlclXM5WrNTERDqL5tGu_ugE' })
   forceRefresh(@Param('googlePlaceId') googlePlaceId: string) {
@@ -63,6 +79,8 @@ export class PlacesController {
 
   // POST /places/:googlePlaceId/report — User báo thông tin sai
   @Post(':googlePlaceId/report')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Báo cáo thông tin sai → trigger refresh sớm' })
   @ApiParam({ name: 'googlePlaceId', example: 'ChIJlclXM5WrNTERDqL5tGu_ugE' })
@@ -87,13 +105,14 @@ export class PlacesController {
 
   // POST /places/:googlePlaceId/upload
   @Post(':googlePlaceId/upload')
-  @ApiOperation({ summary: 'Upload file ảnh cho địa điểm (dùng cho Swagger/UI)' })
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Upload file ảnh cho địa điểm' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
     schema: {
       type: 'object',
       properties: {
-        userId: { type: 'integer', example: 1 },
         file: { type: 'string', format: 'binary' },
       },
     },
@@ -101,7 +120,7 @@ export class PlacesController {
   @UseInterceptors(FileInterceptor('file'))
   async uploadPhoto(
     @Param('googlePlaceId') googlePlaceId: string,
-    @Body('userId', ParseIntPipe) userId: number,
+    @CurrentUser() user: AuthenticatedUser,
     @UploadedFile(
       new ParseFilePipe({
         validators: [
@@ -119,18 +138,35 @@ export class PlacesController {
     const photoUrl = await this.cloudinaryService.uploadFile(file);
     
     // Lưu URL vào database
-    return this.placesService.addPhoto(googlePlaceId, userId, photoUrl);
+    return this.placesService.addPhoto(googlePlaceId, user.id, photoUrl);
   }
 
-  // DELETE /places/:googlePlaceId/photos/:photoId?userId=1
+  // DELETE /places/:googlePlaceId/photos/:photoId
   @Delete(':googlePlaceId/photos/:photoId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Xóa ảnh của mình khỏi gallery địa điểm' })
+  @ApiOperation({ summary: 'Xóa ảnh khỏi gallery địa điểm (chủ ảnh hoặc admin)' })
   deletePhoto(
     @Param('googlePlaceId') googlePlaceId: string,
     @Param('photoId', ParseIntPipe) photoId: number,
-    @Query('userId', ParseIntPipe) userId: number,
+    @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.placesService.deletePhoto(googlePlaceId, photoId, userId);
+    return this.placesService.deletePhoto(googlePlaceId, photoId, user.id, user.role);
+  }
+
+  // POST /places/:id/favorite
+  @Post(':id/favorite')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Lưu hoặc bỏ lưu địa điểm yêu thích (Toggle)' })
+  @ApiParam({ name: 'id', description: 'Place Cache ID (số) hoặc Google Place ID (chuỗi)' })
+  toggleFavorite(
+    @Param('id') placeIdentifier: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.placesService.toggleFavorite(placeIdentifier, user.id);
   }
 }
+

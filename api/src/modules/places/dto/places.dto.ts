@@ -16,15 +16,3 @@ export class SearchPlacesDto {
   @Max(20)
   limit?: number = 10;
 }
-
-export class AddPlacePhotoDto {
-  @ApiProperty({ description: 'ID người dùng', example: 1 })
-  @Type(() => Number)
-  @IsInt()
-  userId: number;
-
-  @ApiProperty({ description: 'URL ảnh từ Cloudinary', example: 'https://res.cloudinary.com/...' })
-  @IsString()
-  @IsNotEmpty()
-  photoUrl: string;
-}

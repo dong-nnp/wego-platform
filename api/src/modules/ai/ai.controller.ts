@@ -26,14 +26,16 @@ import { GenerateTripDto } from './dto/generate-trip.dto';
 import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
 
-// TODO: khi AuthGuard sẵn sàng, uncomment và xóa getCurrentUserId() placeholder
-// import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
-// import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
+
 
 // ============================================================
 // TRIPS CONTROLLER  — prefix: /ai/trips
 // ============================================================
 
+@UseGuards(JwtAuthGuard)
 @Controller('ai/trips')
 export class AiTripsController {
   constructor(
@@ -41,11 +43,6 @@ export class AiTripsController {
     private readonly aiTripPlannerService: AiTripPlannerService,
     private readonly aiConversationService: AiConversationService,
   ) {}
-
-  /** Placeholder — thay bằng @CurrentUser() decorator khi Auth sẵn sàng */
-  private getCurrentUserId(): number {
-    return 3;
-  }
 
   // ─── generate-trip ──────────────────────────────────────────────────────────
 
@@ -58,8 +55,11 @@ export class AiTripsController {
    */
   @Post('generate-trip')
   @HttpCode(HttpStatus.ACCEPTED)
-  async generateTrip(@Body() dto: GenerateTripDto) {
-    const userId = this.getCurrentUserId();
+  async generateTrip(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: GenerateTripDto,
+  ) {
+    const userId = user.id;
     const logger = new Logger('GenerateTrip');
 
     // 1. Trừ credit
@@ -108,7 +108,11 @@ export class AiTripsController {
 
   /** Poll trạng thái generate trip. */
   @Get('generate-trip/:tripId/status')
-  async getGenerateTripStatus(@Param('tripId', ParseIntPipe) tripId: number) {
+  async getGenerateTripStatus(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+  ) {
+    await this.verifyTripMembership(tripId, user.id);
     const trip = await this.prisma.trip.findUniqueOrThrow({
       where: { id: tripId },
       select: { id: true, status: true, title: true, updatedAt: true },
@@ -118,8 +122,11 @@ export class AiTripsController {
 
   /** Lấy chi tiết lịch trình trip (kèm days, places, placeCache, photos). */
   @Get(':tripId')
-  async getTripDetail(@Param('tripId', ParseIntPipe) tripId: number) {
-    const userId = this.getCurrentUserId();
+  async getTripDetail(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+  ) {
+    const userId = user.id;
     await this.verifyTripMembership(tripId, userId);
 
     const trip = await this.prisma.trip.findUniqueOrThrow({
@@ -151,15 +158,40 @@ export class AiTripsController {
           },
         },
         user: {
-          select: { id: true, fullName: true, avatarUrl: true },
+          select: { id: true, fullName: true, avatarUrl: true, remainingTrips: true },
         },
       },
     });
 
-    return trip;
+    return {
+      ...trip,
+      isOwner: trip.userId === userId,
+    };
   }
 
   // ─── Helper ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Kiểm tra user có phải owner của trip không.
+   * Dùng cho tất cả thao tác chỉnh sửa lịch trình thủ công, undo, và quy đổi credit.
+   */
+  private async verifyTripOwnership(
+    tripId: number,
+    userId: number,
+  ): Promise<{ id: number; userId: number; status: string; freeAIEditLimit: number; usedAIEditCount: number }> {
+    const trip = await this.prisma.trip.findUnique({
+      where: { id: tripId },
+      select: { id: true, userId: true, status: true, freeAIEditLimit: true, usedAIEditCount: true },
+    });
+
+    if (!trip) throw new NotFoundException('Trip không tồn tại');
+
+    if (trip.userId !== userId) {
+      throw new ForbiddenException('Chỉ chủ kế hoạch mới có quyền thực hiện thao tác này');
+    }
+
+    return trip;
+  }
 
   /**
    * Kiểm tra user có phải owner hoặc active member của trip không.
@@ -190,8 +222,11 @@ export class AiTripsController {
 
   /** DRAFT → PLANNING. Chỉ owner. */
   @Patch(':tripId/confirm-plan')
-  async confirmPlan(@Param('tripId', ParseIntPipe) tripId: number) {
-    const userId = this.getCurrentUserId();
+  async confirmPlan(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+  ) {
+    const userId = user.id;
 
     const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
     if (trip.userId !== userId) {
@@ -212,10 +247,11 @@ export class AiTripsController {
   /** Member/owner tạo góp ý. Trip phải ở trạng thái PLANNING. */
   @Post(':tripId/suggestions')
   async createSuggestion(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Body() dto: CreateTripSuggestionDto,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
     const trip = await this.verifyTripMembership(tripId, userId);
 
     if ((trip as any).status !== 'PLANNING') {
@@ -270,10 +306,11 @@ export class AiTripsController {
   /** Member/owner xem danh sách góp ý, có thể filter theo `?status=PENDING`. */
   @Get(':tripId/suggestions')
   async getSuggestions(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Query('status') status?: string,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
     await this.verifyTripMembership(tripId, userId);
 
     const validStatuses = ['PENDING', 'APPLIED', 'DISMISSED'];
@@ -295,10 +332,11 @@ export class AiTripsController {
   /** Author rút lại góp ý (chỉ khi còn PENDING). */
   @Delete(':tripId/suggestions/:id')
   async deleteSuggestion(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Param('id', ParseIntPipe) id: number,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
 
     const suggestion = await this.prisma.tripSuggestion.findUniqueOrThrow({ where: { id } });
     if (suggestion.tripId !== tripId) throw new NotFoundException('Không tìm thấy góp ý');
@@ -315,11 +353,12 @@ export class AiTripsController {
   /** Owner đánh dấu góp ý đã xử lý (APPLIED / DISMISSED). */
   @Patch(':tripId/suggestions/:id/status')
   async updateSuggestionStatus(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateSuggestionStatusDto,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
 
     const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
     if (trip.userId !== userId) {
@@ -346,10 +385,11 @@ export class AiTripsController {
    */
   @Post(':tripId/add-suggested-places')
   async addSuggestedPlaces(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Body() dto: AddSuggestedPlacesDto,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
 
     const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
     if (trip.userId !== userId) {
@@ -402,12 +442,13 @@ export class AiTripsController {
    */
   @Post(':tripId/days/:dayId/places')
   async addPlace(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Param('dayId', ParseIntPipe) dayId: number,
     @Body() dto: AddTripPlaceDto,
   ) {
-    const userId = this.getCurrentUserId();
-    await this.verifyTripMembership(tripId, userId);
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
 
     const day = await this.prisma.tripDay.findUnique({
       where: { id: dayId },
@@ -497,11 +538,12 @@ export class AiTripsController {
    */
   @Patch(':tripId/places/reorder')
   async reorderPlace(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Body() dto: ReorderTripPlaceDto,
   ) {
-    const userId = this.getCurrentUserId();
-    await this.verifyTripMembership(tripId, userId);
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
 
     const place = await this.prisma.tripPlace.findUnique({
       where: { id: dto.placeId },
@@ -625,12 +667,13 @@ export class AiTripsController {
    */
   @Patch(':tripId/places/:placeId')
   async updatePlace(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Param('placeId', ParseIntPipe) placeId: number,
     @Body() dto: UpdateTripPlaceDto,
   ) {
-    const userId = this.getCurrentUserId();
-    await this.verifyTripMembership(tripId, userId);
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
 
     const place = await this.prisma.tripPlace.findUnique({
       where: { id: placeId },
@@ -694,11 +737,12 @@ export class AiTripsController {
    */
   @Delete(':tripId/places/:placeId')
   async deletePlace(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Param('placeId', ParseIntPipe) placeId: number,
   ) {
-    const userId = this.getCurrentUserId();
-    await this.verifyTripMembership(tripId, userId);
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
 
     const place = await this.prisma.tripPlace.findUnique({
       where: { id: placeId },
@@ -750,12 +794,13 @@ export class AiTripsController {
    */
   @Patch(':tripId/days/:dayId/dismiss-meal-warning')
   async dismissMealWarning(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Param('dayId', ParseIntPipe) dayId: number,
     @Body() dto: DismissMealWarningDto,
   ) {
-    const userId = this.getCurrentUserId();
-    await this.verifyTripMembership(tripId, userId);
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
 
     const day = await this.prisma.tripDay.findUnique({
       where: { id: dayId },
@@ -784,12 +829,62 @@ export class AiTripsController {
    */
   @Post(':tripId/messages/:messageId/undo-edit')
   async undoLatestTripEdit(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('tripId', ParseIntPipe) tripId: number,
     @Param('messageId', ParseIntPipe) messageId: number,
   ) {
-    const userId = this.getCurrentUserId();
-    await this.verifyTripMembership(tripId, userId);
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
     return this.aiConversationService.undoLatestTripEditMessage(tripId, messageId, userId);
+  }
+
+  /**
+   * Quy đổi 1 credit tạo chuyến (remainingTrips) thành +5 lượt chỉnh sửa AI cho trip.
+   * Chỉ dành cho owner của trip, khi trip ở trạng thái DRAFT hoặc PLANNING.
+   */
+  @Post(':tripId/convert-credit-to-edits')
+  async convertCreditToEdits(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+  ) {
+    const trip = await this.verifyTripOwnership(tripId, user.id);
+    if (trip.status !== 'DRAFT' && trip.status !== 'PLANNING') {
+      throw new BadRequestException('Chỉ có thể quy đổi lượt chỉnh sửa khi chuyến đi ở trạng thái DRAFT hoặc PLANNING');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const userUpdate = await tx.user.updateMany({
+        where: { id: user.id, remainingTrips: { gte: 1 } },
+        data: { remainingTrips: { decrement: 1 } },
+      });
+
+      if (userUpdate.count === 0) {
+        throw new BadRequestException({
+          code: 'INSUFFICIENT_TRIP_CREDIT',
+          message: 'Bạn không đủ lượt tạo chuyến để quy đổi. Vui lòng mua thêm gói Trip Credit.',
+        });
+      }
+
+      const updatedTrip = await tx.trip.update({
+        where: { id: tripId },
+        data: { freeAIEditLimit: { increment: 5 } },
+        select: { id: true, freeAIEditLimit: true, usedAIEditCount: true },
+      });
+
+      const updatedUser = await tx.user.findUnique({
+        where: { id: user.id },
+        select: { remainingTrips: true },
+      });
+
+      return {
+        success: true,
+        message: 'Đã quy đổi 1 lượt tạo chuyến thành +5 lượt chỉnh sửa AI thành công!',
+        tripId,
+        freeAIEditLimit: updatedTrip.freeAIEditLimit,
+        usedAIEditCount: updatedTrip.usedAIEditCount,
+        remainingTrips: updatedUser?.remainingTrips ?? 0,
+      };
+    });
   }
 }
 
@@ -797,6 +892,7 @@ export class AiTripsController {
 // CONVERSATIONS CONTROLLER  — prefix: /ai/conversations
 // ============================================================
 
+@UseGuards(JwtAuthGuard)
 @Controller('ai/conversations')
 export class AiConversationsController {
   constructor(
@@ -805,20 +901,16 @@ export class AiConversationsController {
     private readonly aiConversationService: AiConversationService,
   ) {}
 
-  /** Placeholder — thay bằng @CurrentUser() decorator khi Auth sẵn sàng */
-  private getCurrentUserId(): number {
-    return 3;
-  }
-
   // ─── create conversation ───────────────────────────────────────────────────
 
   /** Tạo conversation mới (free chat hoặc gắn trip). */
   @Post()
   async createConversation(
+    @CurrentUser() user: AuthenticatedUser,
     @Body('title') title?: string,
     @Body('tripId') tripId?: number,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
     if (tripId) {
       const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
       if (trip.userId !== userId) {
@@ -839,8 +931,8 @@ export class AiConversationsController {
 
   /** Danh sách conversations của user. */
   @Get()
-  async listConversations() {
-    const userId = this.getCurrentUserId();
+  async listConversations(@CurrentUser() user: AuthenticatedUser) {
+    const userId = user.id;
     return this.prisma.conversation.findMany({
       where: { userId },
       orderBy: { updatedAt: 'desc' },
@@ -858,8 +950,11 @@ export class AiConversationsController {
 
   /** Lịch sử chat của 1 conversation. */
   @Get(':id')
-  async getConversation(@Param('id', ParseIntPipe) conversationId: number) {
-    const userId = this.getCurrentUserId();
+  async getConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) conversationId: number,
+  ) {
+    const userId = user.id;
     const conversation = await this.prisma.conversation.findUniqueOrThrow({
       where: { id: conversationId },
       include: {
@@ -880,10 +975,11 @@ export class AiConversationsController {
    */
   @Post(':id/build-trip-draft')
   async buildTripDraft(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseIntPipe) conversationId: number,
     @Body() dto: BuildTripDraftDto,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
 
     const conversation = await this.prisma.conversation.findUniqueOrThrow({
       where: { id: conversationId },
@@ -904,10 +1000,26 @@ export class AiConversationsController {
    */
   @Post(':id/messages')
   async sendMessage(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseIntPipe) conversationId: number,
     @Body('content') content: string,
   ) {
-    const userId = this.getCurrentUserId();
+    const userId = user.id;
     return this.aiConversationService.sendMessage(conversationId, userId, content);
   }
+
+  // ─── delete conversation ───────────────────────────────────────────────────
+
+  /**
+   * Xóa vĩnh viễn cuộc trò chuyện (chỉ cho phép đối với free-chat, không gắn tripId).
+   */
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async deleteConversation(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) conversationId: number,
+  ) {
+    return this.aiConversationService.deleteConversation(conversationId, user.id);
+  }
 }
+
