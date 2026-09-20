@@ -4,6 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
 import { AuthModule } from './modules/auth/auth.module';
+import { CommunityModule } from './modules/community/community.module';
 import { HealthModule } from './modules/health/health.module';
 import { PlacesModule } from './modules/places/places.module';
 import { UploadModule } from './modules/upload/upload.module';
@@ -33,6 +34,7 @@ import { TripsModule } from './modules/trips/trips.module';
     PrismaModule,
 
     AuthModule,
+    CommunityModule,
     HealthModule,
     CloudinaryModule,
     PlacesModule,
