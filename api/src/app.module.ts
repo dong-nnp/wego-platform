@@ -5,9 +5,15 @@ import configuration from './config/configuration';
 import { validateEnv } from './config/env.validation';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { PlacesModule } from './modules/places/places.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
+
+import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
+import { AiModule } from './modules/ai/ai.module';
+import { ReviewsModule } from './modules/reviews/reviews.module';
+import { TripsModule } from './modules/trips/trips.module';
 
 @Module({
   imports: [
@@ -16,12 +22,23 @@ import { PrismaModule } from './prisma/prisma.module';
       cache: true,
       load: [configuration],
       validate: validateEnv,
-      envFilePath: ['.env.local', '.env'],
+      envFilePath: [
+        '.env.local',
+        '.env',
+        'api/.env',
+        '/etc/secrets/.env',
+        '/etc/secrets/env',
+      ],
     }),
     PrismaModule,
 
     AuthModule,
     HealthModule,
+    CloudinaryModule,
+    PlacesModule,
+    ReviewsModule,
+    TripsModule,
+    AiModule,
     UsersModule,
     UploadModule,
   ],

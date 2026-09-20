@@ -24,6 +24,7 @@ describe('UsersService', () => {
   let prisma: {
     user: { findUnique: jest.Mock; update: jest.Mock };
     uploadAsset: { findFirst: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
+    favorite: { count: jest.Mock; findMany: jest.Mock };
     $transaction: jest.Mock;
   };
 
@@ -34,6 +35,10 @@ describe('UsersService', () => {
         findFirst: jest.fn(),
         update: jest.fn(),
         updateMany: jest.fn(),
+      },
+      favorite: {
+        count: jest.fn(),
+        findMany: jest.fn(),
       },
       $transaction: jest.fn(async (callback: (tx: typeof prisma) => unknown) => callback(prisma)),
     };
@@ -103,4 +108,32 @@ describe('UsersService', () => {
     ).rejects.toThrow(BadRequestException);
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
+
+  it('returns paginated favorite places list', async () => {
+    prisma.favorite.count.mockResolvedValue(1);
+    prisma.favorite.findMany.mockResolvedValue([
+      {
+        id: 10,
+        placeCacheId: 100,
+        createdAt: new Date('2026-09-01'),
+        placeCache: {
+          id: 100,
+          googlePlaceId: 'ChIJ123',
+          name: 'Quán Cafe Đẹp',
+          formattedAddress: '123 Đường ABC, Hà Nội',
+          googleRating: '4.8',
+          googleReviewCount: 150,
+          photos: [{ url: 'https://res.cloudinary.com/cafe.jpg' }],
+        },
+      },
+    ]);
+
+    const result = await service.getMyFavorites(1, 1, 10);
+    expect(result.meta.total).toBe(1);
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0].place.name).toBe('Quán Cafe Đẹp');
+    expect(result.data[0].place.rating).toBe(4.8);
+    expect(result.data[0].place.coverPhoto).toBe('https://res.cloudinary.com/cafe.jpg');
+  });
 });
+
