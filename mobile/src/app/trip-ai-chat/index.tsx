@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/purity */
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import {
   Alert,
@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import {
   INITIAL_TRIP_CHAT_MESSAGES,

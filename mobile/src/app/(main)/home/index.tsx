@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
 import {
   Image,
   Pressable,
@@ -30,7 +30,12 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn}>
+          <Pressable
+            accessibilityLabel="Thông báo"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/notifications' as never)}
+            style={styles.iconBtn}
+          >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
           <Image

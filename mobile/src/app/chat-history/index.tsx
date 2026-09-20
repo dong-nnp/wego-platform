@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
 import { useMemo, useState } from 'react';
 import {
   Image,
@@ -61,7 +61,12 @@ export default function ChatHistoryScreen() {
             <Ionicons name="chatbubble-outline" size={20} color="#0066CC" />
           </Pressable>
 
-          <Pressable style={styles.headerIconBtn}>
+          <Pressable
+            accessibilityLabel="Thông báo"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/notifications' as never)}
+            style={styles.headerIconBtn}
+          >
             <Ionicons name="notifications-outline" size={20} color="#0066CC" />
           </Pressable>
 
