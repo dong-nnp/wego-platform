@@ -2,6 +2,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -11,22 +13,58 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { reviewsApi } from '@/features/reviews/api/reviews.api';
 import { router } from '@/lib/navigation';
-import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { MOCK_RESTAURANT_INFO, MOCK_SELECTED_PHOTOS } from './data';
+import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+
+const DEFAULT_THUMB =
+  'https://images.unsplash.com/photo-1544025162-d76694265947?w=120&auto=format&fit=crop';
 
 export default function WriteReviewScreen() {
-  const params = useLocalSearchParams();
-  const restaurantName = (params.name as string) || MOCK_RESTAURANT_INFO.name;
-  const restaurantLocation = (params.location as string) || MOCK_RESTAURANT_INFO.location;
+  const params = useLocalSearchParams<{
+    googlePlaceId?: string;
+    placeId?: string;
+    name?: string;
+    location?: string;
+    image?: string;
+  }>();
+
+  const googlePlaceId = params.googlePlaceId || params.placeId || '';
+  const restaurantName = params.name || 'Địa điểm du lịch';
+  const restaurantLocation = params.location || 'Việt Nam';
+  const restaurantImage = params.image || DEFAULT_THUMB;
 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
-  const [photos, setPhotos] = useState<string[]>(MOCK_SELECTED_PHOTOS);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = () => {
-    // Navigate to success screen
-    router.replace('/review-success');
+  const handleSubmit = async () => {
+    if (!googlePlaceId) {
+      Alert.alert('Lỗi', 'Không tìm thấy thông tin địa điểm cần đánh giá.');
+      return;
+    }
+    if (rating === 0) {
+      Alert.alert('Chưa chọn số sao', 'Vui lòng chọn số sao từ 1 đến 5 để đánh giá.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await reviewsApi.createReview(googlePlaceId, {
+        rating,
+        content: comment.trim(),
+        photos,
+      });
+      router.replace('/review-success' as any);
+    } catch (err: any) {
+      Alert.alert(
+        'Lỗi gửi đánh giá',
+        err?.response?.data?.message || 'Không thể gửi đánh giá vào lúc này. Vui lòng thử lại.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const removePhoto = (idx: number) => {
@@ -34,14 +72,20 @@ export default function WriteReviewScreen() {
   };
 
   const addPhoto = () => {
-    // Mock adding photo
-    const mockUrls = [
-      'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=200&auto=format&fit=crop',
-      'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=200&auto=format&fit=crop',
-    ];
-    const randomUrl = mockUrls[Math.floor(Math.random() * mockUrls.length)];
-    if (photos.length < 6) {
-      setPhotos((prev) => [...prev, randomUrl]);
+    if (typeof Alert.prompt === 'function') {
+      Alert.prompt('Thêm link ảnh', 'Nhập URL hình ảnh trải nghiệm của bạn:', [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Thêm',
+          onPress: (url?: string) => {
+            if (url && url.startsWith('http') && photos.length < 6) {
+              setPhotos((prev) => [...prev, url.trim()]);
+            }
+          },
+        },
+      ]);
+    } else {
+      Alert.alert('Thêm ảnh', 'Tính năng chọn ảnh từ thư viện sẽ được hỗ trợ trên thiết bị thật.');
     }
   };
 
@@ -56,15 +100,22 @@ export default function WriteReviewScreen() {
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Restaurant Info Card */}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        {/* Restaurant/Place Info Card */}
         <View style={styles.restaurantCard}>
-          <Image source={{ uri: MOCK_RESTAURANT_INFO.image }} style={styles.restaurantThumb} />
+          <Image source={{ uri: restaurantImage }} style={styles.restaurantThumb} />
           <View style={styles.restaurantInfo}>
-            <Text style={styles.restaurantName}>{restaurantName}</Text>
+            <Text style={styles.restaurantName} numberOfLines={1}>
+              {restaurantName}
+            </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 }}>
               <Ionicons name="location-outline" size={13} color={Colors.textMuted} />
-              <Text style={styles.restaurantLocation}>{restaurantLocation}</Text>
+              <Text style={styles.restaurantLocation} numberOfLines={1}>
+                {restaurantLocation}
+              </Text>
             </View>
           </View>
         </View>
@@ -74,7 +125,12 @@ export default function WriteReviewScreen() {
           <Text style={styles.sectionLabel}>Đánh giá của bạn về nơi này?</Text>
           <View style={styles.starsContainer}>
             {[1, 2, 3, 4, 5].map((star) => (
-              <Pressable key={star} onPress={() => setRating(star)} style={{ padding: 4 }}>
+              <Pressable
+                key={star}
+                onPress={() => setRating(star)}
+                style={{ padding: 4 }}
+                disabled={submitting}
+              >
                 <Ionicons
                   name={star <= rating ? 'star' : 'star-outline'}
                   size={36}
@@ -92,23 +148,28 @@ export default function WriteReviewScreen() {
             style={styles.commentInput}
             value={comment}
             onChangeText={setComment}
-            placeholder="Chia sẻ trải nghiệm của bạn..."
+            placeholder="Chia sẻ trải nghiệm thực tế, món ăn hoặc không gian tại đây..."
             placeholderTextColor={Colors.blue200}
             multiline
             numberOfLines={6}
             textAlignVertical="top"
+            editable={!submitting}
           />
         </View>
 
-        {/* Photos / Videos Section */}
+        {/* Photos Section */}
         <View style={styles.photosSection}>
           <View style={styles.photosHeader}>
-            <Text style={styles.inputLabel}>Ảnh/Video</Text>
+            <Text style={styles.inputLabel}>Hình ảnh trải nghiệm</Text>
             <Text style={styles.photosSub}>Tối đa 6 ảnh</Text>
           </View>
 
           <View style={styles.photosGrid}>
-            <Pressable style={styles.addPhotoCard} onPress={addPhoto}>
+            <Pressable
+              style={styles.addPhotoCard}
+              onPress={addPhoto}
+              disabled={submitting || photos.length >= 6}
+            >
               <Ionicons name="camera-outline" size={24} color="#94A3B8" />
               <Text style={styles.addPhotoText}>Thêm</Text>
             </Pressable>
@@ -116,7 +177,11 @@ export default function WriteReviewScreen() {
             {photos.map((photo, idx) => (
               <View key={idx} style={styles.photoContainer}>
                 <Image source={{ uri: photo }} style={styles.photoThumb} />
-                <Pressable style={styles.deletePhotoBtn} onPress={() => removePhoto(idx)}>
+                <Pressable
+                  style={styles.deletePhotoBtn}
+                  onPress={() => removePhoto(idx)}
+                  disabled={submitting}
+                >
                   <Ionicons name="close" size={12} color="#FFFFFF" />
                 </Pressable>
               </View>
@@ -127,14 +192,21 @@ export default function WriteReviewScreen() {
         {/* Submit Button */}
         <View style={styles.footer}>
           <Pressable
-            style={[styles.submitBtn, rating === 0 && styles.submitBtnDisabled]}
-            disabled={rating === 0}
+            style={[
+              styles.submitBtn,
+              (rating === 0 || submitting) && styles.submitBtnDisabled,
+            ]}
+            disabled={rating === 0 || submitting}
             onPress={handleSubmit}
           >
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-              <Ionicons name="send" size={16} color="#FFFFFF" />
-              <Text style={styles.submitBtnText}>Gửi đánh giá</Text>
-            </View>
+            {submitting ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+                <Ionicons name="send" size={16} color="#FFFFFF" />
+                <Text style={styles.submitBtnText}>Gửi đánh giá</Text>
+              </View>
+            )}
           </Pressable>
         </View>
       </ScrollView>
@@ -143,107 +215,111 @@ export default function WriteReviewScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.background },
+  safe: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    backgroundColor: Colors.white,
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: Colors.separator,
+    borderBottomColor: '#E2E8F0',
   },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Colors.inputBg,
   },
-  backIcon: { fontSize: 18, color: Colors.textPrimary, fontWeight: 'bold' },
-  headerTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.blue700 },
+  headerTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
   scrollContent: {
-    padding: Spacing.lg,
-    gap: Spacing.lg,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
   restaurantCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.white,
-    borderRadius: BorderRadius.lg,
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
     padding: Spacing.sm,
-    gap: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.separator,
-    ...Shadow.card,
+    borderColor: '#E2E8F0',
+    gap: 12,
   },
   restaurantThumb: {
-    width: 64,
-    height: 64,
-    borderRadius: BorderRadius.md,
+    width: 56,
+    height: 56,
+    borderRadius: BorderRadius.sm,
+    backgroundColor: '#F1F5F9',
   },
   restaurantInfo: {
     flex: 1,
-    gap: 4,
   },
   restaurantName: {
-    fontSize: FontSize.base,
+    fontSize: FontSize.sm + 1,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: '#0F172A',
   },
   restaurantLocation: {
     fontSize: FontSize.xs,
     color: Colors.textMuted,
   },
   sectionCard: {
-    backgroundColor: Colors.white,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    alignItems: 'center',
-    gap: Spacing.md,
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.separator,
-    ...Shadow.card,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    gap: 12,
   },
   sectionLabel: {
-    fontSize: FontSize.base - 1,
+    fontSize: FontSize.sm,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: '#0F172A',
   },
   starsContainer: {
     flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  starEmoji: {
-    fontSize: 36,
-    color: Colors.blue200,
-  },
-  starEmojiActive: {
-    color: '#FBBF24',
+    gap: 8,
   },
   inputSection: {
-    gap: Spacing.sm,
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
   },
   inputLabel: {
     fontSize: FontSize.sm,
     fontWeight: '700',
-    color: Colors.textPrimary,
+    color: '#0F172A',
   },
   commentInput: {
-    backgroundColor: Colors.white,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1.5,
-    borderColor: Colors.inputBorder,
-    padding: Spacing.md,
-    fontSize: FontSize.base,
-    color: Colors.textPrimary,
     minHeight: 120,
-    ...Shadow.card,
+    backgroundColor: '#F8FAFC',
+    borderRadius: BorderRadius.sm,
+    padding: Spacing.sm,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
   photosSection: {
-    gap: Spacing.sm,
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 10,
   },
   photosHeader: {
     flexDirection: 'row',
@@ -257,71 +333,61 @@ const styles = StyleSheet.create({
   photosGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.md,
+    gap: 8,
   },
   addPhotoCard: {
-    width: 80,
-    height: 80,
-    borderRadius: BorderRadius.md,
+    width: 64,
+    height: 64,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
     borderStyle: 'dashed',
-    borderWidth: 1.5,
-    borderColor: Colors.blue300,
-    backgroundColor: '#EFF6FF',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
-  },
-  addPhotoIcon: {
-    fontSize: 20,
+    backgroundColor: '#F8FAFC',
   },
   addPhotoText: {
-    fontSize: FontSize.xs - 2,
-    color: Colors.blue600,
-    fontWeight: '700',
+    fontSize: 10,
+    color: '#94A3B8',
+    marginTop: 2,
   },
   photoContainer: {
-    width: 80,
-    height: 80,
+    width: 64,
+    height: 64,
     position: 'relative',
   },
   photoThumb: {
-    width: 80,
-    height: 80,
-    borderRadius: BorderRadius.md,
+    width: '100%',
+    height: '100%',
+    borderRadius: BorderRadius.sm,
   },
   deletePhotoBtn: {
     position: 'absolute',
-    top: -4,
-    right: -4,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+    top: 2,
+    right: 2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: 'rgba(0,0,0,0.6)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  deletePhotoText: {
-    color: Colors.white,
-    fontSize: 9,
-    fontWeight: 'bold',
-  },
   footer: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.sm,
   },
   submitBtn: {
-    height: 48,
-    backgroundColor: Colors.blue500,
+    backgroundColor: '#0060A9',
     borderRadius: BorderRadius.md,
+    paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadow.button,
   },
   submitBtnDisabled: {
-    opacity: 0.5,
+    backgroundColor: '#94A3B8',
   },
   submitBtnText: {
-    color: Colors.white,
-    fontSize: FontSize.base,
+    color: '#FFFFFF',
     fontWeight: '700',
+    fontSize: FontSize.sm + 1,
   },
 });

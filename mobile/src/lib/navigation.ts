@@ -35,4 +35,7 @@ export const router = {
       if (expoRouter.canGoBack()) expoRouter.back();
     });
   },
+  canGoBack(): boolean {
+    return expoRouter.canGoBack();
+  },
 } as const;

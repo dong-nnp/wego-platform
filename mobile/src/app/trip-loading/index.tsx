@@ -3,6 +3,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Animated,
   Easing,
   StyleSheet,
@@ -12,26 +13,36 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
+import { tripsApi } from '@/features/trips/api/trips.api';
 import { AI_LOADING_STEPS } from './data';
 
 export default function TripLoadingScreen() {
   const params = useLocalSearchParams<{
+    tripId?: string;
     destination?: string;
     peopleCount?: string;
     days?: string;
     budget?: string;
+    transport?: string;
+    companion?: string;
+    interests?: string;
   }>();
 
   const destination = params.destination || 'Đà Lạt';
+  const tripId = params.tripId ? Number(params.tripId) : undefined;
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
 
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const rotateAnim = useRef(new Animated.Value(0)).current;
   const progressAnim = useRef(new Animated.Value(0)).current;
 
+  const hasNavigatedRef = useRef(false);
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+
+  // 1. Loop animations for AI icon and glowing halo (mount once)
   useEffect(() => {
-    // Pulse animation for AI icon
-    Animated.loop(
+    const pulseLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, {
           toValue: 1.15,
@@ -46,49 +57,224 @@ export default function TripLoadingScreen() {
           useNativeDriver: true,
         }),
       ])
-    ).start();
+    );
+    pulseLoop.start();
 
-    // Rotation animation for outer halo
-    Animated.loop(
+    const rotateLoop = Animated.loop(
       Animated.timing(rotateAnim, {
         toValue: 1,
         duration: 4000,
         easing: Easing.linear,
         useNativeDriver: true,
       })
-    ).start();
+    );
+    rotateLoop.start();
 
-    // Progress bar animation (0% to 100% in 2.6s)
-    Animated.timing(progressAnim, {
-      toValue: 100,
-      duration: 2600,
+    return () => {
+      pulseLoop.stop();
+      rotateLoop.stop();
+    };
+  }, [pulseAnim, rotateAnim]);
+
+  // 2. Smooth progress bar animation towards 85% while waiting for backend
+  useEffect(() => {
+    const progressAnimation = Animated.timing(progressAnim, {
+      toValue: 85,
+      duration: 12000,
       easing: Easing.out(Easing.quad),
       useNativeDriver: false,
-    }).start();
+    });
+    progressAnimation.start();
 
-    // Step sequence timers
-    const t1 = setTimeout(() => setCurrentStepIndex(1), 700);
-    const t2 = setTimeout(() => setCurrentStepIndex(2), 1400);
-    const t3 = setTimeout(() => setCurrentStepIndex(3), 2100);
-    const tFinish = setTimeout(() => {
-      router.replace({
-        pathname: '/ai-proposal' as any,
-        params: {
-          destination,
-          peopleCount: params.peopleCount || '2',
-          days: params.days || '1',
-          budget: params.budget || '1.200.000đ',
-        },
-      });
-    }, 2800);
+    return () => {
+      progressAnimation.stop();
+    };
+  }, [progressAnim]);
+
+  // 3. Step sequence progression (UI visual feedback)
+  useEffect(() => {
+    const t1 = setTimeout(() => setCurrentStepIndex((prev) => Math.max(prev, 1)), 1500);
+    const t2 = setTimeout(() => setCurrentStepIndex((prev) => Math.max(prev, 2)), 3500);
 
     return () => {
       clearTimeout(t1);
       clearTimeout(t2);
-      clearTimeout(t3);
-      clearTimeout(tFinish);
     };
   }, []);
+
+  // 4. Polling backend for trip generation status
+  useEffect(() => {
+    if (!tripId || isNaN(tripId)) {
+      console.warn('[trip-loading] No valid tripId provided, returning to trip list');
+      const fallbackTimer = setTimeout(() => {
+        if (!hasNavigatedRef.current) {
+          hasNavigatedRef.current = true;
+          router.replace('/(main)/trip' as any);
+        }
+      }, 1200);
+      return () => clearTimeout(fallbackTimer);
+    }
+
+    let isMounted = true;
+    let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pollCount = 0;
+    let consecutiveErrors = 0;
+    const maxPolls = 40; // 40 * 2s = 80s
+
+    const navigateToDetail = () => {
+      if (hasNavigatedRef.current) return;
+      hasNavigatedRef.current = true;
+
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+
+      setCurrentStepIndex(3);
+
+      Animated.timing(progressAnim, {
+        toValue: 100,
+        duration: 400,
+        easing: Easing.ease,
+        useNativeDriver: false,
+      }).start(() => {
+        const p = paramsRef.current;
+        router.replace({
+          pathname: '/trip-plan-detail' as any,
+          params: {
+            id: String(tripId),
+            destination: p.destination || destination,
+            peopleCount: p.peopleCount || '',
+            days: p.days || '',
+            budget: p.budget || '',
+            transport: p.transport || '',
+            companion: p.companion || '',
+            interests: p.interests || '',
+          },
+        });
+      });
+    };
+
+    const checkStatus = async () => {
+      if (!isMounted || hasNavigatedRef.current) return;
+
+      try {
+        pollCount++;
+        const res = await tripsApi.getGenerateTripStatus(tripId);
+        if (!isMounted || hasNavigatedRef.current) return;
+
+        consecutiveErrors = 0;
+        const status = (res?.status || (res as any)?.data?.status || '').toUpperCase();
+
+        if (
+          status === 'DRAFT' ||
+          status === 'CONFIRMED' ||
+          status === 'PLANNING' ||
+          status === 'COMPLETED'
+        ) {
+          navigateToDetail();
+        } else if (status === 'GENERATION_FAILED') {
+          if (pollTimer) clearInterval(pollTimer);
+          hasNavigatedRef.current = true;
+          Alert.alert(
+            'Tạo chuyến đi thất bại',
+            'Hệ thống AI không thể tạo lịch trình vào lúc này. Vui lòng thử lại sau.',
+            [
+              {
+                text: 'Quay lại',
+                onPress: () => router.replace('/(main)/trip' as any),
+              },
+            ]
+          );
+        } else if (pollCount >= maxPolls) {
+          if (pollTimer) clearInterval(pollTimer);
+          Alert.alert(
+            'Lịch trình đang được xử lý',
+            'AI đã tạo xong hoặc đang hoàn thiện các điểm đến. Bạn có thể xem lịch trình ngay bây giờ.',
+            [
+              {
+                text: 'Xem chi tiết kế hoạch',
+                onPress: () => navigateToDetail(),
+              },
+              {
+                text: 'Danh sách chuyến đi',
+                onPress: () => {
+                  hasNavigatedRef.current = true;
+                  router.replace('/(main)/trip' as any);
+                },
+              },
+            ]
+          );
+        }
+      } catch (err: any) {
+        consecutiveErrors++;
+        const errMsg = err?.message || String(err);
+        console.warn(`[trip-loading] Polling error (#${consecutiveErrors}):`, errMsg);
+
+        // If trip not found or forbidden, stop immediately
+        if (
+          err?.status === 404 ||
+          err?.status === 403 ||
+          errMsg.includes('404') ||
+          errMsg.includes('403')
+        ) {
+          if (pollTimer) clearInterval(pollTimer);
+          hasNavigatedRef.current = true;
+          Alert.alert(
+            'Thông báo',
+            errMsg.includes('403')
+              ? 'Bạn không có quyền truy cập chuyến đi này.'
+              : 'Không tìm thấy thông tin chuyến đi.',
+            [
+              {
+                text: 'Quay lại',
+                onPress: () => router.replace('/(main)/trip' as any),
+              },
+            ]
+          );
+          return;
+        }
+
+        // If 6 consecutive errors (lost network)
+        if (consecutiveErrors >= 6) {
+          if (pollTimer) clearInterval(pollTimer);
+          Alert.alert(
+            'Mất kết nối máy chủ',
+            'Không thể kiểm tra trạng thái chuyến đi. Bạn có thể xem lại trong mục Chuyến đi.',
+            [
+              {
+                text: 'Mục Chuyến đi',
+                onPress: () => {
+                  hasNavigatedRef.current = true;
+                  router.replace('/(main)/trip' as any);
+                },
+              },
+              {
+                text: 'Thử lại',
+                onPress: () => {
+                  consecutiveErrors = 0;
+                  checkStatus();
+                  pollTimer = setInterval(checkStatus, 2000);
+                },
+              },
+            ]
+          );
+        }
+      }
+    };
+
+    // First check after 800ms, then poll every 2s
+    const initialDelay = setTimeout(() => {
+      checkStatus();
+      pollTimer = setInterval(checkStatus, 2000);
+    }, 800);
+
+    return () => {
+      isMounted = false;
+      clearTimeout(initialDelay);
+      if (pollTimer) clearInterval(pollTimer);
+    };
+  }, [tripId, destination, progressAnim]);
 
   const spin = rotateAnim.interpolate({
     inputRange: [0, 1],

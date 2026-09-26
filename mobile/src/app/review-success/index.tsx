@@ -8,15 +8,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { MOCK_REWARD_INFO } from './data';
 
 export default function ReviewSuccessScreen() {
   const handleGoHome = () => {
-    router.replace('/home');
+    router.replace('/(main)/home' as any);
   };
 
-  const handleSeeReviews = () => {
-    router.push('/reviews-list');
+  const handleSeeExplore = () => {
+    router.replace('/(main)/search' as any);
   };
 
   return (
@@ -37,14 +36,16 @@ export default function ReviewSuccessScreen() {
           </Text>
         </View>
 
-        {/* Reward Card */}
+        {/* Success Card */}
         <View style={styles.rewardCard}>
           <View style={styles.rewardIconWrapper}>
-            <Ionicons name="ribbon-outline" size={24} color="#1E293B" />
+            <Ionicons name="sparkles" size={24} color="#0060A9" />
           </View>
           <View style={styles.rewardTextInfo}>
-            <Text style={styles.rewardPoints}>{MOCK_REWARD_INFO.points}</Text>
-            <Text style={styles.rewardRankUp}>{MOCK_REWARD_INFO.rankUpText}</Text>
+            <Text style={styles.rewardPoints}>Ghi nhận đóng góp</Text>
+            <Text style={styles.rewardRankUp}>
+              Đánh giá của bạn đã được xuất bản và hiển thị công khai trên ứng dụng.
+            </Text>
           </View>
         </View>
 
@@ -54,8 +55,8 @@ export default function ReviewSuccessScreen() {
             <Text style={styles.primaryBtnText}>Quay lại trang chính</Text>
           </Pressable>
 
-          <Pressable style={styles.linkBtn} onPress={handleSeeReviews}>
-            <Text style={styles.linkBtnText}>Xem đánh giá của bạn</Text>
+          <Pressable style={styles.linkBtn} onPress={handleSeeExplore}>
+            <Text style={styles.linkBtnText}>Tiếp tục khám phá địa điểm</Text>
           </Pressable>
         </View>
       </View>
@@ -85,14 +86,9 @@ const styles = StyleSheet.create({
     width: 90,
     height: 90,
     borderRadius: 45,
-    backgroundColor: Colors.blue500,
+    backgroundColor: '#0060A9',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  checkmarkIcon: {
-    fontSize: 48,
-    color: Colors.white,
-    fontWeight: 'bold',
   },
   textContainer: {
     alignItems: 'center',
@@ -101,12 +97,12 @@ const styles = StyleSheet.create({
   successTitle: {
     fontSize: FontSize.lg + 2,
     fontWeight: '800',
-    color: Colors.blue700,
+    color: '#0058A8',
     textAlign: 'center',
   },
   successDesc: {
-    fontSize: FontSize.sm + 1,
-    color: Colors.textMuted,
+    fontSize: FontSize.sm,
+    color: '#64748B',
     textAlign: 'center',
     lineHeight: 22,
     paddingHorizontal: Spacing.sm,
@@ -120,7 +116,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     width: '100%',
     borderWidth: 1,
-    borderColor: Colors.separator,
+    borderColor: '#E2E8F0',
     ...Shadow.card,
   },
   rewardIconWrapper: {
@@ -131,22 +127,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  rewardIcon: {
-    fontSize: 22,
-  },
   rewardTextInfo: {
     flex: 1,
     gap: 2,
   },
   rewardPoints: {
-    fontSize: FontSize.base,
+    fontSize: FontSize.sm + 1,
     fontWeight: '800',
-    color: Colors.blue600,
+    color: '#0060A9',
   },
   rewardRankUp: {
     fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    fontWeight: '600',
+    color: '#64748B',
+    lineHeight: 16,
   },
   btnSection: {
     width: '100%',
@@ -155,7 +148,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     height: 48,
-    backgroundColor: Colors.blue500,
+    backgroundColor: '#0060A9',
     borderRadius: BorderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
@@ -172,9 +165,8 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm,
   },
   linkBtnText: {
-    color: Colors.blue500,
+    color: '#0060A9',
     fontSize: FontSize.base - 1,
     fontWeight: '700',
-    textDecorationLine: 'underline',
   },
 });

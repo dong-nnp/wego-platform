@@ -1,51 +1,134 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import BottomNavBar from '@/components/BottomNavBar';
-import { FontSize, Spacing } from '@/lib/theme';
-import { DAY_SCHEDULES, DEFAULT_COMMUNITY_TOUR } from './data';
+import { Colors, FontSize, Spacing } from '@/lib/theme';
+import { communityApi } from '@/features/community/api/community.api';
+import type { CommentItem, CommunityPostDetail } from '@/lib/types/api.types';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-store';
 
 export default function CommunityPlanDetailScreen() {
   const params = useLocalSearchParams<{
+    id?: string;
     title?: string;
     author?: string;
-    duration?: string;
-    budget?: string;
-    likes?: string;
     image?: string;
   }>();
 
-  const tourTitle = params.title || DEFAULT_COMMUNITY_TOUR.title;
-  const authorName = params.author || DEFAULT_COMMUNITY_TOUR.author.name;
-  const duration = params.duration || DEFAULT_COMMUNITY_TOUR.duration;
-  const budget = params.budget || DEFAULT_COMMUNITY_TOUR.budget;
-  const likesCount = params.likes || DEFAULT_COMMUNITY_TOUR.likesCount;
-  const heroImage = params.image || DEFAULT_COMMUNITY_TOUR.heroImage;
-  const authorAvatar = DEFAULT_COMMUNITY_TOUR.author.avatar;
+  const postId = params.id ? Number(params.id) : null;
+  const { user } = useAuth();
 
+  const [postDetail, setPostDetail] = useState<CommunityPostDetail | null>(null);
+  const [comments, setComments] = useState<CommentItem[]>([]);
+  const [newComment, setNewComment] = useState('');
+  const [loading, setLoading] = useState(Boolean(postId));
+  const [submittingComment, setSubmittingComment] = useState(false);
+  const [isLiked, setIsLiked] = useState(false);
+  const [likesCountNum, setLikesCountNum] = useState(0);
   const [isSaved, setIsSaved] = useState(false);
+
+  const fetchPostData = useCallback(async () => {
+    if (!postId) return;
+    try {
+      const [detail, commentsRes] = await Promise.all([
+        communityApi.getPost(postId),
+        communityApi.listComments(postId),
+      ]);
+      setPostDetail(detail);
+      setIsLiked(detail.isLiked);
+      setLikesCountNum(detail.likeCount);
+      setComments(commentsRes.data || []);
+    } catch (err) {
+      Alert.alert('Lỗi', getFriendlyErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [postId]);
+
+  useEffect(() => {
+    if (postId) {
+      fetchPostData();
+    }
+  }, [postId, fetchPostData]);
+
+  const tourTitle = postDetail?.title || params.title || 'Hành trình khám phá';
+  const authorName = postDetail?.user?.fullName || params.author || 'Thành viên WEGO';
+  const heroImage =
+    postDetail?.coverImage ||
+    params.image ||
+    'https://images.unsplash.com/photo-1511497584788-87676104235f?w=900&auto=format&fit=crop';
+  const authorAvatar =
+    postDetail?.user?.avatarUrl ||
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop';
+
+  const handleToggleLike = async () => {
+    if (!postId) return;
+    const nextLiked = !isLiked;
+    setIsLiked(nextLiked);
+    setLikesCountNum((prev) => (nextLiked ? prev + 1 : Math.max(0, prev - 1)));
+
+    try {
+      if (nextLiked) {
+        await communityApi.likePost(postId);
+      } else {
+        await communityApi.unlikePost(postId);
+      }
+    } catch {
+      fetchPostData();
+    }
+  };
+
+  const handleAddComment = async () => {
+    if (!postId) return;
+    if (!user) {
+      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập tài khoản để có thể để lại bình luận.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+      ]);
+      return;
+    }
+
+    const trimmed = newComment.trim();
+    if (!trimmed) return;
+
+    setSubmittingComment(true);
+    try {
+      const created = await communityApi.createComment(postId, { content: trimmed });
+      setComments((prev) => [created, ...prev]);
+      setNewComment('');
+    } catch (err) {
+      Alert.alert('Lỗi gửi bình luận', getFriendlyErrorMessage(err));
+    } finally {
+      setSubmittingComment(false);
+    }
+  };
 
   const handleSavePlan = () => {
     setIsSaved((prev) => {
       const next = !prev;
       Alert.alert(
-        next ? 'Đã lưu kế hoạch' : 'Đã bỏ lưu',
+        next ? 'Đã lưu bài viết' : 'Đã bỏ lưu',
         next
-          ? `Kế hoạch "${tourTitle}" đã được lưu vào danh sách của bạn!`
-          : `Đã gỡ kế hoạch "${tourTitle}" khỏi danh sách lưu.`
+          ? `Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`
+          : `Đã bỏ lưu bài viết "${tourTitle}".`
       );
       return next;
     });
@@ -54,27 +137,27 @@ export default function CommunityPlanDetailScreen() {
   const handleShare = async () => {
     try {
       await Share.share({
-        message: `Khám phá kế hoạch du lịch "${tourTitle}" bởi ${authorName} trên WEGO! https://wego.app/plans/dalat-tour`,
+        message: `Khám phá bài viết "${tourTitle}" của ${authorName} trên WEGO!`,
         title: tourTitle,
       });
     } catch {
-      Alert.alert('Chia sẻ', 'Link kế hoạch đã được sao chép vào bộ nhớ tạm!');
+      Alert.alert('Chia sẻ', 'Không thể chia sẻ bài viết này lúc này.');
     }
   };
 
-  const handleOpenMap = () => {
-    Alert.alert('Bản đồ lịch trình', `Hiển thị các toạ độ check-in của ${tourTitle} trên bản đồ vệ tinh WEGO.`);
-  };
+  const formattedDate = postDetail?.createdAt
+    ? new Date(postDetail.createdAt).toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      })
+    : 'Hôm nay';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* 1. Header */}
       <View style={styles.header}>
-        <Pressable
-          style={styles.headerBtn}
-          onPress={() => router.back()}
-          hitSlop={10}
-        >
+        <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
           <Ionicons name="arrow-back" size={24} color="#0058A8" />
         </Pressable>
 
@@ -83,10 +166,9 @@ export default function CommunityPlanDetailScreen() {
         <Pressable
           style={styles.headerBtn}
           onPress={() => {
-            Alert.alert('Tùy chọn', 'Quản lý lịch trình cộng đồng', [
-              { text: isSaved ? 'Bỏ lưu kế hoạch' : 'Lưu kế hoạch', onPress: handleSavePlan },
-              { text: 'Chia sẻ lịch trình', onPress: handleShare },
-              { text: 'Báo cáo vi phạm', style: 'destructive' },
+            Alert.alert('Tùy chọn bài viết', tourTitle, [
+              { text: isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết', onPress: handleSavePlan },
+              { text: 'Chia sẻ bài viết', onPress: handleShare },
               { text: 'Đóng', style: 'cancel' },
             ]);
           }}
@@ -97,136 +179,172 @@ export default function CommunityPlanDetailScreen() {
       </View>
 
       {/* Main Scroll Content */}
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={{ flex: 1 }}
       >
-        {/* 2. Hero Banner Image */}
-        <View style={styles.heroBanner}>
-          <Image
-            source={{
-              uri: heroImage,
-            }}
-            style={styles.heroImage}
-            resizeMode="cover"
-          />
-
-          <LinearGradient
-            colors={['transparent', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0.75)']}
-            style={styles.heroGradient}
-          />
-
-          {/* Tour Title & Creator overlay */}
-          <View style={styles.heroInfoOverlay}>
-            <Text style={styles.heroTitle}>{tourTitle}</Text>
-            <View style={styles.creatorRow}>
-              <Image
-                source={{
-                  uri: authorAvatar,
-                }}
-                style={styles.creatorAvatar}
-              />
-              <View style={styles.creatorInfo}>
-                <Text style={styles.creatorName}>{authorName}</Text>
-              </View>
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+          {loading ? (
+            <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={Colors.blue600} />
+              <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>Đang tải bài viết...</Text>
             </View>
-          </View>
-        </View>
+          ) : (
+            <>
+              {/* 2. Hero Banner */}
+              <View style={styles.heroBanner}>
+                <Image source={{ uri: heroImage }} style={styles.heroImage} resizeMode="cover" />
+                <LinearGradient
+                  colors={['transparent', 'rgba(15, 23, 42, 0.85)']}
+                  style={styles.heroGradient}
+                />
 
-        {/* 3. Floating Stats Card */}
-        <View style={styles.statsCardWrapper}>
-          <View style={styles.statsCard}>
-            {/* Duration Col */}
-            <View style={styles.statCol}>
-              <Ionicons name="calendar-outline" size={20} color="#0066CC" />
-              <Text style={styles.statText}>{duration}</Text>
-            </View>
-
-            <View style={styles.statDivider} />
-
-            {/* Budget Col */}
-            <View style={styles.statCol}>
-              <Ionicons name="cash-outline" size={20} color="#0066CC" />
-              <Text style={styles.statText}>{budget}</Text>
-            </View>
-
-            <View style={styles.statDivider} />
-
-            {/* Likes Col */}
-            <View style={styles.statCol}>
-              <Ionicons name="heart" size={20} color="#EF4444" />
-              <Text style={styles.statText}>{likesCount}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* 4. Section Heading: Lịch trình chi tiết & Xem bản đồ */}
-        <View style={styles.scheduleHeaderRow}>
-          <Text style={styles.scheduleHeading}>Lịch trình chi tiết</Text>
-          <Pressable onPress={handleOpenMap} hitSlop={8}>
-            <Text style={styles.viewMapLink}>Xem bản đồ</Text>
-          </Pressable>
-        </View>
-
-        {/* 5. Day Schedules Timeline */}
-        {DAY_SCHEDULES.map((day) => (
-          <View key={day.dayNumber} style={styles.dayBlock}>
-            {/* Day Badge & Title */}
-            <View style={styles.dayBadgeRow}>
-              <View style={day.dayNumber === 1 ? styles.day1Badge : styles.day2Badge}>
-                <Text style={day.dayNumber === 1 ? styles.day1BadgeText : styles.day2BadgeText}>
-                  {day.dayNumber}
-                </Text>
-              </View>
-              <Text style={styles.dayTitle}>{day.title}</Text>
-            </View>
-
-            {/* Timeline Items Container */}
-            <View style={styles.timelineItemsContainer}>
-              {/* Vertical Line */}
-              <View style={day.isDashed ? styles.day2DashedLine : styles.day1SolidLine} />
-
-              <View style={styles.cardsCol}>
-                {day.activities.map((activity) => (
-                  <View key={activity.id} style={styles.activityCard}>
-                    {activity.image ? (
-                      <Image
-                        source={{ uri: activity.image }}
-                        style={styles.activityThumb}
-                      />
-                    ) : activity.icon ? (
-                      <View style={styles.activityIconSquare}>
-                        <Ionicons name={activity.icon} size={24} color="#0066CC" />
-                      </View>
-                    ) : null}
-
-                    <View style={styles.activityDetails}>
-                      {activity.timeTag ? (
-                        <Text style={styles.activityTimeTag}>{activity.timeTag}</Text>
-                      ) : null}
-                      <Text style={styles.activityName}>{activity.name}</Text>
-                      <Text style={styles.activityDesc}>{activity.description}</Text>
+                <View style={styles.heroInfoOverlay}>
+                  <Text style={styles.heroTitle}>{tourTitle}</Text>
+                  <View style={styles.creatorRow}>
+                    <Image source={{ uri: authorAvatar }} style={styles.creatorAvatar} />
+                    <View style={styles.creatorInfo}>
+                      <Text style={styles.creatorName}>{authorName}</Text>
+                      <Text style={styles.creatorDate}>{formattedDate}</Text>
                     </View>
                   </View>
-                ))}
+                </View>
               </View>
-            </View>
-          </View>
-        ))}
 
-        {/* 6. Note Card */}
-        <View style={styles.noteCard}>
-          <View style={styles.noteHeaderRow}>
-            <Ionicons name="bulb-outline" size={18} color="#0066CC" />
-            <Text style={styles.noteTitle}>Lưu ý từ {authorName}</Text>
-          </View>
-          <Text style={styles.noteBody}>{DEFAULT_COMMUNITY_TOUR.note}</Text>
-        </View>
+              {/* 3. Floating Stats Card */}
+              <View style={styles.statsCardWrapper}>
+                <View style={styles.statsCard}>
+                  {/* Likes Col (Clickable) */}
+                  <Pressable style={styles.statCol} onPress={handleToggleLike}>
+                    <Ionicons
+                      name={isLiked ? 'heart' : 'heart-outline'}
+                      size={22}
+                      color={isLiked ? '#EF4444' : '#1E293B'}
+                    />
+                    <Text style={styles.statText}>{likesCountNum} Yêu thích</Text>
+                  </Pressable>
 
-        <View style={{ height: Spacing.md }} />
-      </ScrollView>
+                  <View style={styles.statDivider} />
 
-      {/* 8. Bottom Action Floating Buttons Bar */}
+                  {/* Comments Col */}
+                  <View style={styles.statCol}>
+                    <Ionicons name="chatbubble-outline" size={20} color="#0066CC" />
+                    <Text style={styles.statText}>{comments.length} Bình luận</Text>
+                  </View>
+
+                  <View style={styles.statDivider} />
+
+                  {/* Share Col */}
+                  <Pressable style={styles.statCol} onPress={handleShare}>
+                    <Ionicons name="share-social-outline" size={20} color="#0066CC" />
+                    <Text style={styles.statText}>Chia sẻ</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* 4. Post Content / Description */}
+              <View style={styles.contentSection}>
+                <Text style={styles.contentHeading}>Nội dung chia sẻ</Text>
+                <Text style={styles.contentText}>
+                  {postDetail?.content || 'Chưa có nội dung chi tiết cho bài viết này.'}
+                </Text>
+              </View>
+
+              {/* 5. Linked Trip Days (if post is linked to a trip) */}
+              {postDetail?.trip && (
+                <View style={styles.tripSection}>
+                  <View style={styles.tripHeaderRow}>
+                    <Ionicons name="map-outline" size={20} color="#0066CC" />
+                    <Text style={styles.tripHeading}>
+                      Lịch trình chuyến đi: {postDetail.trip.title}
+                    </Text>
+                  </View>
+
+                  {Array.isArray(postDetail.trip.days) && postDetail.trip.days.length > 0 ? (
+                    postDetail.trip.days.map((dayItem: any, idx: number) => (
+                      <View key={idx} style={styles.dayCard}>
+                        <View style={styles.dayHeader}>
+                          <Text style={styles.dayNumber}>Ngày {dayItem.dayNumber || idx + 1}</Text>
+                          {dayItem.title && <Text style={styles.daySubTitle}>{dayItem.title}</Text>}
+                        </View>
+                        {Array.isArray(dayItem.places) &&
+                          dayItem.places.map((place: any, pIdx: number) => (
+                            <View key={pIdx} style={styles.placeRow}>
+                              <Ionicons name="location-sharp" size={16} color={Colors.blue500} />
+                              <Text style={styles.placeText}>{place.name || place.title || 'Điểm đến'}</Text>
+                            </View>
+                          ))}
+                      </View>
+                    ))
+                  ) : (
+                    <Text style={styles.emptyTripText}>Chuyến đi này chưa có lịch trình chi tiết.</Text>
+                  )}
+                </View>
+              )}
+
+              {/* 6. Comments Section */}
+              <View style={styles.commentsSection}>
+                <View style={styles.commentsHeaderRow}>
+                  <Ionicons name="chatbubbles-outline" size={20} color="#0066CC" />
+                  <Text style={styles.commentsHeading}>Bình luận ({comments.length})</Text>
+                </View>
+
+                {/* Comment Input */}
+                <View style={styles.commentInputRow}>
+                  <TextInput
+                    style={styles.commentTextInput}
+                    placeholder="Viết bình luận của bạn..."
+                    placeholderTextColor="#94A3B8"
+                    value={newComment}
+                    onChangeText={setNewComment}
+                  />
+                  <Pressable
+                    style={[styles.sendCommentBtn, !newComment.trim() && { opacity: 0.5 }]}
+                    disabled={!newComment.trim() || submittingComment}
+                    onPress={handleAddComment}
+                  >
+                    {submittingComment ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Ionicons name="send" size={16} color="#FFFFFF" />
+                    )}
+                  </Pressable>
+                </View>
+
+                {/* Comments List */}
+                {comments.length === 0 ? (
+                  <Text style={styles.emptyCommentText}>
+                    Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ cảm nghĩ!
+                  </Text>
+                ) : (
+                  comments.map((comment) => (
+                    <View key={comment.id} style={styles.commentItem}>
+                      <Image
+                        source={{
+                          uri:
+                            comment.user?.avatarUrl ||
+                            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop',
+                        }}
+                        style={styles.commentAvatar}
+                      />
+                      <View style={styles.commentBody}>
+                        <Text style={styles.commentAuthor}>
+                          {comment.user?.fullName || 'Người dùng'}
+                        </Text>
+                        <Text style={styles.commentText}>{comment.content}</Text>
+                      </View>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              <View style={{ height: Spacing.md }} />
+            </>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      {/* 7. Bottom Action Floating Buttons Bar */}
       <View style={styles.bottomBar}>
         <Pressable
           style={[styles.saveBtn, isSaved && styles.savedActiveBtn]}
@@ -238,7 +356,7 @@ export default function CommunityPlanDetailScreen() {
             color="#FFFFFF"
           />
           <Text style={styles.saveBtnText}>
-            {isSaved ? 'Đã lưu kế hoạch' : 'Lưu kế hoạch này'}
+            {isSaved ? 'Đã lưu bài viết' : 'Lưu bài viết này'}
           </Text>
         </Pressable>
 
@@ -247,17 +365,14 @@ export default function CommunityPlanDetailScreen() {
         </Pressable>
       </View>
 
-      {/* 9. Bottom Navigation Bar */}
+      {/* 8. Bottom Navigation Bar */}
       <BottomNavBar activeTab="community" />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
+  safe: { flex: 1, backgroundColor: '#F8FAFC' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -268,42 +383,13 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
   },
-  headerBtn: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerBrandTitle: {
-    fontSize: 21,
-    fontWeight: '900',
-    color: '#0058A8',
-    letterSpacing: 0.8,
-  },
-  scrollContent: {
-    paddingBottom: Spacing.md,
-  },
-
-  // 2. Hero Banner
-  heroBanner: {
-    height: 270,
-    position: 'relative',
-    backgroundColor: '#0F172A',
-  },
-  heroImage: {
-    width: '100%',
-    height: '100%',
-  },
-  heroGradient: {
-    ...StyleSheet.absoluteFill,
-  },
-  heroInfoOverlay: {
-    position: 'absolute',
-    bottom: 40,
-    left: Spacing.lg,
-    right: Spacing.lg,
-    gap: 8,
-  },
+  headerBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
+  headerBrandTitle: { fontSize: 21, fontWeight: '900', color: '#0058A8', letterSpacing: 0.8 },
+  scrollContent: { paddingBottom: Spacing.md },
+  heroBanner: { height: 260, position: 'relative', backgroundColor: '#0F172A' },
+  heroImage: { width: '100%', height: '100%' },
+  heroGradient: { ...StyleSheet.absoluteFill },
+  heroInfoOverlay: { position: 'absolute', bottom: 40, left: Spacing.lg, right: Spacing.lg, gap: 8 },
   heroTitle: {
     fontSize: 22,
     fontWeight: '800',
@@ -312,21 +398,9 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 4,
   },
-  creatorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  creatorAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-  },
-  creatorInfo: {
-    gap: 1,
-  },
+  creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  creatorAvatar: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.5, borderColor: '#FFFFFF' },
+  creatorInfo: { gap: 1 },
   creatorName: {
     fontSize: FontSize.sm + 1,
     fontWeight: '700',
@@ -335,12 +409,8 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 3,
   },
-
-  // 3. Floating Stats Card
-  statsCardWrapper: {
-    paddingHorizontal: Spacing.lg,
-    marginTop: -28,
-  },
+  creatorDate: { fontSize: 11, color: 'rgba(255,255,255,0.85)' },
+  statsCardWrapper: { paddingHorizontal: Spacing.lg, marginTop: -26 },
   statsCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -355,186 +425,91 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 4,
   },
-  statCol: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 4,
-  },
-  statDivider: {
-    width: 1,
-    height: 28,
-    backgroundColor: '#E2E8F0',
-  },
-  statText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#1E293B',
-  },
-
-  // 4. Schedule Header Row
-  scheduleHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    marginTop: 22,
-    marginBottom: 14,
-  },
-  scheduleHeading: {
-    fontSize: FontSize.base,
-    fontWeight: '800',
-    color: '#0058A8',
-  },
-  viewMapLink: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    color: '#0066CC',
-  },
-
-  // 5 & 6. Day Timelines
-  dayBlock: {
-    paddingHorizontal: Spacing.lg,
-    marginBottom: 10,
-  },
-  dayBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginBottom: 12,
-  },
-  day1Badge: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#0058A8',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  day1BadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  day2Badge: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#DBEAFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  day2BadgeText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#0066CC',
-  },
-  dayTitle: {
-    fontSize: FontSize.base - 1,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  timelineItemsContainer: {
-    position: 'relative',
-    paddingLeft: 11,
-  },
-  day1SolidLine: {
-    position: 'absolute',
-    left: 10,
-    top: 0,
-    bottom: 14,
-    width: 2,
-    backgroundColor: '#BFDBFE',
-  },
-  day2DashedLine: {
-    position: 'absolute',
-    left: 10,
-    top: 0,
-    bottom: 14,
-    width: 1.5,
-    borderWidth: 1,
-    borderColor: '#93C5FD',
-    borderStyle: 'dashed',
-  },
-  cardsCol: {
-    paddingLeft: 14,
-    gap: 10,
-  },
-  activityCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  statCol: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  statDivider: { width: 1, height: 28, backgroundColor: '#E2E8F0' },
+  statText: { fontSize: 12.5, fontWeight: '700', color: '#1E293B' },
+  contentSection: {
+    marginHorizontal: Spacing.lg,
+    marginTop: 20,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    padding: 12,
+    padding: Spacing.lg,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
+  },
+  contentHeading: { fontSize: 16, fontWeight: '800', color: '#1E293B' },
+  contentText: { fontSize: 14, color: '#334155', lineHeight: 24 },
+  tripSection: {
+    marginHorizontal: Spacing.lg,
+    marginTop: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: Spacing.md,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     gap: 12,
   },
-  activityThumb: {
-    width: 76,
-    height: 76,
+  tripHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  tripHeading: { fontSize: 15, fontWeight: '800', color: '#1E293B' },
+  dayCard: {
+    backgroundColor: '#F8FAFC',
     borderRadius: 12,
-    backgroundColor: '#E2E8F0',
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 6,
   },
-  activityIconSquare: {
-    width: 50,
-    height: 50,
-    borderRadius: 12,
-    backgroundColor: '#EFF6FF',
+  dayHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dayNumber: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    backgroundColor: '#0058A8',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+  },
+  daySubTitle: { fontSize: 13, fontWeight: '700', color: '#1E293B' },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4 },
+  placeText: { fontSize: 13, color: '#475569' },
+  emptyTripText: { fontSize: 13, color: Colors.textMuted, fontStyle: 'italic' },
+  commentsSection: {
+    marginHorizontal: Spacing.lg,
+    marginTop: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 12,
+  },
+  commentsHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  commentsHeading: { fontSize: 15, fontWeight: '800', color: '#1E293B' },
+  commentInputRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  commentTextInput: {
+    flex: 1,
+    minHeight: 42,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 21,
+    paddingHorizontal: Spacing.md,
+    fontSize: FontSize.sm,
+    color: '#1E293B',
+  },
+  sendCommentBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.blue500,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  activityDetails: {
-    flex: 1,
-    gap: 2,
-  },
-  activityTimeTag: {
-    fontSize: FontSize.xs,
-    fontWeight: '700',
-    color: '#0066CC',
-    letterSpacing: 0.2,
-  },
-  activityName: {
-    fontSize: FontSize.sm + 1,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  activityDesc: {
-    fontSize: FontSize.xs,
-    color: '#64748B',
-    lineHeight: 16,
-    marginTop: 2,
-  },
-
-  // 7. Note Card
-  noteCard: {
-    backgroundColor: '#EFF6FF',
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    marginHorizontal: Spacing.lg,
-    marginTop: 8,
-    padding: 14,
-    gap: 6,
-  },
-  noteHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  noteTitle: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    color: '#0058A8',
-  },
-  noteBody: {
-    fontSize: FontSize.xs + 1,
-    fontStyle: 'italic',
-    color: '#475569',
-    lineHeight: 19,
-  },
-
-  // 8. Bottom Floating Action Buttons Bar
+  commentItem: { flexDirection: 'row', gap: 10, paddingTop: 8 },
+  commentAvatar: { width: 32, height: 32, borderRadius: 16 },
+  commentBody: { flex: 1, backgroundColor: '#F8FAFC', padding: 10, borderRadius: 12 },
+  commentAuthor: { fontSize: 12, fontWeight: '700', color: '#1E293B', marginBottom: 2 },
+  commentText: { fontSize: 13, color: '#334155' },
+  emptyCommentText: { fontSize: 13, color: Colors.textMuted, fontStyle: 'italic', paddingVertical: 4 },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -547,30 +522,24 @@ const styles = StyleSheet.create({
   },
   saveBtn: {
     flex: 1,
-    height: 48,
-    borderRadius: 16,
-    backgroundColor: '#0066CC',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#0058A8',
   },
-  savedActiveBtn: {
-    backgroundColor: '#059669',
-  },
-  saveBtnText: {
-    fontSize: FontSize.base,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
+  savedActiveBtn: { backgroundColor: '#10B981' },
+  saveBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
   shareBtn: {
     width: 48,
     height: 48,
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    borderRadius: 24,
+    backgroundColor: '#EFF6FF',
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
   },
 });

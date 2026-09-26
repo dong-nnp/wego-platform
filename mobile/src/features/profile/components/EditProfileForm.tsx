@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   ImageBackground,
   Pressable,
@@ -14,9 +15,27 @@ import {
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { favoriteDestination, interests, profile, travelStyles } from '../data';
 
-export function EditProfileForm() {
-  const [fullName, setFullName] = useState(profile.fullName);
-  const [bio, setBio] = useState(profile.editBio);
+interface EditProfileFormProps {
+  fullName: string;
+  setFullName: (name: string) => void;
+  bio: string;
+  setBio: (bio: string) => void;
+  avatarUrl?: string | null;
+  saving?: boolean;
+  error?: string;
+  onSave?: () => void;
+}
+
+export function EditProfileForm({
+  fullName,
+  setFullName,
+  bio,
+  setBio,
+  avatarUrl,
+  saving,
+  error,
+  onSave,
+}: EditProfileFormProps) {
   const [selectedInterests, setSelectedInterests] = useState(interests);
   const [travelStyle, setTravelStyle] = useState<(typeof travelStyles)[number]['id']>(
     travelStyles[0].id,
@@ -30,15 +49,28 @@ export function EditProfileForm() {
     );
   };
 
+  const avatarSource = avatarUrl ? { uri: avatarUrl } : profile.editAvatar;
+
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={styles.scrollView}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      contentContainerStyle={styles.content}
+    >
       <View style={styles.intro}>
         <Text style={styles.title}>Hồ sơ cá nhân</Text>
         <Text style={styles.description}>Cập nhật thông tin để WEGO gợi ý hành trình tốt nhất cho bạn.</Text>
       </View>
 
+      {!!error && (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorBannerText}>{error}</Text>
+        </View>
+      )}
+
       <View style={styles.avatarSection}>
-        <Image source={profile.editAvatar} style={styles.avatar} />
+        <Image source={avatarSource} style={styles.avatar} />
         <Pressable accessibilityLabel="Đổi ảnh đại diện" accessibilityRole="button" style={styles.editAvatarButton}>
           <Ionicons name="pencil" size={15} color={Colors.white} />
         </Pressable>
@@ -52,6 +84,7 @@ export function EditProfileForm() {
             onChangeText={setFullName}
             style={styles.input}
             value={fullName}
+            placeholder="Nhập họ và tên"
           />
           <Ionicons name="person-outline" size={19} color={Colors.textMuted} />
         </View>
@@ -65,6 +98,7 @@ export function EditProfileForm() {
           style={[styles.inputWrap, styles.bioInput]}
           textAlignVertical="top"
           value={bio}
+          placeholder="Mô tả ngắn về bạn..."
         />
       </View>
 
@@ -107,7 +141,7 @@ export function EditProfileForm() {
               >
                 <View style={[styles.travelIcon, selected && styles.travelIconSelected]}>
                   <Ionicons
-                    name={item.icon}
+                    name={item.icon as never}
                     size={20}
                     color={selected ? Colors.white : Colors.blue600}
                   />
@@ -136,44 +170,60 @@ export function EditProfileForm() {
           </View>
         </ImageBackground>
       </View>
+
+      {onSave && (
+        <Pressable
+          onPress={onSave}
+          disabled={saving}
+          style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+        >
+          {saving ? (
+            <ActivityIndicator color={Colors.white} size="small" />
+          ) : (
+            <Text style={styles.saveBtnText}>Lưu thay đổi</Text>
+          )}
+        </Pressable>
+      )}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  scrollView: { flex: 1, width: '100%' },
   content: { padding: Spacing.lg, paddingBottom: Spacing.xxl, gap: Spacing.lg },
   intro: { gap: Spacing.xs },
   title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.textPrimary },
-  description: { maxWidth: 330, fontSize: FontSize.sm, lineHeight: 20, color: Colors.textMuted },
-  avatarSection: { width: 108, height: 108, alignSelf: 'center' },
+  description: { fontSize: FontSize.sm, lineHeight: 20, color: Colors.textMuted },
+  avatarSection: { alignItems: 'center', marginVertical: Spacing.sm },
   avatar: { width: 104, height: 104, borderRadius: 52, borderWidth: 4, borderColor: Colors.white, ...Shadow.card },
   editAvatarButton: {
     position: 'absolute',
-    right: 0,
-    bottom: 4,
+    right: '37%',
+    bottom: 2,
     width: 32,
     height: 32,
     borderRadius: 16,
+    backgroundColor: Colors.blue500,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: Colors.white,
-    backgroundColor: Colors.blue600,
   },
-  fieldGroup: { gap: Spacing.sm },
-  label: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textMuted },
+  fieldGroup: { gap: Spacing.xs },
+  label: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textMuted, letterSpacing: 0.5 },
   inputWrap: {
     minHeight: 52,
     paddingHorizontal: Spacing.md,
-    flexDirection: 'row',
-    alignItems: 'center',
     borderRadius: BorderRadius.md,
     borderWidth: 1,
-    borderColor: Colors.inputBorder,
+    borderColor: Colors.separator,
     backgroundColor: Colors.white,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  input: { flex: 1, paddingVertical: 12, fontSize: FontSize.base, color: Colors.textPrimary },
-  bioInput: { minHeight: 96, paddingTop: 14, fontSize: FontSize.base, lineHeight: 21, color: Colors.textPrimary },
+  input: { flex: 1, fontSize: FontSize.base, color: Colors.textPrimary },
+  bioInput: { minHeight: 96, paddingVertical: Spacing.md },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
   chip: {
     minHeight: 38,
@@ -220,4 +270,30 @@ const styles = StyleSheet.create({
   destinationCopy: { padding: Spacing.md },
   destinationTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.white },
   destinationSubtitle: { marginTop: 3, fontSize: FontSize.sm, color: Colors.white },
+  errorBanner: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+    borderWidth: 1,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+  },
+  errorBannerText: {
+    color: '#DC2626',
+    fontSize: FontSize.xs,
+    textAlign: 'center',
+    fontWeight: '600',
+  },
+  saveBtn: {
+    backgroundColor: Colors.blue600,
+    height: 50,
+    borderRadius: BorderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.sm,
+  },
+  saveBtnText: {
+    color: Colors.white,
+    fontSize: FontSize.base,
+    fontWeight: '700',
+  },
 });

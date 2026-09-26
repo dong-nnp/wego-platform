@@ -6,9 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { useAuth } from '@/lib/auth-store';
 import {
   initialNotifications,
-  notificationAssets,
   notificationFilters,
   NotificationCategory,
   NotificationIcon,
@@ -28,6 +28,7 @@ const iconColors: Record<NotificationIcon, { background: string; foreground: str
 };
 
 export function NotificationsScreen() {
+  const { user } = useAuth();
   const [activeFilter, setActiveFilter] = useState<NotificationCategory>('all');
   const [notifications, setNotifications] = useState(initialNotifications);
   const [invitationState, setInvitationState] = useState<'pending' | 'accepted' | 'declined'>('pending');
@@ -67,7 +68,15 @@ export function NotificationsScreen() {
             <Ionicons name="chatbox-outline" size={21} color={Colors.blue600} />
           </Pressable>
           <Ionicons name="notifications-outline" size={21} color={Colors.blue600} />
-          <Image source={notificationAssets.headerAvatar} style={styles.headerAvatar} />
+          {user?.avatarUrl ? (
+            <Image source={{ uri: user.avatarUrl }} style={styles.headerAvatar} />
+          ) : (
+            <View style={[styles.headerAvatar, styles.avatarPlaceholder]}>
+              <Text style={styles.avatarLetter}>
+                {user?.fullName?.charAt(0) || user?.email?.charAt(0) || 'U'}
+              </Text>
+            </View>
+          )}
         </View>
       </View>
 
@@ -120,7 +129,13 @@ export function NotificationsScreen() {
           />
         )}
         {visibleNotifications.length === 0 && (
-          <Text style={styles.emptyText}>Chưa có thông báo trong mục này.</Text>
+          <View style={styles.emptyContainer}>
+            <Ionicons name="notifications-off-outline" size={48} color="#CBD5E1" />
+            <Text style={styles.emptyTitle}>Chưa có thông báo nào</Text>
+            <Text style={styles.emptySubtitle}>
+              Các thông báo về chuyến đi, cập nhật AI và lời mời từ bạn bè sẽ hiển thị tại đây.
+            </Text>
+          </View>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -273,4 +288,9 @@ const styles = StyleSheet.create({
   declineText: { fontSize: FontSize.xs, color: '#191C1E' },
   invitationResult: { marginTop: Spacing.sm, fontSize: FontSize.xs, fontWeight: '600', color: '#006B5F' },
   emptyText: { paddingVertical: 64, textAlign: 'center', fontSize: FontSize.sm, color: Colors.textMuted },
+  avatarPlaceholder: { backgroundColor: '#0060A9', alignItems: 'center', justifyContent: 'center' },
+  avatarLetter: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  emptyContainer: { alignItems: 'center', justifyContent: 'center', paddingVertical: 64, gap: 8 },
+  emptyTitle: { fontSize: FontSize.md, fontWeight: '700', color: '#0F172A' },
+  emptySubtitle: { fontSize: FontSize.xs + 1, color: '#64748B', textAlign: 'center', paddingHorizontal: Spacing.lg },
 });

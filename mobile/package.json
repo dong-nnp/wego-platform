@@ -7,6 +7,8 @@
   "scripts": {
     "prestart": "node ../scripts/link-expo-router.mjs",
     "start": "expo start",
+    "prestart:clean": "node ../scripts/link-expo-router.mjs",
+    "start:clean": "expo start -c",
     "preandroid": "node ../scripts/link-expo-router.mjs",
     "android": "expo start --android",
     "preios": "node ../scripts/link-expo-router.mjs",
@@ -22,6 +24,7 @@
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "expo": "~56.0.18",
+    "expo-clipboard": "~56.0.4",
     "expo-constants": "~56.0.22",
     "expo-linear-gradient": "~56.0.4",
     "expo-linking": "~56.0.16",

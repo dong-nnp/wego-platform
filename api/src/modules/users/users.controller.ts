@@ -1,8 +1,9 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -29,6 +30,20 @@ export class UsersController {
     return this.usersService.getProfile(user.id);
   }
 
+  @Get('me/favorites')
+  @ApiOperation({ summary: 'Lấy danh sách các địa điểm yêu thích đã lưu của tôi' })
+  @ApiQuery({ name: 'page', required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 10 })
+  getMyFavorites(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.usersService.getMyFavorites(user.id, pageNum, limitNum);
+  }
+
   @Patch('me')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update the authenticated user profile' })
@@ -41,3 +56,4 @@ export class UsersController {
     return this.usersService.updateProfile(user.id, dto);
   }
 }
+

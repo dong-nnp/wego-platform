@@ -39,17 +39,57 @@ export class EnvironmentVariables {
   @IsString()
   DATABASE_URL: string;
 
-  /** Direct connection (bypassing the pooler) — Prisma needs this for migrate/introspect. */
+  /** Direct connection (bypassing the pooler) — Prisma needs this for migrate/introspect. Tự fallback về DATABASE_URL nếu không có */
   @IsString()
-  DIRECT_URL: string;
+  @IsOptional()
+  DIRECT_URL?: string;
 
-  /** Comma-separated list of origins allowed to call the API. */
+  /** Google Places API key — dùng để search/detail địa điểm */
+  @IsString()
+  @IsOptional()
+  GOOGLE_PLACES_API_KEY: string = '';
+
+  /** Cloudinary — lưu ảnh upload từ user */
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_CLOUD_NAME: string;
+
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_API_KEY: string;
+
+  @IsString()
+  @IsNotEmpty()
+  CLOUDINARY_API_SECRET: string;
+
+  @IsString()
+  @IsOptional()
+  CLOUDINARY_UPLOAD_PRESET: string = 'wego_photos';
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  @Matches(/^[a-zA-Z0-9/_-]+$/)
+  CLOUDINARY_UPLOAD_FOLDER: string = 'wego';
+
+  /** Danh sách origin được phép gọi API, ngăn cách bằng dấu phẩy. */
   @IsString()
   @IsOptional()
   CORS_ORIGIN: string = '*';
 
+  /** Groq API — LLM cho trip planning & AI conversation */
+  @IsString()
+  @IsOptional()
+  GROQ_API_KEY: string = '';
+
+  /** Groq model name — default: llama-3.3-70b-versatile */
+  @IsString()
+  @IsOptional()
+  GROQ_MODEL: string = 'llama-3.3-70b-versatile';
+
   /** Secret used to sign access tokens. Must be a long random string, never a literal in code. */
   @IsString()
+  @IsNotEmpty()
   JWT_ACCESS_SECRET: string;
 
   @IsInt()
@@ -110,35 +150,19 @@ export class EnvironmentVariables {
   @IsNotEmpty()
   SMTP_FROM: string;
 
-  @IsString()
-  @IsNotEmpty()
-  CLOUDINARY_CLOUD_NAME: string;
-
-  @IsString()
-  @IsNotEmpty()
-  CLOUDINARY_API_KEY: string;
-
-  @IsString()
-  @IsNotEmpty()
-  CLOUDINARY_API_SECRET: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @IsOptional()
-  @MaxLength(100)
-  @Matches(/^[a-zA-Z0-9/_-]+$/)
-  CLOUDINARY_UPLOAD_FOLDER: string = 'wego';
-
   /** Web OAuth client — also used as the confidential client for the Authorization Code flow. */
   @IsString()
+  @IsNotEmpty()
   GOOGLE_WEB_CLIENT_ID: string;
 
   /** Secret for the web OAuth client. Never exposed to any frontend. */
   @IsString()
+  @IsNotEmpty()
   GOOGLE_CLIENT_SECRET: string;
 
   /** Android OAuth client — accepted as an audience when verifying idToken from the mobile app. */
   @IsString()
+  @IsNotEmpty()
   GOOGLE_ANDROID_CLIENT_ID: string;
 
   /** iOS OAuth client — not created yet, add once the mobile team registers it. */
@@ -148,14 +172,25 @@ export class EnvironmentVariables {
 
   /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used for login/register. */
   @IsString()
+  @IsNotEmpty()
   GOOGLE_OAUTH_CALLBACK_URL: string;
 
   /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used to link Google to an already-authenticated account. */
   @IsString()
+  @IsNotEmpty()
   GOOGLE_OAUTH_LINK_CALLBACK_URL: string;
+
+  /** Frontend Web base URL dùng để tạo invite links (ví dụ: http://localhost:5173 hoặc https://wego.app) */
+  @IsString()
+  @IsOptional()
+  APP_WEB_URL: string = 'http://localhost:5173';
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {
+  if (!config.DIRECT_URL && config.DATABASE_URL) {
+    config.DIRECT_URL = config.DATABASE_URL;
+  }
+
   const validated = plainToInstance(EnvironmentVariables, config, {
     enableImplicitConversion: true,
     exposeDefaultValues: true,

@@ -1,70 +1,189 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from '@/lib/navigation';
-import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { HIGHLIGHTS, EXPERIENCES, GALLERY } from './data';
+import { placesApi } from '@/features/places/api/places.api';
+import { reviewsApi } from '@/features/reviews/api/reviews.api';
+import { router } from '@/lib/navigation';
+import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
+import { HIGHLIGHTS } from './data';
+
+const DEFAULT_COVER =
+  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop';
 
 export default function PlaceDetailScreen() {
+  const params = useLocalSearchParams<{
+    id?: string;
+    placeId?: string;
+    googlePlaceId?: string;
+    name?: string;
+  }>();
+
+  const googlePlaceId =
+    params.googlePlaceId || params.id || params.placeId || '';
+
+  const [place, setPlace] = useState<PlaceCacheItem | null>(null);
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [showMoreDesc, setShowMoreDesc] = useState(false);
 
+  const fetchDetail = useCallback(async () => {
+    if (!googlePlaceId) {
+      setError('Không tìm thấy mã địa điểm.');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError(null);
+
+      const [placeData, reviewsData] = await Promise.all([
+        placesApi.getPlaceDetail(googlePlaceId),
+        reviewsApi.getReviews(googlePlaceId, 1, 3).catch(() => ({ data: [] })),
+      ]);
+
+      setPlace(placeData);
+      setIsBookmarked(Boolean(placeData.isFavorited));
+      setReviews(reviewsData.data || []);
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.message || err?.message || 'Không thể tải thông tin địa điểm.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [googlePlaceId]);
+
+  useEffect(() => {
+    fetchDetail();
+  }, [fetchDetail]);
+
   const handleCreatePlan = () => {
-    router.push('/trip');
+    router.push({
+      pathname: '/(main)/trip' as any,
+      params: { destination: place?.name || params.name || '' },
+    });
   };
 
-  const toggleBookmark = () => {
-    setIsBookmarked(!isBookmarked);
+  const toggleBookmark = async () => {
+    if (!googlePlaceId) return;
+    try {
+      const res = await placesApi.toggleFavorite(googlePlaceId);
+      setIsBookmarked(res.favorited);
+    } catch {
+      setIsBookmarked(!isBookmarked);
+    }
   };
+
+  const handleShare = async () => {
+    if (!place) return;
+    try {
+      await Share.share({
+        message: `Khám phá ${place.name} trên WeGo: ${place.formattedAddress || ''}`,
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  if (loading) {
+    return (
+      <View style={styles.centerContainer}>
+        <ActivityIndicator size="large" color="#0060A9" />
+        <Text style={styles.loadingText}>Đang tải thông tin địa điểm...</Text>
+      </View>
+    );
+  }
+
+  if (error || !place) {
+    return (
+      <SafeAreaView style={styles.errorSafe}>
+        <View style={styles.errorContainer}>
+          <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
+          <Text style={styles.errorTitle}>Lỗi tải dữ liệu</Text>
+          <Text style={styles.errorSubtitle}>
+            {error || 'Không tìm thấy địa điểm này.'}
+          </Text>
+          <Pressable style={styles.retryBtn} onPress={fetchDetail}>
+            <Text style={styles.retryBtnText}>Thử lại</Text>
+          </Pressable>
+          <Pressable style={styles.backLink} onPress={() => router.back()}>
+            <Text style={styles.backLinkText}>Quay lại</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const coverUrl =
+    place.photos && place.photos.length > 0
+      ? place.photos[0].photoUrl
+      : DEFAULT_COVER;
+
+  const gallery =
+    place.photos && place.photos.length > 1
+      ? place.photos.slice(1, 7).map((p) => p.photoUrl)
+      : [];
 
   return (
     <View style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Hero image area */}
         <View style={styles.heroContainer}>
-          <Image
-            source={{ uri: 'https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?w=800&auto=format&fit=crop' }}
-            style={styles.heroImage}
-          />
+          <Image source={{ uri: coverUrl }} style={styles.heroImage} />
           <LinearGradient
             colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.85)']}
             style={styles.heroGradient}
           />
-          
+
           <SafeAreaView style={styles.heroSafe}>
             <View style={styles.heroActions}>
               <Pressable style={styles.actionBtn} onPress={() => router.back()}>
                 <Ionicons name="arrow-back" size={20} color="#1E293B" />
               </Pressable>
-              <Pressable style={styles.actionBtn}>
+              <Pressable style={styles.actionBtn} onPress={handleShare}>
                 <Ionicons name="share-outline" size={20} color="#1E293B" />
               </Pressable>
             </View>
 
             <View style={styles.heroBottomContent}>
               <View style={styles.badgeRow}>
-                <View style={styles.unescoBadge}>
-                  <Text style={styles.unescoText}>Di sản UNESCO</Text>
-                </View>
-                <View style={styles.heroRatingBadge}>
-                  <Ionicons name="star" size={11} color="#F59E0B" style={{ marginRight: 3 }} />
-                  <Text style={styles.heroRatingText}>4.9</Text>
-                </View>
+                {place.primaryType ? (
+                  <View style={styles.typeBadge}>
+                    <Text style={styles.typeText}>{place.primaryType}</Text>
+                  </View>
+                ) : null}
+                {place.rating ? (
+                  <View style={styles.heroRatingBadge}>
+                    <Ionicons name="star" size={11} color="#F59E0B" style={{ marginRight: 3 }} />
+                    <Text style={styles.heroRatingText}>{place.rating.toFixed(1)}</Text>
+                  </View>
+                ) : null}
               </View>
-              <Text style={styles.placeTitle}>Vịnh Hạ Long – Kỳ quan thiên nhiên thế giới</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-                <Ionicons name="location-outline" size={14} color="rgba(255,255,255,0.9)" />
-                <Text style={styles.placeLocation}>Quảng Ninh, Việt Nam</Text>
-              </View>
+              <Text style={styles.placeTitle}>{place.name}</Text>
+              {place.formattedAddress ? (
+                <View style={styles.locationRow}>
+                  <Ionicons name="location-outline" size={14} color="rgba(255,255,255,0.9)" />
+                  <Text style={styles.placeLocation} numberOfLines={1}>
+                    {place.formattedAddress}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </SafeAreaView>
         </View>
@@ -74,17 +193,23 @@ export default function PlaceDetailScreen() {
           <View style={styles.floatingStatsCard}>
             <View style={styles.statCol}>
               <Text style={styles.statLabel}>ĐÁNH GIÁ</Text>
-              <Text style={styles.statVal}>2k+</Text>
+              <Text style={styles.statVal}>
+                {place.userRatingsTotal ? `${place.userRatingsTotal}+` : 'Mới'}
+              </Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
-              <Text style={styles.statLabel}>HOẠT ĐỘNG</Text>
-              <Text style={styles.statVal}>15+</Text>
+              <Text style={styles.statLabel}>ĐIỂM SỐ</Text>
+              <Text style={styles.statVal}>
+                {place.rating ? `${place.rating.toFixed(1)} / 5` : 'Chưa có'}
+              </Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statCol}>
-              <Text style={styles.statLabel}>THỜI TIẾT</Text>
-              <Text style={styles.statVal}>28°C</Text>
+              <Text style={styles.statLabel}>MỨC GIÁ</Text>
+              <Text style={styles.statVal}>
+                {place.priceLevel ? '$$'.repeat(place.priceLevel) : 'Bình dân'}
+              </Text>
             </View>
           </View>
         </View>
@@ -107,10 +232,18 @@ export default function PlaceDetailScreen() {
 
           {/* Description */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Giới thiệu</Text>
-            <Text style={styles.description} numberOfLines={showMoreDesc ? undefined : 4}>
-              Vịnh Hạ Long, nằm tại tỉnh Quảng Ninh, là một kiệt tác thiên nhiên vô giá của nhân loại. Nơi đây nổi tiếng với hàng nghìn đảo đá vôi kỳ vĩ vươn mình trên làn nước xanh ngọc lục bảo tĩnh lặng, tạo nên một bức tranh sơn thủy hữu tình mê hoặc mọi bước chân lữ hành.
+            <Text style={styles.sectionTitle}>Địa chỉ & Thông tin</Text>
+            <Text style={styles.description} numberOfLines={showMoreDesc ? undefined : 3}>
+              {place.formattedAddress
+                ? `${place.name} toạ lạc tại ${place.formattedAddress}. Đây là điểm đến được gợi ý và tổng hợp thông tin chi tiết bởi WeGo Travel Assistant.`
+                : 'Thông tin chi tiết về địa điểm du lịch.'}
             </Text>
+            {place.phoneNumber ? (
+              <Text style={styles.contactRow}>📞 {place.phoneNumber}</Text>
+            ) : null}
+            {place.website ? (
+              <Text style={styles.contactRow}>🌐 {place.website}</Text>
+            ) : null}
             <Pressable onPress={() => setShowMoreDesc(!showMoreDesc)}>
               <Text style={styles.showMoreText}>
                 {showMoreDesc ? 'Thu gọn ▲' : 'Xem thêm ▼'}
@@ -118,50 +251,67 @@ export default function PlaceDetailScreen() {
             </Pressable>
           </View>
 
-          {/* Experiences */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Trải nghiệm nổi bật</Text>
-            <View style={styles.expContainer}>
-              {/* Large item */}
-              {EXPERIENCES.filter((e) => e.isLarge).map((exp) => (
-                <View key={exp.id} style={styles.largeExpCard}>
-                  <Image source={{ uri: exp.image }} style={styles.largeExpImage} />
-                  <LinearGradient colors={['transparent', 'rgba(0,0,0,0.7)']} style={styles.expOverlay} />
-                  <View style={styles.largeExpTextContainer}>
-                    <Text style={styles.expTitle}>{exp.title}</Text>
-                    <Text style={styles.expSub}>{exp.sub}</Text>
-                  </View>
-                </View>
-              ))}
-
-              {/* Row of 2 smaller items */}
-              <View style={styles.smallExpRow}>
-                {EXPERIENCES.filter((e) => !e.isLarge).map((exp) => (
-                  <View key={exp.id} style={styles.smallExpCard}>
-                    <Image source={{ uri: exp.image }} style={styles.smallExpImage} />
-                    <LinearGradient colors={['transparent', 'rgba(0,0,0,0.7)']} style={styles.expOverlay} />
-                    <View style={styles.smallExpTextContainer}>
-                      <Text style={styles.smallExpTitle}>{exp.title}</Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            </View>
-          </View>
-
           {/* Photo Gallery */}
+          {gallery.length > 0 && (
+            <View style={styles.section}>
+              <View style={styles.galleryHeader}>
+                <Text style={styles.sectionTitle}>Hình ảnh nổi bật</Text>
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.galleryRow}>
+                {gallery.map((img, idx) => (
+                  <Image key={idx} source={{ uri: img }} style={styles.galleryImage} />
+                ))}
+              </ScrollView>
+            </View>
+          )}
+
+          {/* Reviews Preview Section */}
           <View style={styles.section}>
             <View style={styles.galleryHeader}>
-              <Text style={styles.sectionTitle}>Thư viện ảnh</Text>
-              <Pressable>
+              <Text style={styles.sectionTitle}>
+                Đánh giá ({place.userRatingsTotal || reviews.length})
+              </Text>
+              <Pressable
+                onPress={() =>
+                  router.push({
+                    pathname: '/reviews-list' as any,
+                    params: { googlePlaceId, name: place.name },
+                  })
+                }
+              >
                 <Text style={styles.seeAll}>Xem tất cả</Text>
               </Pressable>
             </View>
-            <View style={styles.galleryRow}>
-              {GALLERY.map((img, idx) => (
-                <Image key={idx} source={{ uri: img }} style={styles.galleryImage} />
-              ))}
-            </View>
+
+            {reviews.length === 0 ? (
+              <View style={styles.emptyReviewsCard}>
+                <Text style={styles.emptyReviewsText}>Chưa có bài đánh giá nào từ cộng đồng.</Text>
+                <Pressable
+                  style={styles.writeReviewLink}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/write-review' as any,
+                      params: { googlePlaceId, name: place.name },
+                    })
+                  }
+                >
+                  <Text style={styles.writeReviewLinkText}>Viết đánh giá đầu tiên</Text>
+                </Pressable>
+              </View>
+            ) : (
+              reviews.map((rev) => (
+                <View key={rev.id} style={styles.reviewItem}>
+                  <View style={styles.reviewItemHeader}>
+                    <Text style={styles.reviewAuthor}>{rev.user?.fullName || 'Du khách'}</Text>
+                    <View style={styles.reviewRatingRow}>
+                      <Ionicons name="star" size={12} color="#F59E0B" />
+                      <Text style={styles.reviewRatingNum}>{rev.rating}</Text>
+                    </View>
+                  </View>
+                  {rev.content ? <Text style={styles.reviewBody}>{rev.content}</Text> : null}
+                </View>
+              ))
+            )}
           </View>
 
           <View style={{ height: 100 }} />
@@ -171,7 +321,7 @@ export default function PlaceDetailScreen() {
       {/* Bottom Action Bar */}
       <View style={styles.bottomBar}>
         <Pressable style={styles.submitBtn} onPress={handleCreatePlan}>
-          <Text style={styles.submitBtnText}>Tạo kế hoạch ngay</Text>
+          <Text style={styles.submitBtnText}>Lên kế hoạch với điểm này</Text>
         </Pressable>
         <Pressable
           style={[styles.bookmarkBtn, isBookmarked && styles.bookmarkBtnActive]}
@@ -190,6 +340,57 @@ export default function PlaceDetailScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
+  centerContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+  },
+  loadingText: {
+    fontSize: FontSize.sm,
+    color: '#64748B',
+  },
+  errorSafe: {
+    flex: 1,
+    backgroundColor: '#F8FAFC',
+  },
+  errorContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+    gap: 10,
+  },
+  errorTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  errorSubtitle: {
+    fontSize: FontSize.sm,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  retryBtn: {
+    backgroundColor: '#0060A9',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+    marginTop: 6,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: FontSize.xs + 1,
+  },
+  backLink: {
+    padding: 8,
+  },
+  backLinkText: {
+    color: '#0060A9',
+    fontSize: FontSize.xs,
+  },
   heroContainer: {
     height: 380,
     position: 'relative',
@@ -227,9 +428,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.85)',
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadow.card,
   },
-  actionBtnIcon: { fontSize: 18, color: Colors.textPrimary, fontWeight: 'bold' },
   heroBottomContent: {
     paddingHorizontal: Spacing.lg,
     gap: Spacing.xs,
@@ -239,22 +438,25 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     alignItems: 'center',
   },
-  unescoBadge: {
-    backgroundColor: Colors.blue500,
-    paddingHorizontal: 12,
+  typeBadge: {
+    backgroundColor: '#0060A9',
+    paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: BorderRadius.full,
   },
-  unescoText: {
+  typeText: {
     color: Colors.white,
     fontSize: FontSize.xs - 1,
     fontWeight: '700',
+    textTransform: 'capitalize',
   },
   heroRatingBadge: {
     backgroundColor: 'rgba(255,255,255,0.2)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: BorderRadius.full,
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   heroRatingText: {
     color: Colors.white,
@@ -267,9 +469,16 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 4,
   },
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 4,
+  },
   placeLocation: {
     color: 'rgba(255,255,255,0.9)',
     fontSize: FontSize.sm,
+    flex: 1,
   },
   floatingStatsContainer: {
     alignItems: 'center',
@@ -282,34 +491,33 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.lg,
     flexDirection: 'row',
     paddingVertical: Spacing.md,
-    ...Shadow.card,
+    alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.separator,
+    borderColor: '#E2E8F0',
   },
   statCol: {
     flex: 1,
     alignItems: 'center',
-    gap: 4,
+    gap: 2,
   },
   statLabel: {
-    fontSize: FontSize.xs - 2,
-    fontWeight: '700',
+    fontSize: 10,
     color: Colors.textMuted,
+    fontWeight: '600',
   },
   statVal: {
     fontSize: FontSize.md,
     fontWeight: '800',
-    color: Colors.blue600,
+    color: Colors.textPrimary,
   },
   statDivider: {
     width: 1,
-    height: '60%',
+    height: 24,
     backgroundColor: Colors.separator,
-    alignSelf: 'center',
   },
   content: {
     paddingHorizontal: Spacing.lg,
-    marginTop: Spacing.md,
+    paddingTop: Spacing.lg,
     gap: Spacing.lg,
   },
   tagsScroll: {
@@ -320,83 +528,40 @@ const styles = StyleSheet.create({
   },
   tag: {
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
     borderColor: '#DBEAFE',
   },
-  tagText: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.blue600 },
-  section: { gap: Spacing.sm },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: '700', color: Colors.textPrimary },
-  description: { fontSize: FontSize.base - 1, color: Colors.textMuted, lineHeight: 22 },
-  showMoreText: {
-    color: Colors.blue500,
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  expContainer: {
-    gap: Spacing.sm,
-  },
-  largeExpCard: {
-    height: 160,
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadow.card,
-  },
-  largeExpImage: {
-    width: '100%',
-    height: '100%',
-  },
-  expOverlay: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: '60%',
-  },
-  largeExpTextContainer: {
-    position: 'absolute',
-    bottom: Spacing.md,
-    left: Spacing.md,
-  },
-  expTitle: {
-    fontSize: FontSize.base,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-  expSub: {
+  tagText: {
     fontSize: FontSize.xs,
-    color: 'rgba(255,255,255,0.8)',
+    color: '#0060A9',
+    fontWeight: '600',
+  },
+  section: {
+    gap: Spacing.xs + 2,
+  },
+  sectionTitle: {
+    fontSize: FontSize.base,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+  },
+  description: {
+    fontSize: FontSize.sm,
+    color: '#475569',
+    lineHeight: 22,
+  },
+  contactRow: {
+    fontSize: FontSize.xs + 1,
+    color: '#0060A9',
     marginTop: 2,
   },
-  smallExpRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  smallExpCard: {
-    flex: 1,
-    height: 120,
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadow.card,
-  },
-  smallExpImage: {
-    width: '100%',
-    height: '100%',
-  },
-  smallExpTextContainer: {
-    position: 'absolute',
-    bottom: Spacing.sm,
-    left: Spacing.sm,
-  },
-  smallExpTitle: {
-    fontSize: FontSize.sm,
+  showMoreText: {
+    fontSize: FontSize.xs,
+    color: '#0060A9',
     fontWeight: '700',
-    color: Colors.white,
+    marginTop: 4,
   },
   galleryHeader: {
     flexDirection: 'row',
@@ -404,66 +569,114 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   seeAll: {
-    fontSize: FontSize.sm,
-    color: Colors.blue500,
+    fontSize: FontSize.xs,
+    color: '#0060A9',
     fontWeight: '700',
   },
   galleryRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
+    marginTop: 4,
   },
   galleryImage: {
-    flex: 1,
-    height: 100,
+    width: 120,
+    height: 90,
     borderRadius: BorderRadius.md,
+    marginRight: 8,
+  },
+  emptyReviewsCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyReviewsText: {
+    fontSize: FontSize.xs + 1,
+    color: '#64748B',
+  },
+  writeReviewLink: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.sm,
+  },
+  writeReviewLinkText: {
+    fontSize: FontSize.xs,
+    color: '#0060A9',
+    fontWeight: '700',
+  },
+  reviewItem: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm + 4,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  reviewItemHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  reviewAuthor: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  reviewRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  reviewRatingNum: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  reviewBody: {
+    fontSize: FontSize.xs,
+    color: '#475569',
+    lineHeight: 18,
   },
   bottomBar: {
     position: 'absolute',
     bottom: 0,
     left: 0,
     right: 0,
-    flexDirection: 'row',
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: 24,
-    paddingTop: Spacing.md,
     backgroundColor: Colors.white,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    flexDirection: 'row',
+    gap: Spacing.md,
     borderTopWidth: 1,
     borderTopColor: Colors.separator,
-    ...Shadow.card,
-    gap: Spacing.md,
   },
   submitBtn: {
-    flex: 4,
-    height: 48,
-    backgroundColor: Colors.blue500,
+    flex: 1,
+    backgroundColor: '#0060A9',
     borderRadius: BorderRadius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadow.button,
+    height: 48,
   },
   submitBtnText: {
     color: Colors.white,
-    fontSize: FontSize.base,
+    fontSize: FontSize.sm + 1,
     fontWeight: '700',
   },
   bookmarkBtn: {
-    flex: 1,
+    width: 48,
     height: 48,
-    borderWidth: 1.5,
-    borderColor: Colors.blue500,
     borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: '#EFF6FF',
   },
   bookmarkBtnActive: {
-    backgroundColor: Colors.blue50,
-  },
-  bookmarkIcon: {
-    fontSize: 22,
-    color: Colors.blue500,
-    marginTop: -2,
-  },
-  bookmarkIconActive: {
-    color: Colors.blue600,
+    backgroundColor: '#0060A9',
+    borderColor: '#0060A9',
   },
 });

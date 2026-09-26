@@ -107,44 +107,8 @@ export const recentActivities: ActivityItem[] = [
   },
 ];
 
-export const savedCollections: SavedCollection[] = [
-  {
-    id: 'da-nang',
-    title: 'Biển Đà Nẵng',
-    count: '12 địa điểm',
-    image: require('../../../assets/profile/collection-da-nang.png') as ImageSourcePropType,
-  },
-  {
-    id: 'ha-noi-cafe',
-    title: 'Café Hà Nội',
-    count: '8 địa điểm',
-    image: require('../../../assets/profile/collection-ha-noi-cafe.png') as ImageSourcePropType,
-  },
-];
-
-export const savedPlaces: SavedPlace[] = [
-  {
-    id: 'da-lat-tour',
-    title: 'Đà Lạt Tour',
-    category: 'THIÊN NHIÊN',
-    location: 'Đà Lạt, Lâm Đồng',
-    image: require('../../../assets/profile/saved-da-lat.png') as ImageSourcePropType,
-  },
-  {
-    id: 'reverie-saigon',
-    title: 'The Reverie Saigon',
-    category: 'KHÁCH SẠN',
-    location: 'Quận 1, TP. HCM',
-    image: require('../../../assets/profile/saved-reverie.png') as ImageSourcePropType,
-  },
-  {
-    id: 'workshop-coffee',
-    title: 'Workshop Coffee',
-    category: 'CAFÉ',
-    location: 'Quận 1, TP. HCM',
-    image: require('../../../assets/profile/saved-workshop.png') as ImageSourcePropType,
-  },
-];
+export const savedCollections: SavedCollection[] = [];
+export const savedPlaces: SavedPlace[] = [];
 
 export const interests = ['Nhiếp ảnh', 'Ẩm thực', 'Leo núi'];
 

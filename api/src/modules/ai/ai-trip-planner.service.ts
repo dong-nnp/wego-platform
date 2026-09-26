@@ -1,0 +1,658 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../../prisma/prisma.service';
+import { GroqService, ChatMessage } from './groq.service';
+import { CREDIT_COSTS, CreditAction } from './constants/credit-costs';
+import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
+import { GenerateTripDto } from './dto/generate-trip.dto';
+import { PlacesService } from '../places/places.service';
+import { stripDiacritics } from '../places/utils/text.util';
+import { estimateCostForType } from './constants/place-cost.config';
+
+// ─── Prompt A — Extract context từ chat history ──────────────────────────────
+
+function buildExtractContextPrompt(messages: { sender: string; content: string }[]): ChatMessage[] {
+  const chatHistory = messages
+    .map((m) => `${m.sender === 'USER' ? 'Người dùng' : 'AI'}: ${m.content}`)
+    .join('\n');
+
+  return [
+    {
+      role: 'system',
+      content: `Bạn là trợ lý phân tích hội thoại du lịch. Nhiệm vụ: đọc lịch sử chat và trích xuất thông tin du lịch.
+
+LUÔN trả về JSON với đúng cấu trúc sau, KHÔNG thêm text nào khác:
+{
+  "destination": string | null,
+  "budget": number | null,
+  "interests": string[] | null,
+  "numberOfDays": number | null,
+  "numberOfPeople": number | null,
+  "travelCompanion": string | null,
+  "startDate": string | null,
+  "transportations": string[] | null,
+  "arrivalTime": string | null,
+  "returnDepartureTime": string | null,
+  "suggestedPlaceNames": string[]
+}
+
+QUY TẮC:
+- Chỉ trích xuất thông tin người dùng ĐÃ NÓI RÕ, KHÔNG suy đoán.
+- Nếu thông tin không được đề cập → trả null.
+- "suggestedPlaceNames" chỉ bao gồm tên địa điểm CỤ THỂ (quán ăn, khách sạn, điểm tham quan).
+- Nếu người dùng nói "budget tầm 5 triệu" → budget = 5000000.
+- travelCompanion: "SOLO"|"COUPLE"|"FRIENDS"|"FAMILY_WITH_KIDS"|"FAMILY_WITH_ELDERLY"
+- startDate: ngày bắt đầu đi định dạng "YYYY-MM-DD" nếu người dùng có nói rõ ngày khởi hành (ví dụ: "đi ngày 20/10/2026", "2026-11-01"). Nếu không đề cập → null.
+- transportations: mảng các phương tiện, chỉ dùng: "PLANE"|"CAR"|"TRAIN"|"MOTORBIKE"|"BUS"|"WALK"
+- arrivalTime: giờ đến nơi ngày đầu, định dạng "HH:mm" (ví dụ: "10:30"). Trích xuất từ câu như "bay đến lúc 10h30", "tàu đến 14:00", "đến nơi khoảng 9h".
+- returnDepartureTime: giờ chuyến bay/tàu/xe về ngày cuối, định dạng "HH:mm". Trích xuất từ câu như "bay về lúc 18h", "tàu về 15:00", "chuyến bay về 20h".`,
+    },
+    {
+      role: 'user',
+      content: `Đây là lịch sử chat giữa người dùng và AI trợ lý du lịch:\n\n${chatHistory}\n\nHãy trích xuất thông tin du lịch từ cuộc hội thoại trên.`,
+    },
+  ];
+}
+
+// ─── Prompt B — Generate Trip Itinerary ──────────────────────────────────────
+
+function buildGenerateTripPrompt(
+  dto: GenerateTripDto,
+  selectedPlaces?: Array<{ name: string; formattedAddress?: string | null; types?: string | null }>,
+  groundedPlaces?: Array<{ name: string; formattedAddress?: string | null; types?: string | null }>,
+): ChatMessage[] {
+  const companion: Record<string, string> = {
+    SOLO: 'Đi một mình',
+    COUPLE: 'Cặp đôi',
+    FRIENDS: 'Nhóm bạn bè',
+    FAMILY_WITH_KIDS: 'Gia đình có trẻ nhỏ',
+    FAMILY_WITH_ELDERLY: 'Gia đình có người lớn tuổi',
+  };
+  const transport: Record<string, string> = {
+    PLANE: 'Máy bay', CAR: 'Ô tô', TRAIN: 'Tàu hỏa',
+    MOTORBIKE: 'Xe máy', BUS: 'Xe buýt', WALK: 'Đi bộ',
+  };
+
+  const companionText = dto.travelCompanion ? companion[dto.travelCompanion] ?? dto.travelCompanion : 'Không xác định';
+  const transportText = dto.transportations?.map(t => transport[t] ?? t).join(', ') ?? 'Không xác định';
+  const budgetText = dto.budget ? `${(dto.budget / 1000000).toFixed(1)} triệu VNĐ` : 'Không giới hạn';
+  const interestsText = dto.interests?.join(', ') ?? 'Đa dạng';
+  const startDateText = dto.startDate ?? 'Chưa xác định';
+
+  // ── Dynamic first-day / last-day scheduling rules ──
+  const hasPlane = dto.transportations?.includes('PLANE') ?? false;
+
+  let firstDayRule: string;
+  if (dto.arrivalTime) {
+    // User provides exact arrival time → start ~1h after (transfer from airport/station)
+    firstDayRule = `Ngày đầu tiên: Người dùng đến nơi lúc ${dto.arrivalTime}. Tính thêm ~60 phút di chuyển từ sân bay/ga/bến xe, hoạt động đầu tiên bắt đầu sau khoảng thời gian này. NGOẠI LỆ giờ ăn: Nếu giờ đến nơi đã qua khung giờ bữa ăn nào (ví dụ đến nơi sau 08:30 bỏ bữa sáng, sau 13:00 bỏ bữa trưa), TUYỆT ĐỐI KHÔNG xếp bữa ăn đó mà chuyển thẳng sang hoạt động kế tiếp phù hợp thực tế.`;
+  } else if (hasPlane) {
+    firstDayRule = `Ngày đầu tiên: Đi máy bay nhưng CHƯA BIẾT giờ đến → mặc định bắt đầu từ 10:00-11:00 (sau khi bay + di chuyển từ sân bay). Bỏ bữa sáng, bắt đầu từ tham quan sáng hoặc bữa trưa.`;
+  } else {
+    firstDayRule = `Ngày đầu tiên: Không đi máy bay → bắt đầu từ 07:00-08:00 với bữa sáng như bình thường.`;
+  }
+
+  let lastDayRule: string;
+  if (dto.returnDepartureTime) {
+    // User provides return flight/train departure time → activities must end 2-2.5h prior (check-in + transfer)
+    lastDayRule = `Ngày cuối cùng: Chuyến bay/tàu/xe về khởi hành lúc ${dto.returnDepartureTime}. Cần có mặt làm thủ tục và tính thời gian di chuyển, do đó TOÀN BỘ hoạt động của ngày cuối PHẢI KẾT THÚC trước ${dto.returnDepartureTime} ít nhất 2 đến 2.5 tiếng. Bỏ qua các hoạt động và bữa ăn sau mốc này (ví dụ: nếu bay về lúc 14:00 → kết thúc trước 11:30-12:00, không xếp hoạt động chiều/tối).`;
+  } else if (hasPlane) {
+    lastDayRule = `Ngày cuối cùng: Đi máy bay nhưng CHƯA BIẾT giờ bay về → mặc định kết thúc trước 15:00-16:00 để kịp ra sân bay. Bỏ hoạt động tối.`;
+  } else {
+    lastDayRule = `Ngày cuối cùng: Không đi máy bay → kết thúc trước 16:00-17:00 để còn di chuyển về.`;
+  }
+
+  let selectedPlacesSection = '';
+  if (selectedPlaces && selectedPlaces.length > 0) {
+    const list = selectedPlaces
+      .map((p, idx) => {
+        const details = [p.types, p.formattedAddress].filter(Boolean).join(', ');
+        return `${idx + 1}. ${p.name}${details ? ` (${details})` : ''}`;
+      })
+      .join('\n');
+    selectedPlacesSection = `
+ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH (BẮT BUỘC ĐƯA VÀO LỊCH TRÌNH):
+${list}
+
+QUY TẮC CHO ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH:
+- TẤT CẢ các địa điểm trên PHẢI xuất hiện trong lịch trình, phân bổ vào ngày và khung giờ phù hợp nhất (ví dụ: điểm tham quan vào ban ngày, quán ăn vào khung giờ ăn uống).
+- Trong trường "aiPlaceName", BẮT BUỘC giữ nguyên tên chính xác như đã liệt kê ở trên.
+`;
+  }
+
+  let groundedPlacesSection = '';
+  if (groundedPlaces && groundedPlaces.length > 0) {
+    const list = groundedPlaces
+      .map((p, idx) => {
+        const details = [p.types, p.formattedAddress].filter(Boolean).join(', ');
+        return `[G${idx + 1}] ${p.name}${details ? ` (${details})` : ''}`;
+      })
+      .join('\n');
+    groundedPlacesSection = `
+DANH SÁCH ĐỊA ĐIỂM THỰC TẾ ĐÃ XÁC MINH TRÊN GOOGLE MAPS TẠI ${dto.destination ?? 'ĐIỂM ĐẾN'}:
+${list}
+
+QUY TẮC BẮT BUỘC VỀ ĐỊA ĐIỂM (CHỐNG BỊA ĐẶT ĐỊA DANH / HALLUCINATION):
+1. Ưu tiên cao nhất: Chọn các địa điểm từ danh sách trên để đưa vào từng bữa ăn, điểm tham quan, cà phê, hoạt động.
+2. TUYỆT ĐỐI KHÔNG tự bịa ra tên quán ăn, nhà hàng, quán cà phê hoặc địa điểm không có thật (như tên ghép mơ hồ, không tồn tại ngoài đời).
+3. "aiPlaceName" PHẢI ghi chính xác tên địa điểm thực tế (ví dụ đúng tên trong danh sách hoặc các danh thắng lớn có thật 100% tại địa phương).
+4. KHÔNG ĐƯỢC ghi chung chung như "Quán ăn địa phương", "Ăn trưa hải sản", "Quán cafe ngắm cảnh", "Chợ đêm". Phải có tên thương hiệu / cơ sở kinh doanh cụ thể.
+`;
+  }
+
+  return [
+    {
+      role: 'system',
+      content: `Bạn là WeGo AI — hệ thống lên lịch trình du lịch chuyên nghiệp tại Việt Nam.
+
+THÔNG TIN CHUYẾN ĐI:
+- Điểm đến: ${dto.destination ?? 'Chưa xác định'}
+- Số ngày: ${dto.numberOfDays ?? 3}
+- Số người: ${dto.numberOfPeople ?? 2}
+- Ngân sách: ${budgetText}
+- Đi cùng: ${companionText}
+- Phương tiện: ${transportText}
+- Sở thích: ${interestsText}
+- Ngày bắt đầu: ${startDateText}
+- Giờ đến nơi ngày đầu: ${dto.arrivalTime ?? 'Chưa xác định'}
+- Giờ bay/tàu về ngày cuối: ${dto.returnDepartureTime ?? 'Chưa xác định'}
+${selectedPlacesSection}
+${groundedPlacesSection}
+LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác:
+{
+  "days": [
+    {
+      "dayNumber": 1,
+      "title": "Ngày 1: [Chủ đề ngày]",
+      "places": [
+        {
+          "orderIndex": 0,
+          "aiPlaceName": "Tên địa điểm cụ thể",
+          "aiDescription": "Mô tả ngắn 1-2 câu",
+          "arrivalTime": "08:00",
+          "duration": 90,
+          "estimatedCost": 150000,
+          "transportation": "Phương tiện di chuyển đến đây"
+        }
+      ]
+    }
+  ]
+}
+
+QUY TẮC BẮT BUỘC:
+1. Mỗi ngày có 4-6 địa điểm, xen kẽ hợp lý giữa ĂN UỐNG và THAM QUAN.
+2. KHUNG GIỜ BẮT BUỘC (QUAN TRỌNG NHẤT):
+   - Bữa sáng: 07:00 – 08:30 (ăn sáng PHẢI bắt đầu trong khoảng này)
+   - Tham quan sáng: 09:00 – 11:30
+   - Bữa trưa: 11:30 – 13:00 (ăn trưa PHẢI bắt đầu trong khoảng này)
+   - Tham quan chiều: 13:30 – 17:30
+   - Bữa tối: 18:00 – 19:30 (ăn tối PHẢI bắt đầu trong khoảng này)
+   - Hoạt động tối (tùy chọn): 20:00 – 22:00
+   - TUYỆT ĐỐI KHÔNG sắp bữa ăn ngoài khung giờ trên (ví dụ: ăn lúc 15:00 hoặc 03:00 là SAI). Ngoại lệ: Xem quy tắc 6 & 7 để bỏ các bữa ăn không khả thi trong ngày đầu và ngày cuối.
+3. THỜI LƯỢNG & TỐI ƯU CUNG ĐƯỜNG DI CHUYỂN:
+   - Gom các địa điểm CÙNG KHU VỰC ĐỊA LÝ vào cùng 1 ngày/buổi (Ví dụ Phú Quốc: Bắc đảo ngày 1, Nam đảo ngày 2, Trung tâm Dương Đông ngày 3). TUYỆT ĐỐI KHÔNG xếp sáng Bắc Đảo - trưa Nam Đảo - chiều Bắc Đảo (chạy qua chạy lại 40-50km là vô lý!).
+   - Mỗi bữa ăn: 60-90 phút. Điểm tham quan/vui chơi lớn (như VinWonders, Bà Nà Hills, Safari): 180-240 phút. Điểm tham quan nhẹ/ngắm cảnh: 60-90 phút.
+   - Thời gian di chuyển: Giữa các điểm gần nhau trong cùng cụm: 15-20 phút. Giữa các cụm xa hơn: 35-50 phút.
+   - arrivalTime của điểm sau = arrivalTime trước + duration trước + thời gian di chuyển thực tế. Các arrivalTime trong ngày PHẢI tăng dần liên tục theo orderIndex.
+4. QUY TẮC CHI PHÍ & NGÂN SÁCH:
+   - Trường "estimatedCost" chỉ cần ước lượng thô tượng trưng, hệ thống phía máy chủ sẽ tự động chuẩn hóa và tính lại chính xác chi phí thực tế cho cả đoàn ${dto.numberOfPeople ?? 2} người dựa trên loại hình địa điểm.
+   - Phân bổ ngân sách tổng thể: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10% (trong khoảng ngân sách dự kiến ${budgetText}).
+5. ${firstDayRule}
+6. ${lastDayRule}
+
+QUY TẮC THEO ĐỐI TƯỢNG:
+- FAMILY_WITH_KIDS: Tránh bar/pub/nightlife. Ưu tiên công viên, bảo tàng, khu vui chơi. Thêm thời gian nghỉ ngơi.
+- FAMILY_WITH_ELDERLY: Tránh leo núi/hoạt động nặng. Di chuyển ngắn. Nghỉ trưa dài hơn. Ưu tiên di chuyển bằng ô tô/taxi.
+- COUPLE: Ưu tiên quán cafe lãng mạn, nhà hàng view đẹp, hoạt động trải nghiệm đôi.
+- FRIENDS: Có thể thêm nightlife, quán nhậu, hoạt động nhóm.
+- SOLO: Linh hoạt, có thể thêm homestay, giao lưu, khám phá bản địa.
+
+QUY TẮC PHƯƠNG TIỆN & CHI PHÍ ĐI LẠI:
+- Ưu tiên phương tiện người dùng đã chọn: ${transportText}.
+- Ghi rõ phương tiện cụ thể trong trường "transportation" (ví dụ: "Taxi / Grab 4 chỗ (~15 phút, ~80.000đ)", "Thuê xe máy di chuyển 5km (~10 phút)", "Xe buýt VinBus miễn phí").
+
+ĐỊA ĐIỂM:
+- Gợi ý địa điểm CÓ THẬT, NỔI TIẾNG tại ${dto.destination ?? 'điểm đến'}.
+- aiPlaceName phải là TÊN CỤ THỂ (ví dụ: "Phở Thìn Lò Đúc", "Bà Nà Hills", "Chợ Hàn"), KHÔNG ĐƯỢC ghi chung chung ("Quán ăn", "Cafe").
+- aiDescription ngắn gọn 1-2 câu: đặc trưng + tip thực tế.`,
+    },
+    {
+      role: 'user',
+      content: `Hãy tạo lịch trình ${dto.numberOfDays ?? 3} ngày tại ${dto.destination ?? 'Việt Nam'} cho ${dto.numberOfPeople ?? 2} người, ngân sách ${budgetText}, đi cùng ${companionText}, phương tiện chính: ${transportText}. Sở thích: ${interestsText}.`,
+    },
+  ];
+}
+
+// ─── Service ────────────────────────────────────────────────────────────────
+
+@Injectable()
+export class AiTripPlannerService {
+  private readonly logger = new Logger(AiTripPlannerService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly groqService: GroqService,
+    private readonly placesService: PlacesService,
+  ) {}
+
+  // ─── Credit ─────────────────────────────────────────────────────────────────
+
+  /**
+   * Atomic credit deduction — chống race condition (TOCTOU).
+   * Dùng `updateMany` với điều kiện `gte` để đảm bảo chỉ 1 request thắng.
+   */
+  async holdCredit(userId: number, action: CreditAction): Promise<boolean> {
+    const cost = CREDIT_COSTS[action];
+    if (cost === 0) return true;
+
+    const result = await this.prisma.user.updateMany({
+      where: { id: userId, remainingTrips: { gte: cost } },
+      data: { remainingTrips: { decrement: cost } },
+    });
+
+    return result.count > 0;
+  }
+
+  // ─── build-trip-draft ────────────────────────────────────────────────────────
+
+  /**
+   * Chat → Form bridge (Prompt A).
+   * 1. Nếu `Conversation.extractedDestination` đã cache → dùng luôn, skip Groq.
+   * 2. Nếu chưa → gọi Groq nhẹ extract context → lưu vào extracted*.
+   * 3. Merge `selectedPlaceIds` từ DTO + `suggestedPlaces` từ message.
+   * 4. Trả TripDraftResponse cho FE pre-fill form.
+   */
+  async buildTripDraft(conversationId: number, dto: BuildTripDraftDto) {
+    const conversation = await this.prisma.conversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      include: {
+        messages: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    // 1. Lấy targetMessage để collect suggestedPlaces
+    const targetMessage = dto.messageId
+      ? conversation.messages.find((m) => m.id === dto.messageId)
+      : null;
+
+    // 2. Cache hit → skip Groq
+    let extracted: {
+      destination: string | null;
+      budget: number | null;
+      interests: string[] | null;
+      numberOfDays: number | null;
+      numberOfPeople: number | null;
+      travelCompanion: string | null;
+      startDate?: string | null;
+      arrivalTime: string | null;
+      returnDepartureTime: string | null;
+      suggestedPlaceNames: string[];
+    };
+
+    if (conversation.extractedDestination) {
+      this.logger.debug(`[build-trip-draft] Cache hit for conversation #${conversationId}`);
+      extracted = {
+        destination: conversation.extractedDestination,
+        budget: conversation.extractedBudget,
+        interests: null,
+        numberOfDays: null,
+        numberOfPeople: null,
+        travelCompanion: null,
+        startDate: null,
+        arrivalTime: null,
+        returnDepartureTime: null,
+        suggestedPlaceNames: [],
+      };
+    } else {
+      // 3. Gọi Groq Prompt A
+      this.logger.debug(`[build-trip-draft] Cache miss — calling Groq for conversation #${conversationId}`);
+      const prompt = buildExtractContextPrompt(conversation.messages);
+      const raw = await this.groqService.jsonCompletion(prompt, 0.2);
+
+      extracted = {
+        destination: (raw['destination'] as string | null) ?? null,
+        budget: (raw['budget'] as number | null) ?? null,
+        interests: (raw['interests'] as string[] | null) ?? null,
+        numberOfDays: (raw['numberOfDays'] as number | null) ?? null,
+        numberOfPeople: (raw['numberOfPeople'] as number | null) ?? null,
+        travelCompanion: (raw['travelCompanion'] as string | null) ?? null,
+        startDate: (raw['startDate'] as string | null) ?? null,
+        arrivalTime: (raw['arrivalTime'] as string | null) ?? null,
+        returnDepartureTime: (raw['returnDepartureTime'] as string | null) ?? null,
+        suggestedPlaceNames: (raw['suggestedPlaceNames'] as string[]) ?? [],
+      };
+
+      // Lưu cache vào Conversation
+      await this.prisma.conversation.update({
+        where: { id: conversationId },
+        data: {
+          extractedDestination: extracted.destination,
+          extractedBudget: extracted.budget,
+          extractedCategory: extracted.interests?.join(', ') ?? null,
+        },
+      });
+    }
+
+    // 4. Merge selectedPlaceIds từ DTO + suggestedPlaces từ messages
+    const dtoPlaceIds: string[] = dto.selectedPlaceIds ?? [];
+    const messagePlaceIds: string[] = [];
+
+    const candidateMessages = targetMessage?.suggestedPlaces
+      ? [targetMessage]
+      : conversation.messages.filter((m) => m.suggestedPlaces);
+
+    for (const msg of candidateMessages) {
+      if (msg.suggestedPlaces) {
+        const suggestedArr = msg.suggestedPlaces as Array<{
+          placeCacheId?: number;
+          googlePlaceId?: string;
+          name?: string;
+        }>;
+        for (const sp of suggestedArr) {
+          if (sp.googlePlaceId) messagePlaceIds.push(sp.googlePlaceId);
+        }
+      }
+    }
+
+    // Dedup
+    const mergedPlaceIds = [...new Set([...dtoPlaceIds, ...messagePlaceIds])];
+
+    return {
+      destination: extracted.destination,
+      budget: extracted.budget,
+      interests: extracted.interests,
+      numberOfDays: extracted.numberOfDays,
+      numberOfPeople: extracted.numberOfPeople,
+      travelCompanion: extracted.travelCompanion,
+      startDate: extracted.startDate ?? null,
+      arrivalTime: extracted.arrivalTime,
+      returnDepartureTime: extracted.returnDepartureTime,
+      suggestedPlaceNames: extracted.suggestedPlaceNames,
+      selectedPlaceIds: mergedPlaceIds,
+    };
+  }
+
+  // ─── generateTripItinerary (Prompt B pipeline) ──────────────────────────────
+
+  /**
+   * Pipeline sinh lịch trình AI:
+   * 1. Gọi Groq Prompt B → nhận JSON lịch trình
+   * 2. Parse → Insert TripDay + TripPlace
+   * 3. Chuyển Trip → DRAFT
+   * Nếu lỗi → GENERATION_FAILED + refund credit
+   */
+  async generateTripItinerary(tripId: number, dto: GenerateTripDto): Promise<void> {
+    try {
+      this.logger.log(`[generate] Trip #${tripId} — calling Groq Prompt B...`);
+
+      // 0. Resolve selectedPlaceIds từ PlaceCache nếu có
+      let selectedPlaces: Array<{
+        id: number;
+        googlePlaceId: string;
+        name: string;
+        formattedAddress?: string | null;
+        types?: string | null;
+      }> = [];
+
+      if (dto.selectedPlaceIds && dto.selectedPlaceIds.length > 0) {
+        selectedPlaces = await this.prisma.placeCache.findMany({
+          where: {
+            googlePlaceId: { in: dto.selectedPlaceIds },
+          },
+          select: {
+            id: true,
+            googlePlaceId: true,
+            name: true,
+            formattedAddress: true,
+            types: true,
+          },
+        });
+        this.logger.log(
+          `[generate] Trip #${tripId} — resolved ${selectedPlaces.length}/${dto.selectedPlaceIds.length} selected places from PlaceCache`,
+        );
+      }
+
+      // 0.5. Google Grounding: Pre-fetch real places từ Google Places theo điểm đến
+      let groundedPlaces: Array<{
+        id: number;
+        googlePlaceId: string;
+        name: string;
+        formattedAddress?: string | null;
+        types?: string | null;
+      }> = [];
+
+      const dest = dto.destination?.trim();
+      if (dest) {
+        try {
+          const searchQueries = [
+            `địa điểm du lịch tham quan ${dest}`,
+            `quán ăn ngon đặc sản ${dest}`,
+            `nhà hàng hải sản ${dest}`,
+            `quán cafe view đẹp ${dest}`,
+          ];
+
+          // Thêm query theo sở thích nếu có
+          if (dto.interests && dto.interests.length > 0) {
+            const interestTag = dto.interests.slice(0, 2).join(' ');
+            searchQueries.push(`${interestTag} ${dest}`);
+          }
+
+          this.logger.log(`[generate] Pre-fetching real Google Places for destination: "${dest}" with ${searchQueries.length} queries...`);
+
+          const searchResults = await Promise.allSettled(
+            searchQueries.map((query) => this.placesService.search(query, 8)),
+          );
+
+          const groundedMap = new Map<number, typeof groundedPlaces[0]>();
+          for (const res of searchResults) {
+            if (res.status === 'fulfilled' && res.value?.data) {
+              for (const p of res.value.data) {
+                if (!groundedMap.has(p.id)) {
+                  groundedMap.set(p.id, {
+                    id: p.id,
+                    googlePlaceId: p.googlePlaceId,
+                    name: p.name,
+                    formattedAddress: p.formattedAddress,
+                    types: Array.isArray(p.types) ? p.types.join(', ') : p.types,
+                  });
+                }
+              }
+            }
+          }
+
+          groundedPlaces = Array.from(groundedMap.values()).slice(0, 18);
+          this.logger.log(`[generate] Successfully grounded ${groundedPlaces.length} real places from Google Maps for "${dest}"`);
+        } catch (groundErr: any) {
+          this.logger.warn(`[generate] Pre-fetching grounded places failed: ${groundErr.message}. Continuing with fallback.`);
+        }
+      }
+
+      // Tất cả pool địa điểm thực tế đã biết (selected + grounded)
+      const allKnownPlaces = [...selectedPlaces];
+      for (const gp of groundedPlaces) {
+        if (!allKnownPlaces.some((p) => p.id === gp.id || p.googlePlaceId === gp.googlePlaceId)) {
+          allKnownPlaces.push(gp);
+        }
+      }
+
+      // 1. Gọi Groq
+      const prompt = buildGenerateTripPrompt(dto, selectedPlaces, groundedPlaces);
+      const raw = await this.groqService.jsonCompletion(prompt, 0.3);
+
+      const days = raw['days'] as Array<{
+        dayNumber: number;
+        title: string;
+        places: Array<{
+          orderIndex: number;
+          aiPlaceName: string;
+          aiDescription: string;
+          arrivalTime?: string;
+          duration?: number;
+          estimatedCost?: number;
+          transportation?: string;
+        }>;
+      }>;
+
+      if (!days || !Array.isArray(days) || days.length === 0) {
+        throw new Error('Groq trả về JSON không hợp lệ (thiếu days)');
+      }
+
+      this.logger.log(`[generate] Trip #${tripId} — received ${days.length} days from AI`);
+
+      // 2. Insert TripDay + TripPlace trong transaction
+      await this.prisma.$transaction(async (tx) => {
+        for (const day of days) {
+          let dayStartTime: Date | null = null;
+          if (day.places && Array.isArray(day.places) && day.places.length > 0 && day.places[0].arrivalTime) {
+            const match = String(day.places[0].arrivalTime).match(/(\d{1,2}):(\d{2})/);
+            if (match) {
+              dayStartTime = new Date(`2027-01-01T${match[1].padStart(2, '0')}:${match[2]}:00+07:00`);
+            }
+          }
+
+          const tripDay = await tx.tripDay.create({
+            data: {
+              tripId,
+              dayNumber: day.dayNumber,
+              title: day.title,
+              dayStartTime: dayStartTime ?? new Date('2027-01-01T08:00:00+07:00'),
+              dismissedMealWarnings: [],
+            },
+          });
+
+          if (day.places && Array.isArray(day.places)) {
+            for (const place of day.places) {
+              const aiRawName = (place.aiPlaceName ?? '').trim();
+              const aiNorm = stripDiacritics(aiRawName);
+
+              // 1. Match trong pool known places (selected + grounded từ Google)
+              let matchedPlace = allKnownPlaces.find((kp) => {
+                const kpNorm = stripDiacritics(kp.name ?? '');
+                return (
+                  kpNorm === aiNorm ||
+                  kpNorm.includes(aiNorm) ||
+                  aiNorm.includes(kpNorm)
+                );
+              });
+
+              let placeCacheId: number | null = matchedPlace ? matchedPlace.id : null;
+              let isVerified = !!matchedPlace;
+
+              let matchedTypes: string | null = matchedPlace?.types ?? null;
+
+              // 2. Nếu chưa match trong grounded pool, query DB PlaceCache xem có sẵn không
+              if (!placeCacheId && aiNorm.length >= 3) {
+                const dbMatch = await tx.placeCache.findFirst({
+                  where: {
+                    searchText: { contains: aiNorm },
+                    businessStatus: { not: 'CLOSED_PERMANENTLY' },
+                  },
+                  select: { id: true, name: true, types: true },
+                });
+                if (dbMatch) {
+                  placeCacheId = dbMatch.id;
+                  matchedTypes = dbMatch.types ?? null;
+                  isVerified = true;
+                }
+              }
+
+              // 3. Fallback: Nếu vẫn chưa có trong PlaceCache, thử tìm kiếm nhanh bằng PlacesService nếu tên có vẻ thật
+              if (!placeCacheId && aiRawName.length >= 3 && dest) {
+                try {
+                  const quickSearch = await this.placesService.search(`${aiRawName} ${dest}`, 1);
+                  if (quickSearch?.data && quickSearch.data.length > 0) {
+                    const top = quickSearch.data[0];
+                    const topNorm = stripDiacritics(top.name);
+                    // Chỉ link nếu tên trả về tương đối khớp (tránh link bừa địa điểm khác hoàn toàn)
+                    if (topNorm.includes(aiNorm) || aiNorm.includes(topNorm)) {
+                      placeCacheId = top.id;
+                      matchedTypes = Array.isArray(top.types) ? top.types.join(', ') : (top.types ?? null);
+                      isVerified = true;
+                    }
+                  }
+                } catch {
+                  // ignore search error during generation
+                }
+              }
+
+              // 4. Override chi phí thực tế theo loại hình địa điểm (Type-based cost config)
+              // Không để LLM tự tính tiền, mà tính chuẩn hóa cho cả đoàn (số người)
+              const finalEstimatedCost = estimateCostForType(
+                matchedTypes,
+                dto.numberOfPeople ?? 2,
+                place.aiPlaceName ?? '',
+              );
+
+              await tx.tripPlace.create({
+                data: {
+                  tripDayId: tripDay.id,
+                  tripId,
+                  orderIndex: place.orderIndex ?? 0,
+                  placeCacheId,
+                  aiPlaceName: place.aiPlaceName,
+                  aiDescription: place.aiDescription,
+                  arrivalTime: place.arrivalTime ? new Date(`2027-01-01T${place.arrivalTime}:00+07:00`) : null,
+                  duration: place.duration ?? null,
+                  estimatedCost: finalEstimatedCost,
+                  transportation: place.transportation ?? null,
+                  isVerified,
+                },
+              });
+            }
+          }
+        }
+
+        // 3. Chuyển trip → DRAFT
+        await tx.trip.update({
+          where: { id: tripId },
+          data: { status: 'DRAFT' },
+        });
+      }, {
+        maxWait: 15000,
+        timeout: 60000,
+      });
+
+      this.logger.log(`[generate] Trip #${tripId} → DRAFT (${days.length} days, AI pipeline grounded with Google Places)`);
+
+      // Log AI recommendation
+      await this.prisma.aIRecommendationLog.create({
+        data: {
+          userId: (await this.prisma.trip.findUnique({ where: { id: tripId } }))!.userId,
+          tripId,
+          action: 'GENERATE_TRIP',
+          prompt: JSON.stringify(dto),
+          response: JSON.stringify(raw),
+          success: true,
+        },
+      });
+    } catch (err: any) {
+      this.logger.error(`[generate] Trip #${tripId} → GENERATION_FAILED: ${err.message}`);
+
+      await this.prisma.trip.update({
+        where: { id: tripId },
+        data: { status: 'GENERATION_FAILED' },
+      });
+
+      // Refund credit
+      const trip = await this.prisma.trip.findUnique({ where: { id: tripId } });
+      if (trip) {
+        await this.prisma.user.update({
+          where: { id: trip.userId },
+          data: { remainingTrips: { increment: 1 } },
+        });
+        this.logger.log(`[generate] Refunded 1 credit to user #${trip.userId}`);
+      }
+
+      // Log failure
+      await this.prisma.aIRecommendationLog.create({
+        data: {
+          userId: trip?.userId ?? 0,
+          tripId,
+          action: 'GENERATE_TRIP',
+          prompt: JSON.stringify(dto),
+          success: false,
+          errorMessage: err.message,
+        },
+      });
+    }
+  }
+}
