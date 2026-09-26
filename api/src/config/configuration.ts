@@ -57,6 +57,16 @@ export interface AppConfig {
     model: string;
     baseUrl: string;
   };
+  payos: {
+    clientId: string;
+    apiKey: string;
+    checksumKey: string;
+    returnUrl: string;
+    cancelUrl: string;
+    baseUrl: string;
+    paymentTtlMinutes: number;
+    timeoutMs: number;
+  };
 }
 
 export default (): AppConfig => {
@@ -117,6 +127,16 @@ export default (): AppConfig => {
       apiKey: process.env.GROQ_API_KEY ?? '',
       model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
       baseUrl: 'https://api.groq.com/openai/v1',
+    },
+    payos: {
+      clientId: process.env.PAYOS_CLIENT_ID ?? '',
+      apiKey: process.env.PAYOS_API_KEY ?? '',
+      checksumKey: process.env.PAYOS_CHECKSUM_KEY ?? '',
+      returnUrl: process.env.PAYOS_RETURN_URL ?? '',
+      cancelUrl: process.env.PAYOS_CANCEL_URL ?? '',
+      baseUrl: process.env.PAYOS_BASE_URL ?? 'https://api-merchant.payos.vn',
+      paymentTtlMinutes: parseInt(process.env.PAYOS_PAYMENT_TTL_MINUTES ?? '15', 10),
+      timeoutMs: parseInt(process.env.PAYOS_TIMEOUT_MS ?? '10000', 10),
     },
   };
 };

@@ -7,6 +7,8 @@ import { AuthModule } from './modules/auth/auth.module';
 import { CommunityModule } from './modules/community/community.module';
 import { HealthModule } from './modules/health/health.module';
 import { PlacesModule } from './modules/places/places.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { UploadModule } from './modules/upload/upload.module';
 import { UsersModule } from './modules/users/users.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -41,6 +43,8 @@ import { TripsModule } from './modules/trips/trips.module';
     ReviewsModule,
     TripsModule,
     AiModule,
+    NotificationsModule,
+    PaymentsModule,
     UsersModule,
     UploadModule,
   ],
