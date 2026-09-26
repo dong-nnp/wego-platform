@@ -1,0 +1,129 @@
+import { BadRequestException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { PaymentStatus } from '@prisma/client';
+
+import { PrismaService } from '../../prisma/prisma.service';
+import { PayosGateway } from './payos.gateway';
+import { PaymentsService } from './payments.service';
+
+describe('PaymentsService webhook processing', () => {
+  let service: PaymentsService;
+  let prisma: {
+    payment: { findUnique: jest.Mock; updateMany: jest.Mock };
+    user: { update: jest.Mock };
+    tripQuotaLog: { create: jest.Mock };
+    $transaction: jest.Mock;
+  };
+  let payos: { verifyWebhook: jest.Mock };
+
+  const webhook = {
+    code: '00',
+    desc: 'success',
+    success: true,
+    signature: 'signed',
+    data: {
+      orderCode: 12345678901234,
+      amount: 3000,
+      description: '4FR5HUGNF',
+      accountNumber: '12345678',
+      reference: 'BANK-REFERENCE',
+      transactionDateTime: '2026-09-26 20:00:00',
+      currency: 'VND',
+      paymentLinkId: 'payos-link-id',
+      code: '00',
+      desc: 'success',
+    },
+  };
+
+  const pendingPayment = {
+    id: 7,
+    userId: 2,
+    status: PaymentStatus.PENDING,
+    amount: { toNumber: () => 3000 },
+    tripPackage: { tripCount: 5 },
+  };
+
+  beforeEach(() => {
+    prisma = {
+      payment: {
+        findUnique: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+      user: {
+        update: jest.fn().mockResolvedValue({ remainingTrips: 8 }),
+      },
+      tripQuotaLog: {
+        create: jest.fn().mockResolvedValue({}),
+      },
+      $transaction: jest.fn(async (callback: (tx: typeof prisma) => unknown) => callback(prisma)),
+    };
+    payos = { verifyWebhook: jest.fn().mockReturnValue(webhook) };
+    service = new PaymentsService(
+      prisma as unknown as PrismaService,
+      payos as unknown as PayosGateway,
+      {
+        getOrThrow: jest.fn().mockReturnValue({
+          returnUrl: 'http://localhost/success',
+          cancelUrl: 'http://localhost/cancel',
+          paymentTtlMinutes: 15,
+        }),
+      } as unknown as ConfigService,
+    );
+  });
+
+  it('atomically completes a payment and grants its trip quota', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce({ providerPaymentId: 'payos-link-id' })
+      .mockResolvedValueOnce(pendingPayment);
+
+    await expect(service.handleWebhook(webhook)).resolves.toEqual({
+      success: true,
+      processed: true,
+    });
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: 7 }),
+        data: expect.objectContaining({ status: PaymentStatus.SUCCESS }),
+      }),
+    );
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { remainingTrips: { increment: 5 } } }),
+    );
+    expect(prisma.tripQuotaLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ beforeTrips: 3, changeTrips: 5, afterTrips: 8 }),
+    });
+  });
+
+  it('does not grant quota again for a duplicate successful webhook', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce({ providerPaymentId: 'payos-link-id' })
+      .mockResolvedValueOnce({ ...pendingPayment, status: PaymentStatus.SUCCESS });
+
+    await expect(service.handleWebhook(webhook)).resolves.toEqual({
+      success: true,
+      processed: false,
+    });
+    expect(prisma.payment.updateMany).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.tripQuotaLog.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a signed webhook whose amount differs from the database order', async () => {
+    prisma.payment.findUnique
+      .mockResolvedValueOnce({ providerPaymentId: 'payos-link-id' })
+      .mockResolvedValueOnce({ ...pendingPayment, amount: { toNumber: () => 4000 } });
+
+    await expect(service.handleWebhook(webhook)).rejects.toThrow(BadRequestException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges the signed sample webhook used by payOS during URL confirmation', async () => {
+    prisma.payment.findUnique.mockResolvedValueOnce(null);
+
+    await expect(service.handleWebhook(webhook)).resolves.toEqual({
+      success: true,
+      processed: false,
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});

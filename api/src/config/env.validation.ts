@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -153,6 +154,40 @@ export class EnvironmentVariables {
   /** Must exactly match an "Authorized redirect URI" on the Google OAuth client — used to link Google to an already-authenticated account. */
   @IsString()
   GOOGLE_OAUTH_LINK_CALLBACK_URL: string;
+
+  @IsString()
+  @IsNotEmpty()
+  PAYOS_CLIENT_ID: string;
+
+  @IsString()
+  @IsNotEmpty()
+  PAYOS_API_KEY: string;
+
+  @IsString()
+  @IsNotEmpty()
+  PAYOS_CHECKSUM_KEY: string;
+
+  @IsUrl({ require_tld: false })
+  PAYOS_RETURN_URL: string;
+
+  @IsUrl({ require_tld: false })
+  PAYOS_CANCEL_URL: string;
+
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  PAYOS_BASE_URL: string = 'https://api-merchant.payos.vn';
+
+  @IsInt()
+  @Min(5)
+  @Max(60)
+  @IsOptional()
+  PAYOS_PAYMENT_TTL_MINUTES: number = 15;
+
+  @IsInt()
+  @Min(1000)
+  @Max(60000)
+  @IsOptional()
+  PAYOS_TIMEOUT_MS: number = 10000;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

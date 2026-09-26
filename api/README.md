@@ -37,6 +37,14 @@ GOOGLE_CLIENT_SECRET=<google client secret>
 GOOGLE_ANDROID_CLIENT_ID=<google android client id>
 GOOGLE_OAUTH_CALLBACK_URL=http://localhost:3000/api/v1/auth/google/callback
 GOOGLE_OAUTH_LINK_CALLBACK_URL=http://localhost:3000/api/v1/auth/google/link-account/callback
+PAYOS_CLIENT_ID=<payOS client id>
+PAYOS_API_KEY=<payOS api key>
+PAYOS_CHECKSUM_KEY=<payOS checksum key>
+PAYOS_RETURN_URL=http://localhost:3001/payment/success
+PAYOS_CANCEL_URL=http://localhost:3001/payment/cancel
+PAYOS_BASE_URL=https://api-merchant.payos.vn
+PAYOS_PAYMENT_TTL_MINUTES=15
+PAYOS_TIMEOUT_MS=10000
 ```
 
 Rồi chạy:
@@ -95,6 +103,28 @@ Rồi thêm `BookingModule` vào `imports` của `app.module.ts`. Trong service,
 
 DTO đặt trong `modules/<feature>/dto/`, dùng `class-validator`; `ValidationPipe`
 global sẽ tự loại bỏ field lạ và ép kiểu.
+
+## payOS payment API
+
+New accounts start with one free trip. Paid packages are seeded by database migration:
+
+| Package | Price | Trip credits |
+| --- | ---: | ---: |
+| Starter Pack | 39,000 VND | 3 |
+| Explorer Pack | 99,000 VND | 10 |
+| Group Pack | 169,000 VND | 20 |
+
+| Method | Path | Auth | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/payments/packages` | No | List active trip packages |
+| `POST` | `/api/v1/payments/payos/checkout` | Bearer | Create a checkout from `{ "tripPackageId": 1 }` |
+| `POST` | `/api/v1/payments/payos/webhook` | payOS signature | Receive payment confirmation; retry-safe |
+| `GET` | `/api/v1/payments/:id` | Bearer | Read an owned payment |
+| `POST` | `/api/v1/payments/:id/sync` | Bearer | Reconcile an owned payment with payOS |
+
+Configure the public webhook URL as
+`https://<api-host>/api/v1/payments/payos/webhook`. The amount is always loaded from the database;
+the client cannot override it. See [PAYOS_TEST_PLAN.md](PAYOS_TEST_PLAN.md) for acceptance checks.
 
 ## Database
 
