@@ -128,155 +128,240 @@ function parseItineraryAndSuggestions(
     }
   }
 
-  const lines = remainingText.split('\n');
-  const tableLines: string[] = [];
-  const introLines: string[] = [];
-  const outroLines: string[] = [];
-  let inTable = false;
-  let finishedTable = false;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
-      inTable = true;
-      tableLines.push(trimmed);
-    } else if (inTable) {
-      inTable = false;
-      finishedTable = true;
-      if (trimmed) outroLines.push(line);
-    } else if (finishedTable) {
-      outroLines.push(line);
-    } else {
-      introLines.push(line);
-    }
-  }
-
   const suggestions: ParsedSuggestionCard[] = [];
+  let introText = remainingText;
+  let outroText = '';
 
-  // 1. Parse Markdown Table if present
-  if (tableLines.length >= 3) {
-    const dataRows = tableLines.slice(2);
-    dataRows.forEach((row, idx) => {
-      const cells = row
-        .split('|')
-        .map((c) => c.trim())
-        .filter((c, i, arr) => (i > 0 && i < arr.length - 1) || c !== '');
+  // 1. Parse :::place-card ... ::: blocks
+  const placeCardRegex = /:::place-card\s*([\s\S]*?):::/gi;
+  const placeCardMatches = Array.from(remainingText.matchAll(placeCardRegex));
 
-      if (cells.length >= 2) {
-        let currentDay = '';
-        let placeRaw = '';
-        let timeRaw = '';
-        let reasonRaw = '';
+  if (placeCardMatches.length > 0) {
+    const firstMatchIdx = placeCardMatches[0].index ?? 0;
+    const lastMatch = placeCardMatches[placeCardMatches.length - 1];
+    const lastMatchEndIdx = (lastMatch.index ?? 0) + lastMatch[0].length;
 
-        if (cells.length >= 4) {
-          currentDay = cells[0].replace(/\*\*/g, '').trim();
-          placeRaw = cells[1].trim();
-          timeRaw = cells[2].trim();
-          reasonRaw = cells[3].trim();
-        } else if (cells.length === 3) {
-          placeRaw = cells[0].trim();
-          timeRaw = cells[1].trim();
-          reasonRaw = cells[2].trim();
-        } else {
-          placeRaw = cells[0].trim();
-          reasonRaw = cells[1].trim();
+    introText = remainingText.substring(0, firstMatchIdx).trim();
+    outroText = remainingText.substring(lastMatchEndIdx).trim();
+
+    placeCardMatches.forEach((m, idx) => {
+      const body = m[1];
+      const getField = (keys: string[]) => {
+        for (const k of keys) {
+          const r = new RegExp(`(?:^|\\n)\\s*${k}\\s*:\\s*([^\\n]+)`, 'i');
+          const fMatch = body.match(r);
+          if (fMatch) return fMatch[1].trim();
         }
+        return '';
+      };
 
-        let title = placeRaw.replace(/\*\*/g, '').trim();
-        let mealType = '';
-        const mealMatch = title.match(/\((bữa[^)]+|sáng|trưa|tối|chiều|cafe)\)/i);
-        if (mealMatch) {
-          mealType = mealMatch[1].trim();
-          title = title.replace(mealMatch[0], '').trim();
+      const title = getField(['name', 'tên', 'quán', 'địa điểm', 'title']) || `Gợi ý ${idx + 1}`;
+      const meal = getField(['meal', 'bữa']);
+      const time = getField(['time', 'thời gian', 'giờ']);
+      const replaceTarget = getField(['replace', 'thay thế', 'thay cho', 'thay']);
+      const description = getField(['desc', 'đặc sắc', 'lý do', 'mô tả', 'description']);
+      const price = getField(['price', 'giá', 'mức giá']);
+
+      let badge = 'GỢI Ý';
+      if (meal) {
+        badge = meal.toUpperCase();
+        if (!badge.startsWith('BỮA') && !badge.includes('CAFE')) {
+          badge = `BỮA ${badge}`;
         }
-
-        let time = '';
-        let replaceTarget = '';
-        if (timeRaw) {
-          const timeMatch = timeRaw.match(/\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}/);
-          if (timeMatch) time = timeMatch[0];
-
-          const replaceMatch = timeRaw.match(/(?:thay thế|thay cho|thay)\s+([^)]+)/i);
-          if (replaceMatch) {
-            replaceTarget = replaceMatch[1].replace(/\*\*/g, '').trim();
-          }
-        }
-
-        const badge = mealType
-          ? mealType.toUpperCase()
-          : currentDay
-          ? currentDay.toUpperCase()
-          : 'GỢI Ý';
-
-        const applyPrompt = time
-          ? `Áp dụng ${title} vào lịch trình lúc ${time}`
-          : `Áp dụng ${title} vào lịch trình`;
-
-        suggestions.push({
-          id: `sug-table-${idx}`,
-          title: title || `Địa điểm ${idx + 1}`,
-          badge,
-          mealType,
-          time,
-          replaceTarget,
-          description: reasonRaw.replace(/\*\*/g, '') || 'Địa điểm hấp dẫn cho chuyến đi của bạn.',
-          rating: 4.7 + ((idx % 3) * 0.1),
-          imageUrl: FOOD_PHOTOS[idx % FOOD_PHOTOS.length],
-          applyPrompt,
-        });
+      } else if (time.toLowerCase().includes('sáng')) {
+        badge = 'BỮA SÁNG';
+      } else if (time.toLowerCase().includes('trưa')) {
+        badge = 'BỮA TRƯA';
+      } else if (time.toLowerCase().includes('tối')) {
+        badge = 'BỮA TỐI';
       }
+
+      suggestions.push({
+        id: `sug-card-${idx}`,
+        title,
+        badge,
+        mealType: meal,
+        time,
+        replaceTarget,
+        description: description || 'Địa điểm ẩm thực hấp dẫn gợi ý cho bạn.',
+        price,
+        rating: 4.8,
+        imageUrl: FOOD_PHOTOS[idx % FOOD_PHOTOS.length],
+        applyPrompt: `Áp dụng ${title} vào lịch trình`,
+      });
     });
   }
 
-  // 2. Parse Section Bullet Cards (### [Tên quán]) if no table
+  // 2. Parse Markdown Table if present and no place-cards
   if (suggestions.length === 0) {
-    const sectionRegex = /(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?([^\n*#]+)(?:\*\*|#*)\n([\s\S]*?)(?=(?:###|\*\*\s*\d+[\.\)]|$))/g;
-    let match;
-    let sIdx = 0;
-    while ((match = sectionRegex.exec(remainingText)) !== null) {
-      const rawTitle = match[1].trim();
-      const rawBody = match[2].trim();
-      if (!rawTitle || rawTitle.toLowerCase().includes('gợi ý')) continue;
+    const lines = remainingText.split('\n');
+    const tableLines: string[] = [];
+    let tableStartIndex = -1;
+    let tableEndIndex = -1;
 
-      let time = '';
-      let replaceTarget = '';
-      let description = '';
-      let price = '';
-      let badge = 'PHỔ BIẾN';
+    lines.forEach((line, lineIdx) => {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+        if (tableStartIndex === -1) tableStartIndex = lineIdx;
+        tableEndIndex = lineIdx;
+        tableLines.push(trimmed);
+      }
+    });
 
-      const timeM = rawBody.match(/(?:Thời gian|Vị trí đề xuất|Giờ)[:\s]+([^\n]+)/i);
-      if (timeM) time = timeM[1].trim();
+    if (tableLines.length >= 3) {
+      introText = lines.slice(0, tableStartIndex).join('\n').trim();
+      outroText = lines.slice(tableEndIndex + 1).join('\n').trim();
 
-      const replaceM = rawBody.match(/(?:Thay thế cho|Thay thế|Thay)[:\s]+([^\n]+)/i);
-      if (replaceM) replaceTarget = replaceM[1].trim();
+      const dataRows = tableLines.slice(2);
+      dataRows.forEach((row, idx) => {
+        const cells = row
+          .split('|')
+          .map((c) => c.trim())
+          .filter((c, i, arr) => (i > 0 && i < arr.length - 1) || c !== '');
 
-      const descM = rawBody.match(/(?:Đặc sắc & Lý do|Điểm đặc sắc|Lý do|Mô tả)[:\s]+([^\n]+)/i);
-      if (descM) description = descM[1].trim();
+        if (cells.length >= 2) {
+          let currentDay = '';
+          let placeRaw = '';
+          let timeRaw = '';
+          let reasonRaw = '';
 
-      const priceM = rawBody.match(/(?:Mức giá tham khảo|Giá|Chi phí)[:\s]+([^\n]+)/i);
-      if (priceM) price = priceM[1].trim();
+          if (cells.length >= 4) {
+            currentDay = cells[0].replace(/\*\*/g, '').trim();
+            placeRaw = cells[1].trim();
+            timeRaw = cells[2].trim();
+            reasonRaw = cells[3].trim();
+          } else if (cells.length === 3) {
+            placeRaw = cells[0].trim();
+            timeRaw = cells[1].trim();
+            reasonRaw = cells[2].trim();
+          } else {
+            placeRaw = cells[0].trim();
+            reasonRaw = cells[1].trim();
+          }
 
-      if (time.toLowerCase().includes('trưa')) badge = 'BỮA TRƯA';
-      else if (time.toLowerCase().includes('tối')) badge = 'BỮA TỐI';
-      else if (time.toLowerCase().includes('sáng')) badge = 'BỮA SÁNG';
+          let title = placeRaw.replace(/\*\*/g, '').trim();
+          let mealType = '';
+          const mealMatch = title.match(/\((bữa[^)]+|sáng|trưa|tối|chiều|cafe)\)/i);
+          if (mealMatch) {
+            mealType = mealMatch[1].trim();
+            title = title.replace(mealMatch[0], '').trim();
+          }
 
-      suggestions.push({
-        id: `sug-bullet-${sIdx}`,
-        title: rawTitle,
-        badge,
-        time,
-        replaceTarget,
-        description: description || rawBody.split('\n')[0] || '',
-        price,
-        rating: 4.8,
-        imageUrl: FOOD_PHOTOS[sIdx % FOOD_PHOTOS.length],
-        applyPrompt: `Áp dụng ${rawTitle} vào lịch trình`,
+          let time = '';
+          let replaceTarget = '';
+          if (timeRaw) {
+            const timeMatch = timeRaw.match(/\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}/);
+            if (timeMatch) time = timeMatch[0];
+
+            const replaceMatch = timeRaw.match(/(?:thay thế|thay cho|thay)\s+([^)]+)/i);
+            if (replaceMatch) {
+              replaceTarget = replaceMatch[1].replace(/\*\*/g, '').trim();
+            }
+          }
+
+          const badge = mealType
+            ? mealType.toUpperCase()
+            : currentDay
+            ? currentDay.toUpperCase()
+            : 'GỢI Ý';
+
+          suggestions.push({
+            id: `sug-table-${idx}`,
+            title: title || `Địa điểm ${idx + 1}`,
+            badge,
+            mealType,
+            time,
+            replaceTarget,
+            description: reasonRaw.replace(/\*\*/g, '') || 'Địa điểm hấp dẫn cho chuyến đi của bạn.',
+            rating: 4.7 + ((idx % 3) * 0.1),
+            imageUrl: FOOD_PHOTOS[idx % FOOD_PHOTOS.length],
+            applyPrompt: time
+              ? `Áp dụng ${title} vào lịch trình lúc ${time}`
+              : `Áp dụng ${title} vào lịch trình`,
+          });
+        }
       });
-      sIdx++;
     }
   }
 
-  // 3. Match with real Google Places if available in suggestedPlaces
+  // 3. Parse Bullet List suggestions (e.g. **1. Bún Cá Cay** or ### 1. ...)
+  if (suggestions.length === 0) {
+    const bulletSectionRegex = /(?:^|\n)(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?([^\n*#]+)(?:\*\*|#*)\s*\n([\s\S]*?)(?=(?:\n(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?[^\n*#]+(?:\*\*|#*)|\n\s*Bạn muốn|\n\s*Vui lòng|$))/gi;
+    const matches: Array<{ title: string; body: string; fullMatch: string; index: number }> = [];
+    let bMatch;
+    while ((bMatch = bulletSectionRegex.exec(remainingText)) !== null) {
+      const rawTitle = bMatch[1].trim();
+      const rawBody = bMatch[2].trim();
+      const isCardLike = /vị trí|thay thế|đặc sắc|mức giá|giá|món ăn|địa chỉ/i.test(rawBody);
+      if (rawTitle && !rawTitle.toLowerCase().includes('gợi ý') && isCardLike) {
+        matches.push({
+          title: rawTitle,
+          body: rawBody,
+          fullMatch: bMatch[0],
+          index: bMatch.index,
+        });
+      }
+    }
+
+    if (matches.length > 0) {
+      const firstIdx = matches[0].index;
+      const lastMatch = matches[matches.length - 1];
+      const lastEndIdx = lastMatch.index + lastMatch.fullMatch.length;
+
+      introText = remainingText.substring(0, firstIdx).trim();
+      outroText = remainingText.substring(lastEndIdx).trim();
+
+      matches.forEach((item, sIdx) => {
+        let title = item.title;
+        let timeInTitle = '';
+        const titleTimeMatch = title.match(/\(([^)]+)\)/);
+        if (titleTimeMatch) {
+          timeInTitle = titleTimeMatch[1].trim();
+          title = title.replace(titleTimeMatch[0], '').trim();
+        }
+
+        let time = timeInTitle;
+        let replaceTarget = '';
+        let description = '';
+        let price = '';
+        let badge = 'PHỔ BIẾN';
+
+        const timeM = item.body.match(/(?:Thời gian|Vị trí đề xuất|Vị trí|Giờ)[:\s*]+([^\n]+)/i);
+        if (timeM) time = timeM[1].replace(/\*\*/g, '').trim();
+
+        const replaceM = item.body.match(/(?:Thay thế cho|Thay thế|Thay)[:\s*]+([^\n]+)/i);
+        if (replaceM) replaceTarget = replaceM[1].replace(/\*\*/g, '').trim();
+
+        const descM = item.body.match(/(?:Đặc sắc & Lý do|Điểm đặc sắc|Lý do|Mô tả)[:\s*]+([^\n]+)/i);
+        if (descM) description = descM[1].replace(/\*\*/g, '').trim();
+
+        const priceM = item.body.match(/(?:Mức giá tham khảo|Giá|Chi phí)[:\s*]+([^\n]+(?:\n\s*~?[0-9\s,\.kK]+(?:\s*[-–]\s*[0-9\s,\.kK]+)?(?:\s*(?:VND|VNĐ|đ|\/người))?)?)/i);
+        if (priceM) {
+          price = priceM[1].replace(/\*\*/g, '').replace(/\n/g, ' ').trim();
+        }
+
+        if (time.toLowerCase().includes('sáng')) badge = 'BỮA SÁNG';
+        else if (time.toLowerCase().includes('trưa')) badge = 'BỮA TRƯA';
+        else if (time.toLowerCase().includes('tối')) badge = 'BỮA TỐI';
+        else if (time.toLowerCase().includes('cafe')) badge = 'CAFE';
+
+        suggestions.push({
+          id: `sug-bullet-${sIdx}`,
+          title: title || item.title,
+          badge,
+          time,
+          replaceTarget,
+          description: description || item.body.split('\n')[0].replace(/^[-\s*]+/, '') || '',
+          price,
+          rating: 4.8,
+          imageUrl: FOOD_PHOTOS[sIdx % FOOD_PHOTOS.length],
+          applyPrompt: `Áp dụng ${title || item.title} vào lịch trình`,
+        });
+      });
+    }
+  }
+
+  // 4. Grounding with suggestedPlaces (real Google Places from backend)
   if (suggestedPlaces && Array.isArray(suggestedPlaces)) {
     for (const sug of suggestions) {
       const matched = suggestedPlaces.find((sp) => {
@@ -295,13 +380,9 @@ function parseItineraryAndSuggestions(
     }
   }
 
-  let introText = introLines.join('\n').trim();
-  let outroText = outroLines.join('\n').trim();
-
-  if (suggestions.length === 0) {
-    introText = remainingText;
-    outroText = '';
-  }
+  // Clean introText from lone markdown header symbols e.g. ###
+  introText = introText.replace(/^#{1,4}\s*/g, '').trim();
+  outroText = outroText.replace(/^#{1,4}\s*/g, '').trim();
 
   return {
     itinerary,

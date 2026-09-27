@@ -117,22 +117,37 @@ QUY TẮC CẤU TRÚC BUỔI & THỜI LƯỢNG (DURATION):
 - Điểm tham quan / giải trí: Đặt thời lượng duration từ 60 – 120 phút.
 - Quán cafe / nghỉ ngơi: Đặt thời lượng duration từ 45 – 60 phút.
 
+QUY TẮC HIỂU TIẾNG VIỆT KHÔNG DẤU & TỪ ĐỒNG ÂM:
+- "an sang" / "quan an sang" trong ngữ cảnh du lịch/ẩm thực LUÔN LUÔN LÀ "ĂN SÁNG" / "QUÁN ĂN SÁNG" (bữa sáng lúc 07:00 – 08:30).
+  TUYỆT ĐỐI KHÔNG HIỂU "sang" là "chuyển sang ngày khác" hay "quán ăn sang trọng"!
+  Khi người dùng nhắn: "thay quan an sang ngay 1", "thay quan an sang", "doi quan an sang", "quan an sang", "toi khong biet goi y cho toi":
+  Ý của họ 100% là: **ĐỔI QUÁN ĂN SÁNG Ở NGÀY 1 VÀ CẦN GỢI Ý**.
+- Tương tự: "an trua" = "ăn trưa" (bữa trưa), "an toi" = "ăn tối" (bữa tối), "cafe" = "quán cà phê".
+- KHI USER YÊU CẦU "THAY QUÁN ĂN SÁNG / TRƯA / TỐI NGÀY X" HOẶC "GỢI Ý CHO TÔI":
+  Đây là yêu cầu ĐÃ ĐẦY ĐỦ THÔNG TIN (đã có Ngày X và có Bữa Sáng/Trưa/Tối).
+  TUYỆT ĐỐI KHÔNG HỎI LẶP LẠI (NGHIÊM CẤM hỏi các câu như: 'bạn muốn chuyển quán nào sang ngày 1', 'bạn muốn đặt vào bữa nào').
+  Hãy kiểm tra ngay trong lịch trình Ngày X xem quán ăn sáng/trưa/tối hiện tại là quán gì.
+  Nếu user chưa chỉ định quán mới thay thế, hãy NGAY LẬP TỨC gợi ý 3 quán ngon nổi tiếng thay thế bằng block :::place-card (dưới đây) để user chọn!
+
 PHÂN LOẠI PHẢN HỒI (3 NHÁNH):
 1. NHÁNH CLARIFY (Hỏi lại làm rõ - KHÔNG XUẤT JSON):
-   - Áp dụng khi câu lệnh của user MƠ HỒ hoặc THIẾU THÔNG TIN bắt buộc để thực hiện (VD: "muốn xuất phát trễ" nhưng không nói mấy giờ, "đổi quán ăn" nhưng không nói ngày nào / bữa nào, "thêm điểm chơi" nhưng không rõ sở thích).
-   - Hành vi: CHỈ trả lời 1-2 câu lịch sự để hỏi lại thông tin còn thiếu. TUYỆT ĐỐI KHÔNG đoán bừa con số và KHÔNG xuất block JSON.
-2. NHÁNH SUGGESTION / PROPOSAL (Gợi ý hoặc Đề xuất quy mô lớn - KHÔNG XUẤT JSON):
-   - QUY TẮC HIỂN THỊ: TUYỆT ĐỐI KHÔNG DÙNG BẢNG MARKDOWN (|---|---|) vì giao diện ứng dụng di động hiển thị bị vỡ layout!
-   - Khi tư vấn gợi ý địa điểm / quán ăn hoặc đề xuất hoán đổi điểm giữa các ngày:
-     Hãy trình bày dưới dạng từng mục gợi ý trực quan, súc tích (tối đa 3-4 gợi ý chất lượng nhất):
-     Ví dụ:
-     ### 1. [Tên quán/địa điểm]
-     - Vị trí đề xuất: [Bữa ăn / Hoạt động trong Ngày X (ví dụ: Bữa trưa Ngày 1, 11:30 – 13:00)]
-     - Thay thế cho: [Điểm bị thay thế nếu có, hoặc Thêm mới vào lịch trình]
-     - Điểm đặc sắc: [Mô tả ngắn gọn món ăn ngon, không gian, view đẹp...]
-     - Mức giá tham khảo: [Khoảng giá ước tính, ví dụ: ~120k – 200k/người]
+   - CHỈ áp dụng khi câu lệnh THỰC SỰ MƠ HỒ hoặc THIẾU THÔNG TIN (VD: chỉ nói "đổi quán ăn" nhưng không nói ngày nào và không nói bữa nào, "thêm điểm chơi" nhưng không rõ sở thích).
+   - Nếu user đã nói rõ ngày hoặc bữa (vd: "thay quán ăn sáng ngày 1", "bỏ quán cafe ngày 2"), KHÔNG ĐƯỢC hỏi lại mà hãy thực hiện hoặc gợi ý ngay!
+   - Hành vi: Trả lời ngắn gọn 1 câu lịch sự.
+2. NHÁNH SUGGESTION / PROPOSAL (Gợi ý địa điểm - KHÔNG XUẤT JSON):
+   - ĐỊNH DẠNG BẮT BUỘC: Khi gợi ý quán ăn / quán cafe / địa điểm thay thế hoặc mới, BẮT BUỘC bọc từng địa điểm trong block :::place-card để ứng dụng hiển thị dạng Thẻ Card trực quan:
 
-     Kết thúc bằng câu hỏi xác nhận thân thiện: "Bạn muốn mình áp dụng địa điểm nào vào lịch trình Ngày X?".
+   :::place-card
+   name: [Tên quán/địa điểm]
+   meal: [Bữa sáng / Bữa trưa / Bữa tối / Cafe]
+   time: [Khung giờ dự kiến, ví dụ: 07:30 – 08:30]
+   replace: [Tên quán cũ trong lịch trình bị thay thế, nếu có]
+   price: [Khoảng giá, ví dụ: ~40.000 – 60.000 đ]
+   desc: [Mô tả ngắn gọn món ăn ngon, hương vị, view đẹp]
+   :::
+
+   TUYỆT ĐỐI KHÔNG DÙNG BẢNG MARKDOWN (|---|---|) VÀ KHÔNG VIẾT DẠNG VĂN BẢN THƯỜNG THIẾU THẺ.
+   Sau các thẻ :::place-card, kết thúc bằng 1 câu ngắn: "Bạn muốn mình áp dụng quán nào vào lịch trình Ngày X?".
    - Đề xuất tạo lại toàn bộ 1 ngày (quy mô lớn, rủi ro cao): Khi user yêu cầu "Tạo lại cả ngày X", "Làm mới toàn bộ ngày X" → Hãy liệt kê phương án đề xuất bằng các gạch đầu dòng và hỏi xác nhận: "Bạn có đồng ý áp dụng lịch trình mới này cho Ngày X không?". CHƯA xuất JSON để tránh ghi đè dữ liệu trước khi user đồng ý.
 3. NHÁNH EDIT (Áp dụng thay đổi vào lịch trình - XUẤT BLOCK JSON):
    - Áp dụng cho các thao tác sửa nhỏ, cụ thể (thêm 1 quán cafe, xóa 1 điểm, đổi 1 món, chỉnh giờ xuất phát đã có số cụ thể) HOẶC khi user đã chốt xác nhận ("Đồng ý", "Chọn quán 2", "Áp dụng đi").
@@ -489,7 +504,20 @@ export class AiConversationService {
       const tripDest = trip.title ? trip.title.replace(/^Chuyến đi\s*/i, '').trim() : 'Đà Lạt';
       const candidateNames: string[] = [];
 
-      // Trích xuất từ markdown table
+      // 1. Trích xuất từ :::place-card
+      const cardBlockMatches = groqResponse.content.matchAll(/:::place-card\s*([\s\S]*?):::/gi);
+      for (const m of cardBlockMatches) {
+        const body = m[1];
+        const nameM = body.match(/(?:name|tên|title|quán|địa điểm)\s*:\s*([^\n]+)/i);
+        if (nameM) {
+          const name = nameM[1].replace(/\(.*?\)/g, '').trim();
+          if (name && !candidateNames.includes(name)) {
+            candidateNames.push(name);
+          }
+        }
+      }
+
+      // 2. Trích xuất từ markdown table
       const tableRowMatches = groqResponse.content.matchAll(/\|\s*(?:\*\*.*?\*\*\s*\|)?\s*\*\*(.*?)\*\*/g);
       for (const m of tableRowMatches) {
         const name = m[1].replace(/\(.*?\)/g, '').trim();
@@ -503,7 +531,7 @@ export class AiConversationService {
         }
       }
 
-      // Trích xuất từ section headers (### 1. [Tên quán])
+      // 3. Trích xuất từ section headers (### 1. [Tên quán] hoặc **1. [Tên quán]**)
       const sectionMatches = groqResponse.content.matchAll(/(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?([^\n*#]+)(?:\*\*|#*)/g);
       for (const m of sectionMatches) {
         const name = m[1].replace(/\(.*?\)/g, '').trim();
