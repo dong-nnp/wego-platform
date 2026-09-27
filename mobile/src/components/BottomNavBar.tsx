@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { FontSize } from '@/lib/theme';
 

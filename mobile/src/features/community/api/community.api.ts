@@ -1,0 +1,67 @@
+import { apiFetch } from '@/lib/api-client';
+import type {
+  CommentItem,
+  CommentListResponse,
+  CommunityPostDetail,
+  CommunityPostListResponse,
+  LikeResponse,
+} from '@/lib/types/api.types';
+
+export interface ListPostsQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+}
+
+export interface CreateCommentPayload {
+  content: string;
+  parentCommentId?: number;
+}
+
+export const communityApi = {
+  listPosts(query?: ListPostsQuery): Promise<CommunityPostListResponse> {
+    const params = new URLSearchParams();
+    if (query?.page) params.append('page', String(query.page));
+    if (query?.limit) params.append('limit', String(query.limit));
+    if (query?.search) params.append('search', query.search);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return apiFetch<CommunityPostListResponse>(`/api/v1/community/posts${qs}`, undefined, {
+      skipAuth: false,
+    });
+  },
+
+  getPost(id: number): Promise<CommunityPostDetail> {
+    return apiFetch<CommunityPostDetail>(`/api/v1/community/posts/${id}`);
+  },
+
+  likePost(id: number): Promise<LikeResponse> {
+    return apiFetch<LikeResponse>(`/api/v1/community/posts/${id}/likes`, {
+      method: 'POST',
+    });
+  },
+
+  unlikePost(id: number): Promise<LikeResponse> {
+    return apiFetch<LikeResponse>(`/api/v1/community/posts/${id}/likes`, {
+      method: 'DELETE',
+    });
+  },
+
+  listComments(postId: number, page = 1, limit = 20): Promise<CommentListResponse> {
+    return apiFetch<CommentListResponse>(
+      `/api/v1/community/posts/${postId}/comments?page=${page}&limit=${limit}`,
+    );
+  },
+
+  createComment(postId: number, payload: CreateCommentPayload): Promise<CommentItem> {
+    return apiFetch<CommentItem>(`/api/v1/community/posts/${postId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteComment(postId: number, commentId: number): Promise<void> {
+    return apiFetch<void>(`/api/v1/community/posts/${postId}/comments/${commentId}`, {
+      method: 'DELETE',
+    });
+  },
+};

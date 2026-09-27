@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
+import { useCallback, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,84 +15,394 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from '@/lib/navigation';
 import BottomNavBar from '@/components/BottomNavBar';
-import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
-import {
-  AI_SUGGESTION,
-  INITIAL_TIMELINE_ITEMS,
-  MEMBERS_DATA,
-  PLAN_ACTIONS,
-  PLAN_TABS,
-} from './data';
+import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
+import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
+import type {
+  TripDayItem,
+  TripDetailResponse,
+  TripPlaceItem,
+} from '@/lib/types/api.types';
+import { PLAN_ACTIONS, PLAN_TABS } from './data';
+
+const DEFAULT_COVER_IMAGE =
+  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop';
+const DEFAULT_PLACE_IMAGE =
+  'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop';
+
+function formatDateVN(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  try {
+    const d = new Date(dateStr);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      });
+    }
+  } catch {
+    // fallback
+  }
+  return dateStr;
+}
+
+function parseTimeString(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+
+  // If already in "HH:mm" format (e.g., "08:00" or "8:30")
+  if (/^\d{1,2}:\d{2}$/.test(trimmed)) {
+    return trimmed.length === 4 ? `0${trimmed}` : trimmed;
+  }
+
+  // Try parsing ISO or Date string
+  try {
+    const d = new Date(trimmed);
+    if (!isNaN(d.getTime())) {
+      return new Intl.DateTimeFormat('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: 'Asia/Ho_Chi_Minh',
+      }).format(d);
+    }
+  } catch {
+    // fallback
+  }
+
+  // Fallback regex matching T00:30:00.000Z
+  const timeMatch = trimmed.match(/T(\d{2}):(\d{2})/);
+  if (timeMatch) {
+    const hours = parseInt(timeMatch[1], 10);
+    const mins = timeMatch[2];
+    if (trimmed.endsWith('Z')) {
+      const vnHours = (hours + 7) % 24;
+      return `${String(vnHours).padStart(2, '0')}:${mins}`;
+    }
+    return `${timeMatch[1]}:${mins}`;
+  }
+
+  return trimmed;
+}
+
+function formatPlaceTime(place: TripPlaceItem, index: number): string {
+  const arrStr = parseTimeString(place.arrivalTime);
+  if (!arrStr) return `Điểm ${index + 1}`;
+
+  const dur = place.duration ?? place.durationMinutes;
+  let depStr = parseTimeString(place.leaveTime || place.departureTime);
+  if (!depStr && place.arrivalTime && dur) {
+    try {
+      const arrDate = new Date(place.arrivalTime);
+      if (!isNaN(arrDate.getTime())) {
+        const depDate = new Date(arrDate.getTime() + dur * 60000);
+        depStr = new Intl.DateTimeFormat('vi-VN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+          timeZone: 'Asia/Ho_Chi_Minh',
+        }).format(depDate);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const durationStr = dur ? ` (${dur} phút)` : '';
+
+  if (depStr && depStr !== arrStr) {
+    return `${arrStr} - ${depStr}${durationStr}`;
+  }
+  return `${arrStr}${durationStr}`;
+}
 
 export default function TripPlanDetailScreen() {
   const params = useLocalSearchParams<{
+    id?: string;
     destination?: string;
     tripName?: string;
-    timeRange?: string;
     peopleCount?: string;
+    days?: string;
+    budget?: string;
+    transport?: string;
+    companion?: string;
+    interests?: string;
   }>();
 
-  const destination = params.destination || 'Đà Lạt';
-  const tripTitle = params.tripName || `${destination} Tour`;
-  const timeRange = params.timeRange || '15/05 - 20/05/2027';
-
+  const tripId = params.id ? Number(params.id) : null;
+  const [trip, setTrip] = useState<TripDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<typeof PLAN_TABS[number]>('Timeline');
-  const [timelineItems, setTimelineItems] = useState(INITIAL_TIMELINE_ITEMS);
-  const [aiAdded, setAiAdded] = useState(false);
+  const [selectedDayIndex, setSelectedDayIndex] = useState(0);
+  const [confirming, setConfirming] = useState(false);
+  const [failedImageIds, setFailedImageIds] = useState<Set<number>>(new Set());
+  const [inviteModalVisible, setInviteModalVisible] = useState(false);
+  const [inviteData, setInviteData] = useState<TripInviteResponse | null>(null);
+  const [sharingInvite, setSharingInvite] = useState(false);
+  const [copySuccess, setCopySuccess] = useState(false);
 
-  const handleActionPress = (actionId: string) => {
-    if (actionId === 'edit') {
+  const fetchTripDetail = useCallback(async () => {
+    if (!tripId) {
+      setError('Không tìm thấy mã chuyến đi.');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await tripsApi.getTripDetail(tripId);
+      setTrip(data);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải chi tiết kế hoạch.');
+    } finally {
+      setLoading(false);
+    }
+  }, [tripId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchTripDetail();
+    }, [fetchTripDetail])
+  );
+
+  const handleActionPress = async (actionId: string) => {
+    if (!trip) return;
+
+    if (actionId === 'ai-edit') {
       router.push({
         pathname: '/trip-ai-chat' as any,
         params: {
-          destination,
-          days: '1',
-          peopleCount: params.peopleCount || '4',
+          tripId: String(trip.id),
+          destination: params.destination || trip.title,
         },
       });
     } else if (actionId === 'share') {
-      Alert.alert('Chia sẻ', `Link kế hoạch "${tripTitle}" đã được sao chép vào bộ nhớ tạm!`);
-    } else if (actionId === 'pdf') {
-      Alert.alert('Xuất PDF', `Đang tạo tệp PDF lịch trình "${tripTitle}"...`);
+      if (!trip.isOwner) {
+        Alert.alert(
+          'Thông báo',
+          'Chỉ trưởng nhóm (người tạo chuyến đi) mới có quyền tạo liên kết mời thành viên.'
+        );
+        return;
+      }
+      try {
+        setSharingInvite(true);
+        const invite = await tripsApi.createInvite(trip.id, 10, 7);
+        setInviteData(invite);
+        setInviteModalVisible(true);
+      } catch (err: any) {
+        Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể tạo mã mời.');
+      } finally {
+        setSharingInvite(false);
+      }
     }
   };
 
-  const handleAddAiSuggestion = () => {
-    if (aiAdded) return;
-    const newItem = {
-      id: 'tl-ai-' + Date.now(),
-      time: '02:00 PM',
-      title: 'Tham quan Chùa Linh Phước',
-      location: 'Trại Mát, Phường 11, Đà Lạt',
-      image: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop',
-      status: 'pending' as const,
-    };
-    setTimelineItems((prev) => [...prev, newItem]);
-    setAiAdded(true);
-    Alert.alert('Thành công', 'Đã thêm "Chùa Linh Phước" vào lịch trình ngày 1!');
+  const handleCopyInviteLink = async () => {
+    if (!inviteData?.inviteUrl) return;
+    try {
+      await Clipboard.setStringAsync(inviteData.inviteUrl);
+      setCopySuccess(true);
+      setTimeout(() => setCopySuccess(false), 2000);
+    } catch {
+      Alert.alert('Liên kết', inviteData.inviteUrl);
+    }
   };
+
+  const handleConfirmPlan = () => {
+    if (!trip) return;
+    if (trip.status === 'CONFIRMED') {
+      Alert.alert('Thông báo', 'Kế hoạch này đã được chốt từ trước.');
+      return;
+    }
+
+    Alert.alert(
+      'Chốt kế hoạch',
+      'Bạn có chắc muốn chốt kế hoạch này để bắt đầu chuẩn bị chuyến đi?',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Chốt ngay',
+          onPress: async () => {
+            try {
+              setConfirming(true);
+              const updated = await tripsApi.confirmPlan(trip.id);
+              setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
+              Alert.alert('Thành công', 'Lịch trình đã được chốt chính thức!');
+            } catch (err: any) {
+              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể chốt kế hoạch.');
+            } finally {
+              setConfirming(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleDeletePlace = (placeId: number, placeName: string) => {
+    if (!trip) return;
+    Alert.alert('Xóa địa điểm', `Bạn có chắc muốn xóa "${placeName}" khỏi lịch trình?`, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await tripsApi.deletePlace(trip.id, placeId);
+            setTrip((prev) => {
+              if (!prev) return null;
+              return {
+                ...prev,
+                days: prev.days.map((d) => ({
+                  ...d,
+                  places: d.places.filter((p) => p.id !== placeId),
+                })),
+              };
+            });
+            Alert.alert('Thành công', 'Đã xóa địa điểm.');
+          } catch (err: any) {
+            Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa địa điểm.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleDeleteTrip = () => {
+    if (!trip) return;
+    Alert.alert(
+      'Xóa chuyến đi',
+      `Bạn có chắc chắn muốn xóa toàn bộ chuyến đi "${trip.title}"?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xóa vĩnh viễn',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await tripsApi.deleteTrip(trip.id);
+              Alert.alert('Đã xóa', 'Chuyến đi đã được xóa thành công.');
+              router.replace('/(main)/trip' as any);
+            } catch (err: any) {
+              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa chuyến đi.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <View style={styles.header}>
+          <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
+            <Ionicons name="arrow-back" size={24} color="#0058A8" />
+          </Pressable>
+          <Text style={styles.headerTitle}>Chi tiết kế hoạch</Text>
+          <View style={styles.headerBtn} />
+        </View>
+        <View style={styles.centerContainer}>
+          <ActivityIndicator size="large" color="#0060A9" />
+          <Text style={styles.loadingText}>Đang tải chi tiết chuyến đi...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (error || !trip) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+        <View style={styles.header}>
+          <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
+            <Ionicons name="arrow-back" size={24} color="#0058A8" />
+          </Pressable>
+          <Text style={styles.headerTitle}>Chi tiết kế hoạch</Text>
+          <View style={styles.headerBtn} />
+        </View>
+        <View style={styles.centerContainer}>
+          <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
+          <Text style={styles.errorTitle}>Lỗi tải dữ liệu</Text>
+          <Text style={styles.errorSubtitle}>{error || 'Không tìm thấy chuyến đi.'}</Text>
+          <Pressable style={styles.retryBtn} onPress={fetchTripDetail}>
+            <Text style={styles.retryBtnText}>Thử lại</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const currentDay = trip.days?.[selectedDayIndex] || trip.days?.[0];
+  const places = currentDay?.places || [];
+
+  const timeRangeStr =
+    trip.startDate && trip.endDate
+      ? `${formatDateVN(trip.startDate)} - ${formatDateVN(trip.endDate)}`
+      : trip.startDate
+      ? `Khởi hành ${formatDateVN(trip.startDate)}`
+      : 'Thời gian linh hoạt';
+
+  const getDayDateStr = (index: number, rawDate?: string | null) => {
+    let targetDate: Date | null = null;
+    if (rawDate) {
+      const d = new Date(rawDate);
+      if (!isNaN(d.getTime())) targetDate = d;
+    }
+    if (!targetDate && trip?.startDate) {
+      const base = new Date(trip.startDate);
+      if (!isNaN(base.getTime())) {
+        targetDate = new Date(base);
+        targetDate.setDate(base.getDate() + index);
+      }
+    }
+    if (targetDate) {
+      return new Intl.DateTimeFormat('vi-VN', {
+        weekday: 'long',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+      }).format(targetDate);
+    }
+    return null;
+  };
+
+  const totalEstimatedCost = (trip.days || []).reduce(
+    (acc: number, d: TripDayItem) => acc + (d.estimatedCost || 0),
+    0
+  );
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* 1. Header */}
       <View style={styles.header}>
-        <Pressable
-          style={styles.headerBtn}
-          onPress={() => router.back()}
-          hitSlop={10}
-        >
+        <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
           <Ionicons name="arrow-back" size={24} color="#0058A8" />
         </Pressable>
 
-        <Text style={styles.headerTitle}>Chi tiết kế hoạch</Text>
+        <Text style={styles.headerTitle} numberOfLines={1}>
+          {trip.title}
+        </Text>
 
         <Pressable
           style={styles.headerBtn}
           onPress={() => {
-            Alert.alert('Tùy chọn', 'Quản lý kế hoạch du lịch', [
-              { text: 'Lưu vào mục yêu thích' },
-              { text: 'Xóa kế hoạch', style: 'destructive' },
+            Alert.alert('Tùy chọn', trip.title, [
+              {
+                text: 'Trò chuyện AI hỗ trợ',
+                onPress: () =>
+                  router.push({
+                    pathname: '/trip-ai-chat' as any,
+                    params: {
+                      tripId: String(trip.id),
+                      destination: params.destination || trip.title,
+                    },
+                  }),
+              },
+              { text: 'Xóa chuyến đi', style: 'destructive', onPress: handleDeleteTrip },
               { text: 'Đóng', style: 'cancel' },
             ]);
           }}
@@ -105,46 +418,86 @@ export default function TripPlanDetailScreen() {
       >
         {/* 2. Hero Trip Banner Card */}
         <View style={styles.heroBanner}>
-          <Image
-            source={{
-              uri: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop',
-            }}
-            style={styles.heroImage}
-          />
+          <Image source={{ uri: DEFAULT_COVER_IMAGE }} style={styles.heroImage} />
           <LinearGradient
-            colors={['rgba(0,0,0,0.1)', 'rgba(0,0,0,0.75)']}
+            colors={['rgba(0,0,0,0.1)', 'rgba(0,0,0,0.8)']}
             style={styles.heroGradient}
           />
 
           <View style={styles.heroContent}>
             <View style={styles.heroDateRow}>
               <Ionicons name="calendar-outline" size={14} color="#FFFFFF" />
-              <Text style={styles.heroDateText}>{timeRange}</Text>
+              <Text style={styles.heroDateText}>{timeRangeStr}</Text>
             </View>
 
             <View style={styles.heroTitleRow}>
-              <Text style={styles.heroTitle}>{tripTitle}</Text>
-              <View style={styles.heroProgressBadge}>
-                <Text style={styles.heroProgressText}>Đã hoàn thành 45%</Text>
+              <Text style={styles.heroTitle} numberOfLines={1}>
+                {trip.title}
+              </Text>
+              <View
+                style={[
+                  styles.statusBadge,
+                  trip.status === 'CONFIRMED'
+                    ? styles.statusBadgeConfirmed
+                    : styles.statusBadgeDraft,
+                ]}
+              >
+                <Text style={styles.statusBadgeText}>
+                  {trip.status === 'CONFIRMED' ? 'ĐÃ CHỐT' : 'BẢN NHÁP'}
+                </Text>
               </View>
             </View>
           </View>
         </View>
 
-        {/* 3. Three Quick Action Buttons */}
-        <View style={styles.actionsRow}>
-          {PLAN_ACTIONS.map((act) => (
+        {/* Draft Notice & Confirm CTA if Draft */}
+        {trip.status === 'DRAFT' && (
+          <View style={styles.draftCard}>
+            <View style={styles.draftCardIcon}>
+              <Ionicons name="sparkles" size={20} color="#0060A9" />
+            </View>
+            <View style={styles.draftCardContent}>
+              <Text style={styles.draftCardTitle}>Lịch trình nháp từ AI</Text>
+              <Text style={styles.draftCardSubtitle}>
+                Bạn có thể sửa đổi cùng AI hoặc chốt kế hoạch để bắt đầu khởi hành.
+              </Text>
+            </View>
             <Pressable
-              key={act.id}
-              style={styles.actionCard}
-              onPress={() => handleActionPress(act.id)}
+              style={[styles.confirmBtn, confirming && styles.confirmBtnDisabled]}
+              onPress={handleConfirmPlan}
+              disabled={confirming}
             >
-              <View style={styles.actionIconCircle}>
-                <Ionicons name={act.icon} size={18} color="#1E293B" />
-              </View>
-              <Text style={styles.actionCardLabel}>{act.label}</Text>
+              <Text style={styles.confirmBtnText}>
+                {confirming ? 'Đang chốt...' : 'Chốt lịch'}
+              </Text>
             </Pressable>
-          ))}
+          </View>
+        )}
+
+        {/* 3. Quick Action Buttons */}
+        <View style={styles.actionsRow}>
+          {PLAN_ACTIONS.map((act) => {
+            const isShareLoading = act.id === 'share' && sharingInvite;
+            return (
+              <Pressable
+                key={act.id}
+                style={styles.actionCard}
+                onPress={() => handleActionPress(act.id)}
+                disabled={isShareLoading}
+              >
+                <View style={styles.actionIconCircle}>
+                  {isShareLoading ? (
+                    <ActivityIndicator size="small" color="#0058A8" />
+                  ) : (
+                    <Ionicons name={act.icon} size={18} color="#0058A8" />
+                  )}
+                </View>
+                <Text style={styles.actionCardLabel}>
+                  {isShareLoading ? 'Đang tạo...' : act.label}
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         {/* 4. Tabs Navigation */}
@@ -157,9 +510,7 @@ export default function TripPlanDetailScreen() {
                 style={[styles.tabBtn, isActive && styles.tabBtnActive]}
                 onPress={() => setActiveTab(tab)}
               >
-                <Text
-                  style={[styles.tabBtnText, isActive && styles.tabBtnTextActive]}
-                >
+                <Text style={[styles.tabBtnText, isActive && styles.tabBtnTextActive]}>
                   {tab}
                 </Text>
                 {isActive && <View style={styles.tabIndicator} />}
@@ -168,222 +519,443 @@ export default function TripPlanDetailScreen() {
           })}
         </View>
 
-        {/* 5. Section: Ngày 1: Thung Lũng Tình Yêu */}
-        <View style={styles.dayHeaderSection}>
-          <Text style={styles.daySectionTitle}>
-            Ngày 1: Thung Lũng Tình Yêu
-          </Text>
-          <Pressable
-            style={styles.changeDayBtn}
-            onPress={() => Alert.alert('Đổi ngày', 'Chọn ngày bạn muốn xem lịch trình')}
-          >
-            <Text style={styles.changeDayText}>Thay đổi</Text>
-            <Ionicons name="chevron-down" size={14} color="#0058A8" />
-          </Pressable>
-        </View>
-
-        {/* 6. Timeline List */}
-        <View style={styles.timelineSection}>
-          {timelineItems.map((item, index) => {
-            const isFirst = index === 0;
-            return (
-              <View key={item.id} style={styles.timelineRow}>
-                {/* Timeline Track Node */}
-                <View style={styles.timelineTrackCol}>
-                  <View
-                    style={[
-                      styles.timelineNode,
-                      isFirst ? styles.timelineNodeActive : styles.timelineNodeMuted,
-                    ]}
-                  />
-                  <View style={styles.timelineLine} />
-                </View>
-
-                {/* Timeline Content */}
-                <View style={styles.timelineContentCol}>
-                  {/* Time Badge & Menu */}
-                  <View style={styles.timelineHeaderRow}>
-                    <View
-                      style={[
-                        styles.timelineTimeBadge,
-                        isFirst
-                          ? styles.timeBadgeActive
-                          : styles.timeBadgeMuted,
-                      ]}
+        {/* TAB 1: TIMELINE */}
+        {activeTab === 'Timeline' && (
+          <View>
+            {/* Day selector pills */}
+            {trip.days && trip.days.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.daySelectorScroll}
+              >
+                {trip.days.map((day: TripDayItem, index: number) => {
+                  const isSelected = selectedDayIndex === index;
+                  return (
+                    <Pressable
+                      key={day.id || index}
+                      style={[styles.dayPill, isSelected && styles.dayPillSelected]}
+                      onPress={() => setSelectedDayIndex(index)}
                     >
                       <Text
                         style={[
-                          styles.timelineTimeText,
-                          isFirst
-                            ? styles.timeTextActive
-                            : styles.timeTextMuted,
+                          styles.dayPillText,
+                          isSelected && styles.dayPillTextSelected,
                         ]}
                       >
-                        {item.time}
+                        Ngày {day.dayNumber || index + 1}
                       </Text>
-                    </View>
-
-                    <Pressable
-                      style={styles.itemMenuBtn}
-                      onPress={() =>
-                        Alert.alert('Thao tác', item.title, [
-                          { text: 'Chỉnh sửa giờ' },
-                          { text: 'Đổi địa điểm' },
-                          { text: 'Xóa', style: 'destructive' },
-                          { text: 'Đóng', style: 'cancel' },
-                        ])
-                      }
-                      hitSlop={8}
-                    >
-                      <Ionicons
-                        name="ellipsis-vertical"
-                        size={16}
-                        color="#94A3B8"
-                      />
                     </Pressable>
-                  </View>
+                  );
+                })}
+              </ScrollView>
+            )}
 
-                  {/* Activity Card */}
-                  <View style={styles.activityCard}>
-                    <Image
-                      source={{ uri: item.image }}
-                      style={styles.activityThumb}
-                    />
-                    <View style={styles.activityInfo}>
-                      <Text style={styles.activityTitle} numberOfLines={2}>
-                        {item.title}
-                      </Text>
-                      <View style={styles.locationRow}>
-                        <Ionicons
-                          name="location-outline"
-                          size={13}
-                          color="#64748B"
+            {/* Day Header Section */}
+            <View style={styles.dayHeaderSection}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.daySectionTitle}>
+                  {currentDay?.title || `Ngày ${selectedDayIndex + 1}`}
+                </Text>
+                {getDayDateStr(selectedDayIndex, currentDay?.date) ? (
+                  <Text style={styles.dayDateSubtitle}>
+                    {getDayDateStr(selectedDayIndex, currentDay?.date)}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={styles.dayPlacesCount}>{places.length} địa điểm</Text>
+            </View>
+
+            {/* Places Timeline */}
+            <View style={styles.timelineSection}>
+              {places.length === 0 ? (
+                <View style={styles.emptyDayContainer}>
+                  <Ionicons name="map-outline" size={36} color="#94A3B8" />
+                  <Text style={styles.emptyDayText}>
+                    Chưa có địa điểm nào trong ngày này.
+                  </Text>
+                  <Pressable
+                    style={styles.addPlaceBtn}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/trip-ai-chat' as any,
+                        params: {
+                          tripId: String(trip.id),
+                          destination: params.destination || trip.title,
+                        },
+                      })
+                    }
+                  >
+                    <Ionicons name="sparkles" size={14} color="#FFFFFF" />
+                    <Text style={styles.addPlaceBtnText}>Nhờ AI gợi ý thêm điểm</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                places.map((place: TripPlaceItem, index: number) => {
+                  const isFirst = index === 0;
+                  const timeText = formatPlaceTime(place, index);
+                  const placeName = place.placeCache?.name || 'Địa điểm tham quan';
+                  const placeAddress = place.placeCache?.formattedAddress;
+                  const isImageFailed = failedImageIds.has(place.id);
+                  const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
+                  const photoUrl = isImageFailed || !rawPhotoUrl
+                    ? DEFAULT_PLACE_IMAGE
+                    : rawPhotoUrl;
+
+                  return (
+                    <View key={place.id} style={styles.timelineRow}>
+                      <View style={styles.timelineTrackCol}>
+                        <View
+                          style={[
+                            styles.timelineNode,
+                            isFirst ? styles.timelineNodeActive : styles.timelineNodeMuted,
+                          ]}
                         />
-                        <Text style={styles.locationText} numberOfLines={1}>
-                          {item.location}
-                        </Text>
+                        {index < places.length - 1 && <View style={styles.timelineLine} />}
+                      </View>
+
+                      <View style={styles.timelineContentCol}>
+                        <View style={styles.timelineHeaderRow}>
+                          <View
+                            style={[
+                              styles.timelineTimeBadge,
+                              isFirst ? styles.timeBadgeActive : styles.timeBadgeMuted,
+                            ]}
+                          >
+                            <Ionicons
+                              name="time-outline"
+                              size={12}
+                              color={isFirst ? '#0052B4' : '#64748B'}
+                              style={{ marginRight: 4 }}
+                            />
+                            <Text
+                              style={[
+                                styles.timelineTimeText,
+                                isFirst ? styles.timeTextActive : styles.timeTextMuted,
+                              ]}
+                            >
+                              {timeText}
+                            </Text>
+                          </View>
+
+                          <Pressable
+                            style={styles.itemMenuBtn}
+                            onPress={() =>
+                              Alert.alert('Tùy chọn', placeName, [
+                                {
+                                  text: 'Xóa địa điểm',
+                                  style: 'destructive',
+                                  onPress: () => handleDeletePlace(place.id, placeName),
+                                },
+                                { text: 'Đóng', style: 'cancel' },
+                              ])
+                            }
+                            hitSlop={8}
+                          >
+                            <Ionicons name="ellipsis-vertical" size={16} color="#94A3B8" />
+                          </Pressable>
+                        </View>
+
+                        <View style={styles.activityCard}>
+                          <Image
+                            source={{ uri: photoUrl }}
+                            style={styles.activityThumb}
+                            onError={() => {
+                              setFailedImageIds((prev) => {
+                                const next = new Set(prev);
+                                next.add(place.id);
+                                return next;
+                              });
+                            }}
+                          />
+                          <View style={styles.activityInfo}>
+                            <Text style={styles.activityTitle} numberOfLines={2}>
+                              {placeName}
+                            </Text>
+                            {placeAddress ? (
+                              <View style={styles.locationRow}>
+                                <Ionicons name="location-outline" size={13} color="#64748B" />
+                                <Text style={styles.locationText} numberOfLines={1}>
+                                  {placeAddress}
+                                </Text>
+                              </View>
+                            ) : null}
+                            {place.note ? (
+                              <Text style={styles.placeNoteText} numberOfLines={2}>
+                                💡 {place.note}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
                       </View>
                     </View>
+                  );
+                })
+              )}
+            </View>
+          </View>
+        )}
+
+        {/* TAB 2: CHI PHÍ */}
+        {activeTab === 'Chi phí' && (
+          <View style={styles.tabContentContainer}>
+            <View style={styles.costSummaryCard}>
+              <Text style={styles.costSummaryLabel}>Dự toán chi phí</Text>
+              <Text style={styles.costSummaryAmount}>
+                {trip.estimatedBudget
+                  ? `${Number(trip.estimatedBudget).toLocaleString('vi-VN')} đ`
+                  : totalEstimatedCost > 0
+                  ? `${totalEstimatedCost.toLocaleString('vi-VN')} đ`
+                  : 'Chưa có dự toán'}
+              </Text>
+            </View>
+
+            <View style={styles.costBreakdownList}>
+              <Text style={styles.costListTitle}>Chi phí theo ngày</Text>
+              {(trip.days || []).map((day: TripDayItem) => (
+                <View key={day.id} style={styles.dayCostRow}>
+                  <Text style={styles.dayCostTitle}>Ngày {day.dayNumber}</Text>
+                  <Text style={styles.dayCostValue}>
+                    {day.estimatedCost
+                      ? `${day.estimatedCost.toLocaleString('vi-VN')} đ`
+                      : '0 đ'}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+
+        {/* TAB 3: GHI CHÚ (Hiển thị các thông tin người dùng đã chọn trước khi tạo lịch bằng AI) */}
+        {activeTab === 'Ghi chú' && (
+          <View style={styles.tabContentContainer}>
+            {/* 1. Tiêu chí người dùng đã chọn trước khi tạo lịch bằng AI */}
+            <View style={styles.criteriaCard}>
+              <View style={styles.criteriaCardHeader}>
+                <View style={styles.criteriaHeaderIcon}>
+                  <Ionicons name="options-outline" size={20} color="#0058A8" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.criteriaCardTitle}>Thông tin thiết lập trước khi tạo lịch</Text>
+                  <Text style={styles.criteriaCardSubtitle}>Các tùy chọn bạn đã cung cấp cho AI</Text>
+                </View>
+              </View>
+
+              <View style={styles.criteriaGrid}>
+                {/* Điểm đến */}
+                <View style={styles.criteriaItem}>
+                  <View style={styles.criteriaItemIconWrap}>
+                    <Ionicons name="location" size={16} color="#0058A8" />
+                  </View>
+                  <View style={styles.criteriaItemContent}>
+                    <Text style={styles.criteriaItemLabel}>Điểm đến</Text>
+                    <Text style={styles.criteriaItemValue} numberOfLines={1}>
+                      {params.destination || trip.title}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Số ngày */}
+                <View style={styles.criteriaItem}>
+                  <View style={styles.criteriaItemIconWrap}>
+                    <Ionicons name="calendar" size={16} color="#0284C7" />
+                  </View>
+                  <View style={styles.criteriaItemContent}>
+                    <Text style={styles.criteriaItemLabel}>Số ngày</Text>
+                    <Text style={styles.criteriaItemValue}>
+                      {trip.days?.length || params.days || 1} ngày
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Số người */}
+                <View style={styles.criteriaItem}>
+                  <View style={styles.criteriaItemIconWrap}>
+                    <Ionicons name="people" size={16} color="#7C3AED" />
+                  </View>
+                  <View style={styles.criteriaItemContent}>
+                    <Text style={styles.criteriaItemLabel}>Số người</Text>
+                    <Text style={styles.criteriaItemValue}>
+                      {trip.numberOfPeople || params.peopleCount || 1} người
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Ngân sách */}
+                <View style={styles.criteriaItem}>
+                  <View style={styles.criteriaItemIconWrap}>
+                    <Ionicons name="wallet" size={16} color="#16A34A" />
+                  </View>
+                  <View style={styles.criteriaItemContent}>
+                    <Text style={styles.criteriaItemLabel}>Ngân sách</Text>
+                    <Text style={styles.criteriaItemValue}>
+                      {params.budget ||
+                        (trip.estimatedBudget
+                          ? `${Number(trip.estimatedBudget).toLocaleString('vi-VN')} đ`
+                          : 'Linh hoạt')}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Phương tiện */}
+                <View style={styles.criteriaItem}>
+                  <View style={styles.criteriaItemIconWrap}>
+                    <Ionicons name="car" size={16} color="#D97706" />
+                  </View>
+                  <View style={styles.criteriaItemContent}>
+                    <Text style={styles.criteriaItemLabel}>Phương tiện</Text>
+                    <Text style={styles.criteriaItemValue}>
+                      {params.transport || 'Ô tô'}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Đồng hành / Phong cách */}
+                <View style={styles.criteriaItem}>
+                  <View style={styles.criteriaItemIconWrap}>
+                    <Ionicons name="heart" size={16} color="#E11D48" />
+                  </View>
+                  <View style={styles.criteriaItemContent}>
+                    <Text style={styles.criteriaItemLabel}>Đồng hành</Text>
+                    <Text style={styles.criteriaItemValue}>
+                      {params.companion || 'Bạn bè'}
+                    </Text>
                   </View>
                 </View>
               </View>
-            );
-          })}
 
-          {/* AI Suggestion Card */}
-          <View style={styles.timelineRow}>
-            {/* Timeline Track Node */}
-            <View style={styles.timelineTrackCol}>
-              <View style={[styles.timelineNode, styles.timelineNodeTeal]} />
-            </View>
-
-            <View style={styles.timelineContentCol}>
-              <View style={styles.aiSuggestionCard}>
-                <View style={styles.aiCardHeader}>
-                  <Ionicons name="sparkles-outline" size={15} color="#0058A8" />
-                  <Text style={styles.aiCardTag}>{AI_SUGGESTION.tag}</Text>
+              {/* Nhu cầu & Sở thích */}
+              <View style={styles.criteriaInterestsBox}>
+                <View style={styles.criteriaItemIconWrap}>
+                  <Ionicons name="sparkles" size={16} color="#0058A8" />
                 </View>
-
-                <Text style={styles.aiCardContent}>
-                  "{AI_SUGGESTION.content}"
-                </Text>
-
-                <Pressable
-                  style={[
-                    styles.aiAddBtn,
-                    aiAdded && styles.aiAddBtnDone,
-                  ]}
-                  onPress={handleAddAiSuggestion}
-                  disabled={aiAdded}
-                >
-                  <Text style={styles.aiAddBtnText}>
-                    {aiAdded ? '✓ Đã thêm vào lịch trình' : AI_SUGGESTION.actionText}
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.criteriaItemLabel}>Nhu cầu & Sở thích</Text>
+                  <Text style={styles.criteriaInterestsText}>
+                    {params.interests || 'Khám phá, Ẩm thực, Thư giãn & Chụp ảnh'}
                   </Text>
-                </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {/* 2. Ghi chú hành trình từ AI */}
+            <View style={styles.noteCard}>
+              <View style={styles.noteCardHeader}>
+                <Ionicons name="document-text-outline" size={20} color="#0060A9" />
+                <Text style={styles.noteCardTitle}>Ghi chú hành trình từ AI</Text>
+              </View>
+              <Text style={styles.noteContent}>
+                {trip.description ||
+                  'Lịch trình đã được AI cân bằng giữa thời gian di chuyển, chi phí và sở thích trải nghiệm của bạn. Hãy chuẩn bị hành lý và sẵn sàng cho chuyến đi tuyệt vời!'}
+              </Text>
+              <View style={styles.noteMetaRow}>
+                <Text style={styles.noteMetaText}>
+                  Thời gian: {timeRangeStr}
+                </Text>
+                <Text style={styles.noteMetaText}>
+                  Chế độ hiển thị: {trip.visibility === 'PUBLIC' ? 'Công khai' : 'Riêng tư'}
+                </Text>
+                <Text style={styles.noteMetaText}>
+                  Trạng thái: {trip.status === 'CONFIRMED' ? 'Đã chốt chính thức' : 'Bản nháp đang chỉnh sửa'}
+                </Text>
               </View>
             </View>
           </View>
-        </View>
+        )}
 
-        {/* 7. Section: Thành viên (4) */}
-        <View style={styles.membersSection}>
-          <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionHeading}>
-              Thành viên ({MEMBERS_DATA.count})
-            </Text>
-            <Pressable
-              style={styles.addMemberBtn}
-              onPress={() => Alert.alert('Thêm thành viên', 'Nhập email hoặc số điện thoại bạn bè để mời tham gia')}
+        <View style={{ height: Spacing.xl }} />
+      </ScrollView>
+
+      {/* Share / Invite Modal */}
+      <Modal
+        visible={inviteModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setInviteModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.inviteModalCard}>
+            <LinearGradient
+              colors={['#0052B4', '#0070E0']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={styles.inviteModalHeader}
             >
-              <Ionicons
-                name="person-add-outline"
-                size={19}
-                color="#0058A8"
-              />
-            </Pressable>
-          </View>
-
-          <View style={styles.membersCard}>
-            {/* Leader Row */}
-            <View style={styles.leaderRow}>
-              <Image
-                source={{ uri: MEMBERS_DATA.leader.avatar }}
-                style={styles.leaderAvatar}
-              />
-              <View style={styles.leaderInfo}>
-                <Text style={styles.leaderName}>
-                  {MEMBERS_DATA.leader.name}
-                </Text>
-                <Text style={styles.leaderRole}>
-                  {MEMBERS_DATA.leader.role}
-                </Text>
+              <View style={styles.inviteHeaderIconWrap}>
+                <Ionicons name="people" size={20} color="#FFFFFF" />
               </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.inviteModalTitle}>Mời bạn bè tham gia</Text>
+                <Text style={styles.inviteModalSubtitle}>Cùng lên kế hoạch và đi du lịch</Text>
+              </View>
+              <Pressable
+                style={styles.inviteModalCloseBtn}
+                onPress={() => setInviteModalVisible(false)}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={20} color="#FFFFFF" />
+              </Pressable>
+            </LinearGradient>
+
+            <View style={styles.inviteModalBody}>
+              {inviteData?.qrCode ? (
+                <View style={styles.qrCodeCard}>
+                  <Image
+                    source={{ uri: inviteData.qrCode }}
+                    style={styles.qrCodeImage}
+                    resizeMode="contain"
+                  />
+                  <Text style={styles.qrCodeHint}>Quét mã QR để tham gia ngay</Text>
+                </View>
+              ) : null}
+
+              {inviteData?.token ? (
+                <View style={styles.inviteTokenRow}>
+                  <Text style={styles.inviteTokenLabel}>Mã mời:</Text>
+                  <Text style={styles.inviteTokenBadge}>{inviteData.token}</Text>
+                </View>
+              ) : null}
+
+              {inviteData?.inviteUrl ? (
+                <View style={styles.inviteLinkContainer}>
+                  <Text style={styles.inviteLinkText} numberOfLines={1} ellipsizeMode="middle">
+                    {inviteData.inviteUrl}
+                  </Text>
+                  <Pressable
+                    style={[styles.copyBtn, copySuccess && styles.copyBtnSuccess]}
+                    onPress={handleCopyInviteLink}
+                  >
+                    <Ionicons
+                      name={copySuccess ? 'checkmark' : 'copy-outline'}
+                      size={14}
+                      color="#FFFFFF"
+                    />
+                    <Text style={styles.copyBtnText}>
+                      {copySuccess ? 'Đã sao chép' : 'Sao chép'}
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {inviteData?.expiresAt ? (
+                <View style={styles.inviteMetaRow}>
+                  <Ionicons name="time-outline" size={13} color="#64748B" />
+                  <Text style={styles.inviteMetaText}>
+                    Hết hạn: {formatDateVN(inviteData.expiresAt)} • Tối đa 10 người
+                  </Text>
+                </View>
+              ) : null}
 
               <Pressable
-                style={styles.chatLeaderBtn}
-                onPress={() => router.push('/trip-ai-chat' as any)}
-                hitSlop={6}
+                style={styles.doneBtn}
+                onPress={() => setInviteModalVisible(false)}
               >
-                <Ionicons
-                  name="chatbubble-outline"
-                  size={19}
-                  color="#64748B"
-                />
+                <Text style={styles.doneBtnText}>Xong</Text>
               </Pressable>
-            </View>
-
-            <View style={styles.memberDivider} />
-
-            {/* Others Row */}
-            <View style={styles.othersRow}>
-              <View style={styles.avatarStack}>
-                {MEMBERS_DATA.avatars.map((av, idx) => (
-                  <Image
-                    key={idx}
-                    source={{ uri: av }}
-                    style={[styles.stackedAvatar, { left: idx * 22 }]}
-                  />
-                ))}
-                <View
-                  style={[
-                    styles.stackedAvatar,
-                    styles.moreAvatarBadge,
-                    { left: MEMBERS_DATA.avatars.length * 22 },
-                  ]}
-                >
-                  <Text style={styles.moreAvatarText}>+1</Text>
-                </View>
-              </View>
-
-              <Text style={styles.othersSummaryText} numberOfLines={1}>
-                {MEMBERS_DATA.othersSummary}
-              </Text>
             </View>
           </View>
         </View>
-
-        <View style={{ height: Spacing.md }} />
-      </ScrollView>
+      </Modal>
 
       {/* Bottom Navigation Bar */}
       <BottomNavBar activeTab="trip" />
@@ -414,10 +986,47 @@ const styles = StyleSheet.create({
     fontSize: FontSize.lg,
     fontWeight: '800',
     color: '#0058A8',
+    flex: 1,
+    textAlign: 'center',
+    marginHorizontal: Spacing.sm,
   },
   scrollContent: {
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.xxl,
+  },
+  centerContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+    gap: 12,
+  },
+  loadingText: {
+    fontSize: FontSize.sm,
+    color: '#64748B',
+    marginTop: 8,
+  },
+  errorTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  errorSubtitle: {
+    fontSize: FontSize.sm,
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  retryBtn: {
+    backgroundColor: '#0060A9',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+    marginTop: 8,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: FontSize.sm,
   },
 
   // 2. Hero Banner Card
@@ -427,14 +1036,18 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     position: 'relative',
     marginTop: Spacing.xs,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   heroImage: {
     width: '100%',
     height: '100%',
   },
   heroGradient: {
-    ...StyleSheet.absoluteFill,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   heroContent: {
     position: 'absolute',
@@ -457,52 +1070,101 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
   },
   heroTitle: {
-    fontSize: FontSize.xl,
+    fontSize: FontSize.lg,
     fontWeight: '800',
     color: '#FFFFFF',
+    flex: 1,
   },
-  heroProgressBadge: {
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
   },
-  heroProgressText: {
-    fontSize: 11,
+  statusBadgeConfirmed: {
+    backgroundColor: '#16A34A',
+  },
+  statusBadgeDraft: {
+    backgroundColor: '#D97706',
+  },
+  statusBadgeText: {
+    fontSize: 10,
     color: '#FFFFFF',
-    fontWeight: '600',
+    fontWeight: '800',
+  },
+
+  // Draft Banner
+  draftCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EFF6FF',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    gap: 10,
+    marginBottom: Spacing.sm,
+  },
+  draftCardIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#DBEAFE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  draftCardContent: {
+    flex: 1,
+  },
+  draftCardTitle: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+    color: '#1E3A8A',
+  },
+  draftCardSubtitle: {
+    fontSize: 11,
+    color: '#3B82F6',
+    marginTop: 2,
+  },
+  confirmBtn: {
+    backgroundColor: '#0060A9',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  confirmBtnDisabled: {
+    opacity: 0.6,
+  },
+  confirmBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
   },
 
   // 3. Quick Action Buttons
   actionsRow: {
     flexDirection: 'row',
     gap: 12,
-    marginBottom: Spacing.md,
+    marginVertical: Spacing.sm,
   },
   actionCard: {
     flex: 1,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    paddingVertical: 14,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
     elevation: 1,
   },
   actionIconCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#E8F1FC',
     alignItems: 'center',
     justifyContent: 'center',
@@ -518,7 +1180,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderBottomWidth: 1,
     borderBottomColor: '#E2E8F0',
-    marginBottom: Spacing.md,
+    marginVertical: Spacing.sm,
   },
   tabBtn: {
     flex: 1,
@@ -545,33 +1207,79 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
 
+  // Day selector
+  daySelectorScroll: {
+    gap: 8,
+    paddingVertical: 6,
+  },
+  dayPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  dayPillSelected: {
+    backgroundColor: '#0060A9',
+    borderColor: '#0060A9',
+  },
+  dayPillText: {
+    fontSize: FontSize.xs + 0.5,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  dayPillTextSelected: {
+    color: '#FFFFFF',
+  },
+
   // 5. Day Header
   dayHeaderSection: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginVertical: Spacing.xs + 2,
+    marginVertical: Spacing.xs + 4,
   },
   daySectionTitle: {
     fontSize: FontSize.md,
     fontWeight: '800',
     color: '#0F172A',
+    flex: 1,
   },
-  changeDayBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  changeDayText: {
-    fontSize: FontSize.sm,
-    fontWeight: '600',
-    color: '#0058A8',
+  dayPlacesCount: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    fontWeight: '500',
   },
 
   // 6. Timeline
   timelineSection: {
-    marginTop: Spacing.sm,
-    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    gap: Spacing.xs,
+  },
+  emptyDayContainer: {
+    alignItems: 'center',
+    paddingVertical: Spacing.xl,
+    gap: 8,
+  },
+  emptyDayText: {
+    fontSize: FontSize.sm,
+    color: '#94A3B8',
+  },
+  addPlaceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0060A9',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 12,
+    gap: 6,
+    marginTop: 4,
+  },
+  addPlaceBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
   },
   timelineRow: {
     flexDirection: 'row',
@@ -593,14 +1301,12 @@ const styles = StyleSheet.create({
   timelineNodeMuted: {
     backgroundColor: '#CBD5E1',
   },
-  timelineNodeTeal: {
-    backgroundColor: '#0D9488',
-  },
   timelineLine: {
     width: 1.5,
     backgroundColor: '#E2E8F0',
     flex: 1,
     marginTop: 4,
+    minHeight: 60,
   },
   timelineContentCol: {
     flex: 1,
@@ -613,7 +1319,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  dayDateSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#0060A9',
+    fontWeight: '600',
+  },
   timelineTimeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 12,
@@ -645,21 +1358,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     gap: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 3,
     elevation: 1,
   },
   activityThumb: {
     width: 68,
     height: 68,
     borderRadius: 12,
+    backgroundColor: '#F1F5F9',
   },
   activityInfo: {
     flex: 1,
     justifyContent: 'center',
-    gap: 6,
+    gap: 4,
   },
   activityTitle: {
     fontSize: FontSize.sm + 0.5,
@@ -675,53 +1385,17 @@ const styles = StyleSheet.create({
   locationText: {
     fontSize: FontSize.xs,
     color: '#64748B',
+    flex: 1,
   },
-
-  // AI Suggestion Card
-  aiSuggestionCard: {
-    backgroundColor: '#F0F6FF',
-    borderRadius: 18,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    gap: 10,
-  },
-  aiCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  aiCardTag: {
+  placeNoteText: {
     fontSize: 11,
-    fontWeight: '800',
-    color: '#0058A8',
-  },
-  aiCardContent: {
-    fontSize: FontSize.xs + 1,
-    color: '#334155',
-    lineHeight: 19,
+    color: '#475569',
     fontStyle: 'italic',
-  },
-  aiAddBtn: {
-    backgroundColor: '#0060A9',
-    borderRadius: 12,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  aiAddBtnDone: {
-    backgroundColor: '#16A34A',
-  },
-  aiAddBtnText: {
-    fontSize: FontSize.xs + 1,
-    fontWeight: '700',
-    color: '#FFFFFF',
   },
 
   // 7. Members Section
   membersSection: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.sm,
     gap: 10,
   },
   sectionHeaderRow: {
@@ -755,6 +1429,21 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
   },
+  avatarPlaceholder: {
+    backgroundColor: '#0060A9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarLetter: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 18,
+  },
+  avatarLetterSmall: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
+  },
   leaderInfo: {
     flex: 1,
     gap: 2,
@@ -769,51 +1458,362 @@ const styles = StyleSheet.create({
     color: '#0058A8',
     fontWeight: '600',
   },
-  chatLeaderBtn: {
+  memberDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+  },
+  otherMemberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  memberAvatarSmall: {
     width: 36,
     height: 36,
     borderRadius: 18,
+  },
+  otherMemberRole: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+  },
+  onlyLeaderText: {
+    fontSize: FontSize.xs,
+    color: '#94A3B8',
+    textAlign: 'center',
+    paddingVertical: 8,
+  },
+
+  // Tab 3 & 4
+  tabContentContainer: {
+    marginTop: Spacing.sm,
+    gap: Spacing.md,
+  },
+  costSummaryCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: Spacing.lg,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    gap: 4,
+  },
+  costSummaryLabel: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  costSummaryAmount: {
+    fontSize: FontSize.xl,
+    fontWeight: '800',
+    color: '#16A34A',
+  },
+  costBreakdownList: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
+  },
+  costListTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 4,
+  },
+  dayCostRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dayCostTitle: {
+    fontSize: FontSize.xs + 1,
+    color: '#475569',
+  },
+  dayCostValue: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  noteCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 8,
+  },
+  noteCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  noteCardTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  noteContent: {
+    fontSize: FontSize.sm,
+    color: '#475569',
+    lineHeight: 20,
+  },
+  noteMetaRow: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    gap: 4,
+  },
+  noteMetaText: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+  },
+
+  // Criteria Card Styles
+  criteriaCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 14,
+  },
+  criteriaCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  criteriaHeaderIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  criteriaCardTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  criteriaCardSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  criteriaGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  criteriaItem: {
+    width: '48%',
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 10,
+    gap: 8,
+  },
+  criteriaItemIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  memberDivider: {
-    height: 1,
-    backgroundColor: '#F1F5F9',
+  criteriaItemContent: {
+    flex: 1,
   },
-  othersRow: {
+  criteriaItemLabel: {
+    fontSize: FontSize.xs - 1,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  criteriaItemValue: {
+    fontSize: FontSize.xs + 1,
+    color: '#0F172A',
+    fontWeight: '700',
+    marginTop: 1,
+  },
+  criteriaInterestsBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    backgroundColor: '#F0F9FF',
+    borderRadius: 12,
+    padding: 12,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+  },
+  criteriaInterestsText: {
+    fontSize: FontSize.xs + 1,
+    color: '#0369A1',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  inviteModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  inviteModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md + 2,
     gap: 12,
   },
-  avatarStack: {
-    width: 105,
-    height: 28,
-    position: 'relative',
-  },
-  stackedAvatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    position: 'absolute',
-  },
-  moreAvatarBadge: {
-    backgroundColor: '#E2E8F0',
+  inviteHeaderIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  moreAvatarText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
+  inviteModalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#FFFFFF',
   },
-  othersSummaryText: {
+  inviteModalSubtitle: {
+    fontSize: FontSize.xs,
+    color: 'rgba(255, 255, 255, 0.85)',
+    marginTop: 1,
+  },
+  inviteModalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inviteModalBody: {
+    padding: Spacing.lg,
+    alignItems: 'center',
+  },
+  qrCodeCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: Spacing.md,
+  },
+  qrCodeImage: {
+    width: 170,
+    height: 170,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+  },
+  qrCodeHint: {
     fontSize: FontSize.xs,
     color: '#64748B',
+    marginTop: 8,
+    fontWeight: '500',
+  },
+  inviteTokenRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: Spacing.md,
+  },
+  inviteTokenLabel: {
+    fontSize: FontSize.sm,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  inviteTokenBadge: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0052B4',
+    letterSpacing: 2,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  inviteLinkContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    paddingLeft: 12,
+    paddingRight: 4,
+    paddingVertical: 4,
+    width: '100%',
+    marginBottom: Spacing.sm,
+  },
+  inviteLinkText: {
     flex: 1,
+    fontSize: FontSize.xs,
+    color: '#475569',
+    marginRight: 8,
+  },
+  copyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#0052B4',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 4,
+  },
+  copyBtnSuccess: {
+    backgroundColor: '#16A34A',
+  },
+  copyBtnText: {
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  inviteMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: Spacing.lg,
+  },
+  inviteMetaText: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+  },
+  doneBtn: {
+    width: '100%',
+    backgroundColor: '#0052B4',
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  doneBtnText: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

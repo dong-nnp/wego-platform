@@ -1,9 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,17 +15,61 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import {
-  FILTER_CATEGORIES,
-  AI_SUGGESTIONS,
-  POPULAR_PLACES,
-  COMMUNITY_PLANS,
-} from './data';
+import { useAuth } from '@/lib/auth-store';
+import { placesApi } from '@/features/places/api/places.api';
+import { communityApi } from '@/features/community/api/community.api';
+import type { CommunityPostSummary, PlaceSearchResultItem } from '@/lib/types/api.types';
+import { AI_SUGGESTIONS } from './data';
 
 export default function HomeScreen() {
-  const goToPlace = (id: string) => router.push('/place-detail');
-  const goToSearch = () => router.push('/search');
+  const { user } = useAuth();
+  const [popularPlaces, setPopularPlaces] = useState<PlaceSearchResultItem[]>([]);
+  const [communityPosts, setCommunityPosts] = useState<CommunityPostSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const fetchData = useCallback(async () => {
+    setError('');
+    try {
+      const [placesRes, postsRes] = await Promise.all([
+        placesApi.searchPlaces('du lịch', 6).catch(() => []),
+        communityApi.listPosts({ limit: 4 }).catch(() => ({ data: [], total: 0 })),
+      ]);
+      const placesList = Array.isArray(placesRes)
+        ? placesRes
+        : Array.isArray((placesRes as any)?.data)
+          ? (placesRes as any).data
+          : [];
+      setPopularPlaces(placesList);
+      setCommunityPosts(Array.isArray(postsRes?.data) ? postsRes.data : []);
+    } catch {
+      setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData().finally(() => setLoading(false));
+  }, [fetchData]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchData();
+    setRefreshing(false);
+  }, [fetchData]);
+
+  const goToPlace = (googlePlaceId: string) => {
+    router.push({
+      pathname: '/place-detail',
+      params: { id: googlePlaceId },
+    });
+  };
+
   const goToChat = () => router.push('/chat');
+
+  const avatarUri =
+    user?.avatarUrl ||
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop';
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -30,161 +77,214 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn}>
+          <Pressable
+            accessibilityLabel="Thông báo"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/notifications' as never)}
+            style={styles.iconBtn}
+          >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Image
-            source={{ uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' }}
-            style={styles.avatar}
-          />
+          <Pressable onPress={() => router.push('/(main)/profile' as never)}>
+            <Image source={{ uri: avatarUri }} style={styles.avatar} />
+          </Pressable>
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* Search Bar */}
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
+        {/* Search Bar (Bấm vào thanh tìm kiếm đưa thẳng vào màn hình chat) */}
         <View style={styles.searchSection}>
-          <Pressable style={styles.searchBar} onPress={goToSearch}>
+          <Pressable style={styles.searchBar} onPress={goToChat}>
             <Ionicons name="search-outline" size={18} color="#94A3B8" style={{ marginRight: Spacing.xs }} />
             <Text style={styles.searchPlaceholder}>Bạn muốn đi đâu hôm nay?</Text>
-            <Pressable style={styles.aiSparklesBtn} onPress={goToChat}>
+            <View style={styles.aiSparklesBtn}>
               <Ionicons name="sparkles" size={16} color="#FFFFFF" />
-            </Pressable>
+            </View>
           </Pressable>
         </View>
 
-        {/* Filter Categories */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterContainer}>
-          {FILTER_CATEGORIES.map((cat) => (
-            <Pressable
-              key={cat.label}
-              style={[styles.filterChip, cat.active && styles.filterChipActive]}
-            >
-              <View style={styles.filterChipContent}>
-                {cat.icon && (
-                  <Ionicons
-                    name={cat.icon as any}
-                    size={14}
-                    color={cat.active ? '#FFFFFF' : '#475569'}
-                    style={{ marginRight: 5 }}
-                  />
-                )}
-                <Text style={[styles.filterText, cat.active && styles.filterTextActive]}>
-                  {cat.label}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-        </ScrollView>
-
-        {/* AI Recommendations Section */}
-        <View style={styles.section}>
-          <View style={styles.aiHeader}>
-            <View>
-              <Text style={styles.aiSubTitle}>DÀNH RIÊNG CHO BẠN</Text>
-              <Text style={styles.sectionTitle}>Gợi ý từ AI</Text>
-            </View>
-            <Pressable>
-              <Text style={styles.seeAll}>Xem tất cả</Text>
-            </Pressable>
+        {error ? (
+          <View style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm, padding: Spacing.sm, backgroundColor: '#FEF2F2', borderRadius: 8, borderWidth: 1, borderColor: '#FCA5A5' }}>
+            <Text style={{ fontSize: 12, color: '#B91C1C', textAlign: 'center' }}>{error}</Text>
           </View>
+        ) : null}
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
-            {AI_SUGGESTIONS.map((tour) => (
-              <Pressable key={tour.id} style={styles.aiCard} onPress={goToChat}>
-                <Image source={{ uri: tour.image }} style={styles.aiImage} />
-                <View style={styles.aiBadgeContainer}>
-                  <Ionicons name="flash" size={10} color="#1E293B" style={{ marginRight: 2 }} />
-                  <Text style={styles.aiBadgeText}>{tour.badge}</Text>
+        {loading ? (
+          <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center' }}>
+            <ActivityIndicator size="large" color={Colors.blue600} />
+            <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>Đang tải khám phá...</Text>
+          </View>
+        ) : (
+          <>
+            {/* AI Recommendations Section */}
+            <View style={styles.section}>
+              <View style={styles.aiHeader}>
+                <View>
+                  <Text style={styles.aiSubTitle}>DÀNH RIÊNG CHO BẠN</Text>
+                  <Text style={styles.sectionTitle}>Gợi ý từ AI</Text>
                 </View>
-                <View style={styles.aiInfo}>
-                  <Text style={styles.aiTitle}>{tour.title}</Text>
-                  <Text style={styles.aiDesc} numberOfLines={2}>{tour.desc}</Text>
-                  <View style={styles.aiFooter}>
-                    <Text style={styles.aiPrice}>{tour.price}</Text>
-                    <View style={styles.ratingRow}>
-                      <Ionicons name="star" size={12} color="#F59E0B" />
-                      <Text style={styles.aiRating}>{tour.rating}</Text>
-                    </View>
-                  </View>
-                </View>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-
-        {/* Popular Destinations */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
-          <View style={styles.popularContainer}>
-            {/* Halong bay */}
-            {POPULAR_PLACES.filter(p => p.isLarge).map((place) => (
-              <Pressable key={place.id} style={styles.largeDestCard} onPress={() => goToPlace(place.id)}>
-                <Image source={{ uri: place.image }} style={styles.largeDestImage} />
-                <View style={styles.overlay} />
-                <View style={styles.largeDestInfo}>
-                  <View style={styles.destTag}>
-                    <Text style={styles.destTagText}>{place.tag}</Text>
-                  </View>
-                  <Text style={styles.destNameLarge}>{place.name}</Text>
-                </View>
-              </Pressable>
-            ))}
-
-            {/* Row of 2 smaller cards */}
-            <View style={styles.smallDestRow}>
-              {POPULAR_PLACES.filter(p => !p.isLarge).map((place) => (
-                <Pressable key={place.id} style={styles.smallDestCard} onPress={() => goToPlace(place.id)}>
-                  <Image source={{ uri: place.image }} style={styles.smallDestImage} />
-                  <View style={styles.overlay} />
-                  <View style={styles.smallDestInfo}>
-                    <Text style={styles.destNameSmall}>{place.name}</Text>
-                  </View>
+                <Pressable onPress={goToChat}>
+                  <Text style={styles.seeAll}>Khám phá</Text>
                 </Pressable>
-              ))}
-            </View>
-          </View>
-        </View>
+              </View>
 
-        {/* Community Plans */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Kế hoạch cộng đồng</Text>
-          <View style={styles.communityList}>
-            {COMMUNITY_PLANS.map((plan) => (
-              <Pressable
-                key={plan.id}
-                style={styles.communityItem}
-                onPress={() =>
-                  router.push({
-                    pathname: '/community-plan-detail' as any,
-                    params: {
-                      title: plan.title,
-                      author: 'Minh Anh',
-                      duration: plan.info.split('•')[0]?.trim() || '4 Ngày 3 Đêm',
-                      budget: plan.info.split('•')[1]?.trim() || '4.5M VND',
-                      likes: '1.2k Likes',
-                      image: plan.image,
-                    },
-                  })
-                }
-              >
-                <Image source={{ uri: plan.image }} style={styles.communityThumb} />
-                <View style={styles.communityInfo}>
-                  <View style={styles.communityHeader}>
-                    <View style={[styles.communityTag, { backgroundColor: plan.tagColor }]}>
-                      <Text style={[styles.communityTagText, { color: plan.tagTextColor }]}>{plan.tag}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
+                {AI_SUGGESTIONS.map((tour) => (
+                  <Pressable key={tour.id} style={styles.aiCard} onPress={goToChat}>
+                    <Image source={{ uri: tour.image }} style={styles.aiImage} />
+                    <View style={styles.aiBadgeContainer}>
+                      <Ionicons name="flash" size={10} color="#1E293B" style={{ marginRight: 2 }} />
+                      <Text style={styles.aiBadgeText}>{tour.badge}</Text>
                     </View>
-                    <Text style={styles.communityMeta}>{plan.info}</Text>
-                  </View>
-                  <Text style={styles.communityTitle}>{plan.title}</Text>
-                  <Text style={styles.communityJoined}>{plan.joinedText}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
-              </Pressable>
-            ))}
-          </View>
-        </View>
+                    <View style={styles.aiInfo}>
+                      <Text style={styles.aiTitle}>{tour.title}</Text>
+                      <Text style={styles.aiDesc} numberOfLines={2}>{tour.desc}</Text>
+                      <View style={styles.aiFooter}>
+                        <Text style={styles.aiPrice}>{tour.price}</Text>
+                        <View style={styles.ratingRow}>
+                          <Ionicons name="star" size={12} color="#F59E0B" />
+                          <Text style={styles.aiRating}>{tour.rating}</Text>
+                        </View>
+                      </View>
+                    </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </View>
 
-        <View style={{ height: Spacing.xxl }} />
+            {/* Popular Destinations from API */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
+              {!Array.isArray(popularPlaces) || popularPlaces.length === 0 ? (
+                <View style={{ padding: Spacing.lg, alignItems: 'center' }}>
+                  <Text style={{ color: Colors.textMuted }}>Chưa có địa điểm phổ biến nào.</Text>
+                </View>
+              ) : (
+                <View style={styles.popularContainer}>
+                  {/* First place as large card */}
+                  {popularPlaces[0] && (
+                    <Pressable
+                      style={styles.largeDestCard}
+                      onPress={() => goToPlace(popularPlaces[0].googlePlaceId)}
+                    >
+                      <Image
+                        source={{
+                          uri:
+                            popularPlaces[0].photos?.[0]?.photoUrl ||
+                            (popularPlaces[0] as any).primaryPhoto?.url ||
+                            'https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?w=800&auto=format&fit=crop',
+                        }}
+                        style={styles.largeDestImage}
+                      />
+                      <View style={styles.overlay} />
+                      <View style={styles.largeDestInfo}>
+                        <View style={styles.destTag}>
+                          <Text style={styles.destTagText}>NỔI BẬT</Text>
+                        </View>
+                        <Text style={styles.destNameLarge}>{popularPlaces[0].name}</Text>
+                      </View>
+                    </Pressable>
+                  )}
+
+                  {/* Remaining places in row of smaller cards */}
+                  <View style={styles.smallDestRow}>
+                    {popularPlaces.slice(1, 5).map((place) => (
+                      <Pressable
+                        key={place.id}
+                        style={styles.smallDestCard}
+                        onPress={() => goToPlace(place.googlePlaceId)}
+                      >
+                        <Image
+                          source={{
+                            uri:
+                              place.photos?.[0]?.photoUrl ||
+                              (place as any).primaryPhoto?.url ||
+                              'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
+                          }}
+                          style={styles.smallDestImage}
+                        />
+                        <View style={styles.overlay} />
+                        <View style={styles.smallDestInfo}>
+                          <Text style={styles.destNameSmall} numberOfLines={1}>
+                            {place.name}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
+            </View>
+
+            {/* Community Plans from API */}
+            <View style={styles.section}>
+              <View style={styles.aiHeader}>
+                <Text style={styles.sectionTitle}>Kế hoạch cộng đồng</Text>
+                <Pressable onPress={() => router.push('/(main)/community' as never)}>
+                  <Text style={styles.seeAll}>Xem tất cả</Text>
+                </Pressable>
+              </View>
+
+              {communityPosts.length === 0 ? (
+                <View style={{ padding: Spacing.lg, alignItems: 'center' }}>
+                  <Text style={{ color: Colors.textMuted }}>Chưa có kế hoạch chia sẻ nào từ cộng đồng.</Text>
+                </View>
+              ) : (
+                <View style={styles.communityList}>
+                  {communityPosts.map((post) => (
+                    <Pressable
+                      key={post.id}
+                      style={styles.communityItem}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/community-plan-detail' as any,
+                          params: {
+                            id: String(post.id),
+                            title: post.title || 'Hành trình khám phá',
+                            author: post.user?.fullName || 'Thành viên WEGO',
+                            image: post.coverImage || undefined,
+                          },
+                        })
+                      }
+                    >
+                      <Image
+                        source={{
+                          uri:
+                            post.coverImage ||
+                            'https://images.unsplash.com/photo-1511497584788-87676104235f?w=500&auto=format&fit=crop',
+                        }}
+                        style={styles.communityThumb}
+                      />
+                      <View style={styles.communityInfo}>
+                        <View style={styles.communityHeader}>
+                          <View style={[styles.communityTag, { backgroundColor: '#DBEAFE' }]}>
+                            <Text style={[styles.communityTagText, { color: '#1E40AF' }]}>Cộng đồng</Text>
+                          </View>
+                          <Text style={styles.communityMeta}>
+                            {new Date(post.createdAt).toLocaleDateString('vi-VN')}
+                          </Text>
+                        </View>
+                        <Text style={styles.communityTitle} numberOfLines={1}>
+                          {post.title || post.content.slice(0, 35)}
+                        </Text>
+                        <Text style={styles.communityJoined}>
+                          ❤️ {post.likeCount} lượt thích • 💬 {post.commentCount} bình luận
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+
+            <View style={{ height: Spacing.xxl }} />
+          </>
+        )}
       </ScrollView>
 
       {/* Extended FAB: Trợ lý Wego */}

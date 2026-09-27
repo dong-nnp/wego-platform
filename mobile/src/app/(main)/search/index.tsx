@@ -1,6 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useRef, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/navigation';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
   PanResponder,
@@ -12,9 +15,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { placesApi } from '@/features/places/api/places.api';
+import type { PlaceSearchResultItem } from '@/lib/types/api.types';
+import { Colors, Spacing } from '@/lib/theme';
 import {
   INITIAL_HISTORY,
-  POPULAR_PLACES,
   RATING_OPTIONS,
   SORT_OPTIONS,
   SUGGESTIONS,
@@ -49,9 +54,18 @@ function formatThumbPrice(pct: number): string {
 }
 
 export default function SearchScreen() {
-  const [searchQuery, setSearchQuery] = useState('');
+  const params = useLocalSearchParams<{ q?: string }>();
+  const [searchQuery, setSearchQuery] = useState(params.q || '');
   const [history, setHistory] = useState(INITIAL_HISTORY);
   const [showFilterModal, setShowFilterModal] = useState(false);
+
+  // Search Results States
+  const [searchResults, setSearchResults] = useState<PlaceSearchResultItem[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
+
+  // Popular Places State (when not searching)
+  const [popularPlaces, setPopularPlaces] = useState<PlaceSearchResultItem[]>([]);
 
   // Filter States
   const [selectedSort, setSelectedSort] = useState('relevant');
@@ -62,6 +76,47 @@ export default function SearchScreen() {
   const trackRef = useRef<View>(null);
   const trackWidthRef = useRef<number>(0);
   const trackLeftRef = useRef<number>(0);
+
+  // Load initial popular places
+  useEffect(() => {
+    placesApi
+      .searchPlaces('Việt Nam', 6)
+      .then((res) => setPopularPlaces(Array.isArray(res) ? res : (res as any)?.data || []))
+      .catch(() => {});
+  }, []);
+
+  // Perform search when searchQuery changes
+  const executeSearch = useCallback(async (query: string) => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+
+    setIsSearching(true);
+    setSearchError('');
+    try {
+      const results = await placesApi.searchPlaces(trimmed, 15);
+      setSearchResults(Array.isArray(results) ? results : (results as any)?.data || []);
+    } catch {
+      setSearchError('Không thể tìm kiếm địa điểm lúc này. Vui lòng thử lại.');
+    } finally {
+      setIsSearching(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (searchQuery.trim().length >= 2) {
+        executeSearch(searchQuery);
+      } else if (!searchQuery.trim()) {
+        setSearchResults([]);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [searchQuery, executeSearch]);
 
   const updatePriceFromPageX = (pageX: number) => {
     if (trackWidthRef.current <= 0) return;
@@ -97,6 +152,13 @@ export default function SearchScreen() {
     setHistory([]);
   };
 
+  const handleSelectKeyword = (keyword: string) => {
+    setSearchQuery(keyword);
+    if (!history.includes(keyword)) {
+      setHistory((prev) => [keyword, ...prev.slice(0, 4)]);
+    }
+  };
+
   const handleResetFilters = () => {
     setSelectedSort('relevant');
     setPricePosition(50);
@@ -106,6 +168,15 @@ export default function SearchScreen() {
   const handleApplyFilters = () => {
     setShowFilterModal(false);
   };
+
+  const goToPlaceDetail = (googlePlaceId: string) => {
+    router.push({
+      pathname: '/place-detail',
+      params: { id: googlePlaceId },
+    });
+  };
+
+  const hasQuery = searchQuery.trim().length > 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -122,8 +193,10 @@ export default function SearchScreen() {
             style={styles.input}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder="Tìm kiếm địa điểm"
+            placeholder="Tìm kiếm địa điểm, thành phố..."
             placeholderTextColor="#94A3B8"
+            returnKeyType="search"
+            onSubmitEditing={() => executeSearch(searchQuery)}
           />
           {searchQuery.length > 0 && (
             <Pressable
@@ -140,6 +213,7 @@ export default function SearchScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
       >
         {/* Filters bar */}
         <ScrollView
@@ -180,121 +254,235 @@ export default function SearchScreen() {
           </Pressable>
         </ScrollView>
 
-        {/* Search History */}
-        {history.length > 0 && (
+        {/* --- VIEW 1: ACTIVE SEARCH RESULTS --- */}
+        {hasQuery ? (
           <View style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Lịch sử tìm kiếm</Text>
-              <Pressable onPress={clearAllHistory} hitSlop={6}>
-                <Text style={styles.clearAllText}>Xóa tất cả</Text>
-              </Pressable>
-            </View>
-            <View style={styles.historyList}>
-              {history.map((item, index) => (
-                <View key={item} style={styles.historyItem}>
-                  <Pressable
-                    style={styles.historyLeft}
-                    onPress={() => setSearchQuery(item)}
-                  >
-                    <Ionicons name="time-outline" size={17} color="#94A3B8" />
-                    <Text style={styles.historyText} numberOfLines={1}>
-                      {item}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => removeHistoryItem(index)}
-                    style={styles.historyDelete}
-                    hitSlop={6}
-                  >
-                    <Ionicons name="close" size={16} color="#94A3B8" />
+            {isSearching ? (
+              <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center' }}>
+                <ActivityIndicator size="large" color="#0066CC" />
+                <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>
+                  Đang tìm kiếm &quot;{searchQuery}&quot;...
+                </Text>
+              </View>
+            ) : searchError ? (
+              <View style={{ paddingVertical: Spacing.xl, alignItems: 'center' }}>
+                <Ionicons name="alert-circle-outline" size={36} color={Colors.error} />
+                <Text style={{ marginTop: Spacing.sm, color: Colors.error, textAlign: 'center' }}>
+                  {searchError}
+                </Text>
+                <Pressable
+                  style={{ marginTop: Spacing.md, paddingVertical: 8, paddingHorizontal: 16, backgroundColor: Colors.blue600, borderRadius: 8 }}
+                  onPress={() => executeSearch(searchQuery)}
+                >
+                  <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Thử lại</Text>
+                </Pressable>
+              </View>
+            ) : searchResults.length === 0 ? (
+              <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center' }}>
+                <Ionicons name="search-outline" size={44} color="#CBD5E1" />
+                <Text style={{ marginTop: Spacing.md, fontSize: 16, fontWeight: '600', color: Colors.textPrimary }}>
+                  Không tìm thấy địa điểm
+                </Text>
+                <Text style={{ marginTop: 4, color: Colors.textMuted, textAlign: 'center' }}>
+                  Không có kết quả nào cho &quot;{searchQuery}&quot;. Hãy thử từ khóa khác.
+                </Text>
+              </View>
+            ) : (
+              <View>
+                <Text style={styles.sectionTitle}>
+                  Kết quả tìm kiếm ({searchResults.length})
+                </Text>
+                <View style={{ gap: Spacing.md, marginTop: Spacing.sm }}>
+                  {searchResults.map((place) => (
+                    <Pressable
+                      key={place.id || place.googlePlaceId}
+                      style={{
+                        flexDirection: 'row',
+                        backgroundColor: '#FFFFFF',
+                        borderRadius: 14,
+                        padding: 12,
+                        gap: 12,
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        alignItems: 'center',
+                      }}
+                      onPress={() => goToPlaceDetail(place.googlePlaceId)}
+                    >
+                      <Image
+                        source={{
+                          uri:
+                            place.photos?.[0]?.photoUrl ||
+                            'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=300&auto=format&fit=crop',
+                        }}
+                        style={{ width: 72, height: 72, borderRadius: 10 }}
+                      />
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '700', color: '#0F172A' }} numberOfLines={1}>
+                          {place.name}
+                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Text style={{ fontSize: 12, color: '#64748B', flex: 1 }} numberOfLines={1}>
+                            {place.formattedAddress}
+                          </Text>
+                        </View>
+                        {place.rating !== undefined && place.rating !== null && (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            <Ionicons name="star" size={13} color="#F59E0B" />
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#1E293B' }}>
+                              {place.rating.toFixed(1)}
+                            </Text>
+                            {place.userRatingsTotal ? (
+                              <Text style={{ fontSize: 11, color: '#94A3B8' }}>
+                                ({place.userRatingsTotal} đánh giá)
+                              </Text>
+                            ) : null}
+                          </View>
+                        )}
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+          </View>
+        ) : (
+          /* --- VIEW 2: SEARCH HISTORY & SUGGESTIONS & POPULAR --- */
+          <>
+            {/* Search History */}
+            {history.length > 0 && (
+              <View style={styles.section}>
+                <View style={styles.sectionHeader}>
+                  <Text style={styles.sectionTitle}>Lịch sử tìm kiếm</Text>
+                  <Pressable onPress={clearAllHistory} hitSlop={6}>
+                    <Text style={styles.clearAllText}>Xóa tất cả</Text>
                   </Pressable>
                 </View>
-              ))}
-            </View>
-          </View>
-        )}
+                <View style={styles.historyList}>
+                  {history.map((item, index) => (
+                    <View key={item} style={styles.historyItem}>
+                      <Pressable
+                        style={styles.historyLeft}
+                        onPress={() => handleSelectKeyword(item)}
+                      >
+                        <Ionicons name="time-outline" size={17} color="#94A3B8" />
+                        <Text style={styles.historyText} numberOfLines={1}>
+                          {item}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => removeHistoryItem(index)}
+                        style={styles.historyDelete}
+                        hitSlop={6}
+                      >
+                        <Ionicons name="close" size={16} color="#94A3B8" />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
 
-        {/* Suggestions */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Gợi ý cho bạn</Text>
-          <View style={styles.suggestionGrid}>
-            {SUGGESTIONS.map((item) => (
-              <Pressable
-                key={item.label}
-                style={[
-                  styles.suggestionChip,
-                  item.trend && styles.suggestionChipActive,
-                ]}
-                onPress={() => setSearchQuery(item.label)}
-              >
-                <View
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-                >
-                  {item.trend && (
-                    <Ionicons name="trending-up" size={14} color="#0066CC" />
-                  )}
-                  <Text
+            {/* Suggestions */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Gợi ý cho bạn</Text>
+              <View style={styles.suggestionGrid}>
+                {SUGGESTIONS.map((item) => (
+                  <Pressable
+                    key={item.label}
                     style={[
-                      styles.suggestionLabel,
-                      item.trend && styles.suggestionLabelActive,
+                      styles.suggestionChip,
+                      item.trend && styles.suggestionChipActive,
                     ]}
+                    onPress={() => handleSelectKeyword(item.label)}
                   >
-                    {item.label}
-                  </Text>
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+                    >
+                      {item.trend && (
+                        <Ionicons name="trending-up" size={14} color="#0066CC" />
+                      )}
+                      <Text
+                        style={[
+                          styles.suggestionLabel,
+                          item.trend && styles.suggestionLabelActive,
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            {/* Popular Destinations from API */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
+              {!Array.isArray(popularPlaces) || popularPlaces.length === 0 ? (
+                <View style={{ padding: Spacing.md, alignItems: 'center' }}>
+                  <Text style={{ color: Colors.textMuted }}>Đang tải điểm đến...</Text>
                 </View>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        {/* Popular Destinations */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
-          <View style={styles.gridContainer}>
-            {/* Left Tall Card */}
-            <View style={styles.leftCol}>
-              {POPULAR_PLACES.filter((p) => p.isLarge).map((place) => (
-                <Pressable
-                  key={place.id}
-                  style={styles.largeCard}
-                  onPress={() => setSearchQuery(place.name)}
-                >
-                  <Image
-                    source={{ uri: place.image }}
-                    style={styles.largeCardImage}
-                  />
-                  <View style={styles.cardGradientOverlay} />
-                  <View style={styles.cardInfo}>
-                    <Text style={styles.cardName}>{place.name}</Text>
-                    <Text style={styles.cardSubtitle}>
-                      {place.searchCount}
-                    </Text>
+              ) : (
+                <View style={styles.gridContainer}>
+                  {/* Left Tall Card */}
+                  <View style={styles.leftCol}>
+                    {popularPlaces[0] && (
+                      <Pressable
+                        key={popularPlaces[0].id}
+                        style={styles.largeCard}
+                        onPress={() => goToPlaceDetail(popularPlaces[0].googlePlaceId)}
+                      >
+                        <Image
+                          source={{
+                            uri:
+                              popularPlaces[0].photos?.[0]?.photoUrl ||
+                              (popularPlaces[0] as any).primaryPhoto?.url ||
+                              'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=500&auto=format&fit=crop',
+                          }}
+                          style={styles.largeCardImage}
+                        />
+                        <View style={styles.cardGradientOverlay} />
+                        <View style={styles.cardInfo}>
+                          <Text style={styles.cardName}>{popularPlaces[0].name}</Text>
+                          <Text style={styles.cardSubtitle}>
+                            {popularPlaces[0].formattedAddress}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    )}
                   </View>
-                </Pressable>
-              ))}
-            </View>
 
-            {/* Right column with 2 small cards */}
-            <View style={styles.rightCol}>
-              {POPULAR_PLACES.filter((p) => !p.isLarge).map((place) => (
-                <Pressable
-                  key={place.id}
-                  style={styles.smallCard}
-                  onPress={() => setSearchQuery(place.name)}
-                >
-                  <Image
-                    source={{ uri: place.image }}
-                    style={styles.smallCardImage}
-                  />
-                  <View style={styles.cardGradientOverlay} />
-                  <View style={styles.cardInfo}>
-                    <Text style={styles.cardName}>{place.name}</Text>
+                  {/* Right column with 2 small cards */}
+                  <View style={styles.rightCol}>
+                    {popularPlaces.slice(1, 3).map((place) => (
+                      <Pressable
+                        key={place.id}
+                        style={styles.smallCard}
+                        onPress={() => goToPlaceDetail(place.googlePlaceId)}
+                      >
+                        <Image
+                          source={{
+                            uri:
+                              place.photos?.[0]?.photoUrl ||
+                              (place as any).primaryPhoto?.url ||
+                              'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
+                          }}
+                          style={styles.smallCardImage}
+                        />
+                        <View style={styles.cardGradientOverlay} />
+                        <View style={styles.cardInfo}>
+                          <Text style={styles.cardName} numberOfLines={1}>{place.name}</Text>
+                        </View>
+                      </Pressable>
+                    ))}
                   </View>
-                </Pressable>
-              ))}
+                </View>
+              )}
             </View>
-          </View>
-        </View>
+          </>
+        )}
 
         <View style={{ height: 32 }} />
       </ScrollView>

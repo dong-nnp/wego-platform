@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -15,18 +15,70 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { REGISTER_PLACEHOLDERS } from './data';
+import { authApi } from '@/features/auth/api/auth.api';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-store';
 
 export default function RegisterScreen() {
+  const { login } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const [nameError, setNameError] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [generalError, setGeneralError] = useState('');
+
+  const validate = () => {
+    let valid = true;
+    setNameError('');
+    setEmailError('');
+    setPasswordError('');
+    setGeneralError('');
+
+    if (!name.trim()) {
+      setNameError('Vui lòng nhập họ và tên');
+      valid = false;
+    }
+    if (!email.trim()) {
+      setEmailError('Vui lòng nhập email');
+      valid = false;
+    } else if (!/\S+@\S+\.\S+/.test(email)) {
+      setEmailError('Email không hợp lệ');
+      valid = false;
+    }
+    if (!password.trim()) {
+      setPasswordError('Vui lòng nhập mật khẩu');
+      valid = false;
+    } else if (password.length < 8) {
+      setPasswordError('Mật khẩu phải tối thiểu 8 ký tự');
+      valid = false;
+    } else if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^a-zA-Z0-9])/.test(password)) {
+      setPasswordError('Mật khẩu phải gồm chữ hoa, chữ thường, số và ký tự đặc biệt');
+      valid = false;
+    }
+    return valid;
+  };
+
   const handleRegister = async () => {
+    if (!validate()) return;
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1200));
-    setLoading(false);
-    router.replace('/home');
+    setGeneralError('');
+    try {
+      const res = await authApi.register({
+        fullName: name.trim(),
+        email: email.trim(),
+        password,
+      });
+      await login(res);
+      router.replace('/home');
+    } catch (err) {
+      setGeneralError(getFriendlyErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -49,12 +101,19 @@ export default function RegisterScreen() {
             <Text style={styles.subtitle}>Tham gia WEGO và bắt đầu hành trình của bạn</Text>
 
             <View style={styles.form}>
+              {!!generalError && (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{generalError}</Text>
+                </View>
+              )}
+
               <FormInput
                 label="Họ và tên"
                 value={name}
                 onChangeText={setName}
                 placeholder={REGISTER_PLACEHOLDERS.name}
                 type="text"
+                error={nameError}
               />
               <FormInput
                 label="Email"
@@ -62,6 +121,7 @@ export default function RegisterScreen() {
                 onChangeText={setEmail}
                 placeholder={REGISTER_PLACEHOLDERS.email}
                 type="email"
+                error={emailError}
               />
               <FormInput
                 label="Mật khẩu"
@@ -69,6 +129,7 @@ export default function RegisterScreen() {
                 onChangeText={setPassword}
                 placeholder={REGISTER_PLACEHOLDERS.password}
                 type="password"
+                error={passwordError}
               />
 
               <PrimaryButton
@@ -133,6 +194,19 @@ const styles = StyleSheet.create({
     marginTop: -Spacing.sm,
   },
   form: { gap: Spacing.md },
+  errorBanner: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+    borderWidth: 1,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+  },
+  errorBannerText: {
+    color: '#DC2626',
+    fontSize: FontSize.xs,
+    textAlign: 'center',
+    fontWeight: '600',
+  },
   terms: {
     fontSize: FontSize.xs,
     color: Colors.textMuted,

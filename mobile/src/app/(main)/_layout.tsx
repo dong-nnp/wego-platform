@@ -1,7 +1,7 @@
 import { Tabs } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, FontSize } from '@/lib/theme';
+import { FontSize } from '@/lib/theme';
 
 interface TabIconProps {
   name: keyof typeof Ionicons.glyphMap;
@@ -11,7 +11,7 @@ interface TabIconProps {
 }
 
 function TabIcon({ name, nameActive, label, focused }: TabIconProps) {
-  const iconColor = focused ? '#1E293B' : '#94A3B8';
+  const iconColor = focused ? '#0060A9' : '#414751';
   return (
     <View style={[styles.tabItem, focused && styles.tabItemActive]}>
       <Ionicons
@@ -126,7 +126,7 @@ export default function MainLayout() {
       />
 
       <Tabs.Screen
-        name="profile/index"
+        name="profile"
         options={{
           tabBarIcon: ({ focused }) => (
             <TabIcon
@@ -138,8 +138,15 @@ export default function MainLayout() {
           ),
         }}
       />
+
       <Tabs.Screen
-        name="profile/data"
+        name="notifications/index"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="notifications/data"
         options={{
           href: null,
         }}
@@ -150,16 +157,17 @@ export default function MainLayout() {
 
 const styles = StyleSheet.create({
   tabBar: {
-    backgroundColor: Colors.white,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    height: 72,
+    backgroundColor: '#F8F9FF',
+    borderTopWidth: 0,
+    height: 76,
     paddingTop: 8,
     paddingBottom: 8,
+    borderTopLeftRadius: 12,
+    borderTopRightRadius: 12,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 10,
+    shadowOffset: { width: 0, height: -10 },
+    shadowOpacity: 0.1,
+    shadowRadius: 13,
     elevation: 8,
   },
   tabItem: {
@@ -171,7 +179,7 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   tabItemActive: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#C2DAFF',
   },
   tabLabel: {
     fontSize: FontSize.xs - 2,

@@ -28,6 +28,7 @@ LUÔN trả về JSON với đúng cấu trúc sau, KHÔNG thêm text nào khác
   "numberOfDays": number | null,
   "numberOfPeople": number | null,
   "travelCompanion": string | null,
+  "startDate": string | null,
   "transportations": string[] | null,
   "arrivalTime": string | null,
   "returnDepartureTime": string | null,
@@ -40,6 +41,7 @@ QUY TẮC:
 - "suggestedPlaceNames" chỉ bao gồm tên địa điểm CỤ THỂ (quán ăn, khách sạn, điểm tham quan).
 - Nếu người dùng nói "budget tầm 5 triệu" → budget = 5000000.
 - travelCompanion: "SOLO"|"COUPLE"|"FRIENDS"|"FAMILY_WITH_KIDS"|"FAMILY_WITH_ELDERLY"
+- startDate: ngày bắt đầu đi định dạng "YYYY-MM-DD" nếu người dùng có nói rõ ngày khởi hành (ví dụ: "đi ngày 20/10/2026", "2026-11-01"). Nếu không đề cập → null.
 - transportations: mảng các phương tiện, chỉ dùng: "PLANE"|"CAR"|"TRAIN"|"MOTORBIKE"|"BUS"|"WALK"
 - arrivalTime: giờ đến nơi ngày đầu, định dạng "HH:mm" (ví dụ: "10:30"). Trích xuất từ câu như "bay đến lúc 10h30", "tàu đến 14:00", "đến nơi khoảng 9h".
 - returnDepartureTime: giờ chuyến bay/tàu/xe về ngày cuối, định dạng "HH:mm". Trích xuất từ câu như "bay về lúc 18h", "tàu về 15:00", "chuyến bay về 20h".`,
@@ -280,6 +282,7 @@ export class AiTripPlannerService {
       numberOfDays: number | null;
       numberOfPeople: number | null;
       travelCompanion: string | null;
+      startDate?: string | null;
       arrivalTime: string | null;
       returnDepartureTime: string | null;
       suggestedPlaceNames: string[];
@@ -294,6 +297,7 @@ export class AiTripPlannerService {
         numberOfDays: null,
         numberOfPeople: null,
         travelCompanion: null,
+        startDate: null,
         arrivalTime: null,
         returnDepartureTime: null,
         suggestedPlaceNames: [],
@@ -311,6 +315,7 @@ export class AiTripPlannerService {
         numberOfDays: (raw['numberOfDays'] as number | null) ?? null,
         numberOfPeople: (raw['numberOfPeople'] as number | null) ?? null,
         travelCompanion: (raw['travelCompanion'] as string | null) ?? null,
+        startDate: (raw['startDate'] as string | null) ?? null,
         arrivalTime: (raw['arrivalTime'] as string | null) ?? null,
         returnDepartureTime: (raw['returnDepartureTime'] as string | null) ?? null,
         suggestedPlaceNames: (raw['suggestedPlaceNames'] as string[]) ?? [],
@@ -327,18 +332,24 @@ export class AiTripPlannerService {
       });
     }
 
-    // 4. Merge selectedPlaceIds từ DTO + suggestedPlaces từ message
+    // 4. Merge selectedPlaceIds từ DTO + suggestedPlaces từ messages
     const dtoPlaceIds: string[] = dto.selectedPlaceIds ?? [];
     const messagePlaceIds: string[] = [];
 
-    if (targetMessage?.suggestedPlaces) {
-      const suggestedArr = targetMessage.suggestedPlaces as Array<{
-        placeCacheId?: number;
-        googlePlaceId?: string;
-        name?: string;
-      }>;
-      for (const sp of suggestedArr) {
-        if (sp.googlePlaceId) messagePlaceIds.push(sp.googlePlaceId);
+    const candidateMessages = targetMessage?.suggestedPlaces
+      ? [targetMessage]
+      : conversation.messages.filter((m) => m.suggestedPlaces);
+
+    for (const msg of candidateMessages) {
+      if (msg.suggestedPlaces) {
+        const suggestedArr = msg.suggestedPlaces as Array<{
+          placeCacheId?: number;
+          googlePlaceId?: string;
+          name?: string;
+        }>;
+        for (const sp of suggestedArr) {
+          if (sp.googlePlaceId) messagePlaceIds.push(sp.googlePlaceId);
+        }
       }
     }
 
@@ -352,6 +363,7 @@ export class AiTripPlannerService {
       numberOfDays: extracted.numberOfDays,
       numberOfPeople: extracted.numberOfPeople,
       travelCompanion: extracted.travelCompanion,
+      startDate: extracted.startDate ?? null,
       arrivalTime: extracted.arrivalTime,
       returnDepartureTime: extracted.returnDepartureTime,
       suggestedPlaceNames: extracted.suggestedPlaceNames,
@@ -447,7 +459,7 @@ export class AiTripPlannerService {
             }
           }
 
-          groundedPlaces = Array.from(groundedMap.values()).slice(0, 35);
+          groundedPlaces = Array.from(groundedMap.values()).slice(0, 18);
           this.logger.log(`[generate] Successfully grounded ${groundedPlaces.length} real places from Google Maps for "${dest}"`);
         } catch (groundErr: any) {
           this.logger.warn(`[generate] Pre-fetching grounded places failed: ${groundErr.message}. Continuing with fallback.`);
@@ -594,6 +606,9 @@ export class AiTripPlannerService {
           where: { id: tripId },
           data: { status: 'DRAFT' },
         });
+      }, {
+        maxWait: 15000,
+        timeout: 60000,
       });
 
       this.logger.log(`[generate] Trip #${tripId} → DRAFT (${days.length} days, AI pipeline grounded with Google Places)`);

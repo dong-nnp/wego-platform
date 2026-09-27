@@ -1,13 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
+  FlatList,
   Image,
+  Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -15,26 +19,329 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { useAuth } from '@/lib/auth-store';
+import { tripsApi } from '@/features/trips/api/trips.api';
+import { placesApi } from '@/features/places/api/places.api';
+import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
 import {
-  INITIAL_SELECTED_PLACES,
   TRAVEL_NEEDS,
   TRAVEL_STYLES,
 } from './data';
 
+export interface SelectedTripPlace {
+  id: string | number;
+  googlePlaceId: string;
+  name: string;
+  image: string;
+  address?: string;
+}
+
+const DEFAULT_PLACE_IMAGE =
+  'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop';
+
 export default function TripScreen() {
+  const { user } = useAuth();
+  const params = useLocalSearchParams<{
+    destination?: string;
+    days?: string;
+    budget?: string;
+    view?: 'my-trips' | 'create';
+    numberOfPeople?: string;
+    travelCompanion?: string;
+    interests?: string;
+    startDate?: string;
+    selectedPlaceIds?: string;
+    suggestedPlaceNames?: string;
+  }>();
+
+  const [viewMode, setViewMode] = useState<'my-trips' | 'create'>('my-trips');
+
+  // --- MY TRIPS STATE ---
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'OWNER' | 'MEMBER'>('ALL');
+  const [myTrips, setMyTrips] = useState<TripSummaryItem[]>([]);
+  const [loadingTrips, setLoadingTrips] = useState(true);
+  const [refreshingTrips, setRefreshingTrips] = useState(false);
+  const [tripsError, setTripsError] = useState('');
+
+  // --- CREATE TRIP STATE ---
   const [tripName, setTripName] = useState('');
-  const [time, setTime] = useState('15/05 - 20/05');
+  const [numberOfDays, setNumberOfDays] = useState(3);
+  const [startDateStr, setStartDateStr] = useState(new Date().toISOString().split('T')[0]);
   const [peopleCount, setPeopleCount] = useState(2);
   const [budget, setBudget] = useState(10); // 10 Million VNĐ
-  const [transport, setTransport] = useState<'flight' | 'car' | 'train'>('car');
-  const [isPublic, setIsPublic] = useState(false);
-  const [selectedPlaces, setSelectedPlaces] = useState(INITIAL_SELECTED_PLACES);
-
-  // Travel Needs & Style States
+  const [selectedPlaces, setSelectedPlaces] = useState<SelectedTripPlace[]>([]);
   const [selectedNeeds, setSelectedNeeds] = useState<string[]>(['sightseeing', 'dining']);
   const [selectedStyles, setSelectedStyles] = useState<string[]>(['explore', 'relax']);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const removePlace = (id: string) => {
+  // Search Places Modal state
+  const [searchModalVisible, setSearchModalVisible] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<PlaceSearchResultItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  // Pre-fill from navigation params (e.g., from AI Chatbot draft)
+  useEffect(() => {
+    if (
+      params.destination ||
+      params.days ||
+      params.budget ||
+      params.view === 'create' ||
+      params.numberOfPeople ||
+      params.travelCompanion ||
+      params.interests ||
+      params.startDate ||
+      params.selectedPlaceIds ||
+      params.suggestedPlaceNames
+    ) {
+      setViewMode('create');
+      if (params.destination) setTripName(params.destination);
+      if (params.days && !isNaN(Number(params.days))) {
+        setNumberOfDays(Math.max(1, Math.min(14, Number(params.days))));
+      }
+      if (params.budget && !isNaN(Number(params.budget))) {
+        setBudget(Math.max(1, Number(params.budget)));
+      }
+      if (params.numberOfPeople && !isNaN(Number(params.numberOfPeople))) {
+        setPeopleCount(Math.max(1, Number(params.numberOfPeople)));
+      }
+      if (params.startDate) {
+        setStartDateStr(params.startDate);
+      }
+      if (params.travelCompanion) {
+        const comp = params.travelCompanion.toLowerCase();
+        if (
+          comp.includes('cặp') ||
+          comp.includes('người yêu') ||
+          comp.includes('vợ chồng') ||
+          comp.includes('couple')
+        ) {
+          setSelectedStyles(['couple']);
+        } else if (
+          comp.includes('gia đình') ||
+          comp.includes('con') ||
+          comp.includes('family')
+        ) {
+          setSelectedStyles(['family']);
+        } else if (
+          comp.includes('bạn') ||
+          comp.includes('nhóm') ||
+          comp.includes('friends') ||
+          comp.includes('group')
+        ) {
+          setSelectedStyles(['relax']);
+        } else if (
+          comp.includes('một mình') ||
+          comp.includes('đơn') ||
+          comp.includes('solo')
+        ) {
+          setSelectedStyles(['explore']);
+        } else if (
+          comp.includes('công tác') ||
+          comp.includes('luxury') ||
+          comp.includes('business')
+        ) {
+          setSelectedStyles(['luxury']);
+        }
+      }
+      if (params.interests) {
+        const interList = params.interests.split(',').map((s) => s.trim().toLowerCase());
+        const mappedNeeds: string[] = [];
+        for (const inter of interList) {
+          if (
+            inter.includes('ăn') ||
+            inter.includes('ẩm thực') ||
+            inter.includes('food') ||
+            inter.includes('dining') ||
+            inter.includes('quán') ||
+            inter.includes('cafe') ||
+            inter.includes('cà phê')
+          ) {
+            mappedNeeds.push('dining');
+          }
+          if (
+            inter.includes('tham quan') ||
+            inter.includes('ngắm') ||
+            inter.includes('sight') ||
+            inter.includes('check-in') ||
+            inter.includes('chụp ảnh') ||
+            inter.includes('cảnh') ||
+            inter.includes('biển') ||
+            inter.includes('núi') ||
+            inter.includes('di tích') ||
+            inter.includes('lịch sử') ||
+            inter.includes('văn hóa')
+          ) {
+            mappedNeeds.push('sightseeing');
+          }
+          if (
+            inter.includes('chỗ ở') ||
+            inter.includes('khách sạn') ||
+            inter.includes('hotel') ||
+            inter.includes('resort') ||
+            inter.includes('homestay') ||
+            inter.includes('nghỉ')
+          ) {
+            mappedNeeds.push('accommodation');
+          }
+          if (
+            inter.includes('trải nghiệm') ||
+            inter.includes('chơi') ||
+            inter.includes('explore') ||
+            inter.includes('hoạt động') ||
+            inter.includes('phượt') ||
+            inter.includes('khám phá') ||
+            inter.includes('tour') ||
+            inter.includes('giải trí')
+          ) {
+            mappedNeeds.push('experience');
+          }
+        }
+        if (mappedNeeds.length > 0) {
+          setSelectedNeeds(Array.from(new Set(mappedNeeds)));
+        }
+      }
+    }
+  }, [
+    params.destination,
+    params.days,
+    params.budget,
+    params.view,
+    params.numberOfPeople,
+    params.travelCompanion,
+    params.interests,
+    params.startDate,
+    params.selectedPlaceIds,
+    params.suggestedPlaceNames,
+  ]);
+
+  // Load pre-selected places from AI draft (by ID or by name)
+  useEffect(() => {
+    let isCancelled = false;
+
+    const loadAiSuggestedPlaces = async () => {
+      const placeIds = params.selectedPlaceIds
+        ? params.selectedPlaceIds.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+      const placeNames = params.suggestedPlaceNames
+        ? params.suggestedPlaceNames.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+
+      if (placeIds.length === 0 && placeNames.length === 0) return;
+
+      const loaded: SelectedTripPlace[] = [];
+
+      // 1. Load by Google Place IDs
+      if (placeIds.length > 0) {
+        const idResults = await Promise.allSettled(
+          placeIds.map((pid) => placesApi.getPlaceDetail(pid))
+        );
+        idResults.forEach((res, idx) => {
+          if (res.status === 'fulfilled' && res.value) {
+            const p = res.value;
+            loaded.push({
+              id: p.id || placeIds[idx],
+              googlePlaceId: p.googlePlaceId || placeIds[idx],
+              name: p.name || 'Địa điểm',
+              image: p.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE,
+              address: p.formattedAddress,
+            });
+          }
+        });
+      }
+
+      // 2. Load by search for place names
+      if (placeNames.length > 0) {
+        const existingNames = new Set(loaded.map((p) => p.name.toLowerCase()));
+        for (const name of placeNames) {
+          if (existingNames.has(name.toLowerCase())) continue;
+          try {
+            const searchResults = await placesApi.searchPlaces(name, 1);
+            if (searchResults && searchResults.length > 0) {
+              const p = searchResults[0];
+              const photoUrl =
+                p.primaryPhoto?.url || p.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE;
+              loaded.push({
+                id: p.id || p.googlePlaceId,
+                googlePlaceId: p.googlePlaceId,
+                name: p.name,
+                image: photoUrl,
+                address: p.formattedAddress,
+              });
+              existingNames.add(p.name.toLowerCase());
+            }
+          } catch (err) {
+            console.warn('[TripScreen] Could not search place by name:', name, err);
+          }
+        }
+      }
+
+      if (!isCancelled && loaded.length > 0) {
+        setSelectedPlaces((prev) => {
+          const map = new Map<string, SelectedTripPlace>();
+          prev.forEach((p) => map.set(p.googlePlaceId || String(p.id), p));
+          loaded.forEach((p) => map.set(p.googlePlaceId || String(p.id), p));
+          return Array.from(map.values());
+        });
+      }
+    };
+
+    loadAiSuggestedPlaces();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [params.selectedPlaceIds, params.suggestedPlaceNames]);
+
+  // Fetch My Trips
+  const fetchTrips = useCallback(async () => {
+    setTripsError('');
+    try {
+      const res = await tripsApi.getMyTrips({ role: roleFilter });
+      setMyTrips(res.data || []);
+    } catch (err) {
+      setTripsError(getFriendlyErrorMessage(err));
+    }
+  }, [roleFilter]);
+
+  useEffect(() => {
+    if (viewMode === 'my-trips') {
+      setLoadingTrips(true);
+      fetchTrips().finally(() => setLoadingTrips(false));
+    }
+  }, [viewMode, fetchTrips]);
+
+  const onRefreshTrips = useCallback(async () => {
+    setRefreshingTrips(true);
+    await fetchTrips();
+    setRefreshingTrips(false);
+  }, [fetchTrips]);
+
+  const handleDeleteTrip = (tripId: number, title: string) => {
+    Alert.alert(
+      'Xóa chuyến đi?',
+      `Bạn có chắc chắn muốn xóa chuyến đi "${title}"? Thao tác này không thể hoàn tác.`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xác nhận xóa',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await tripsApi.deleteTrip(tripId);
+              setMyTrips((prev) => prev.filter((t) => t.id !== tripId));
+              Alert.alert('Thành công', 'Đã xóa chuyến đi thành công!');
+            } catch (err) {
+              Alert.alert('Lỗi', getFriendlyErrorMessage(err));
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const removePlace = (id: string | number) => {
     setSelectedPlaces((prev) => prev.filter((place) => place.id !== id));
   };
 
@@ -58,24 +365,151 @@ export default function TripScreen() {
     );
   };
 
-  const handleAddPlace = () => {
-    Alert.alert(
-      'Thêm địa điểm',
-      'Chọn thêm địa điểm mới vào danh sách hành trình của bạn.'
-    );
+  const handleSearchPlaces = async (queryText: string) => {
+    setSearchQuery(queryText);
+    const trimmed = queryText.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      return;
+    }
+
+    try {
+      setSearchLoading(true);
+      const results = await placesApi.searchPlaces(trimmed, 15);
+      setSearchResults(results);
+    } catch {
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
+    }
   };
 
-  const handleSubmitPlan = () => {
-    const destination = selectedPlaces[0]?.name || (tripName.includes('Đà Lạt') ? 'Đà Lạt' : 'Đà Lạt');
-    router.push({
-      pathname: '/trip-loading' as any,
-      params: {
+  const handleAddPlace = () => {
+    setSearchModalVisible(true);
+    const dest = tripName.trim() || params.destination || '';
+    if (dest && searchResults.length === 0) {
+      setSearchQuery(dest);
+      handleSearchPlaces(dest);
+    }
+  };
+
+  const handleToggleSelectPlace = (item: PlaceSearchResultItem) => {
+    const isAlreadySelected = selectedPlaces.some(
+      (p) => (p.googlePlaceId && p.googlePlaceId === item.googlePlaceId) || p.name === item.name
+    );
+
+    if (isAlreadySelected) {
+      setSelectedPlaces((prev) =>
+        prev.filter(
+          (p) => (p.googlePlaceId ? p.googlePlaceId !== item.googlePlaceId : p.name !== item.name)
+        )
+      );
+    } else {
+      if (selectedPlaces.length >= 10) {
+        Alert.alert('Giới hạn', 'Bạn chỉ có thể chọn tối đa 10 địa điểm cho lịch trình.');
+        return;
+      }
+      const photoUrl =
+        item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE;
+
+      setSelectedPlaces((prev) => [
+        ...prev,
+        {
+          id: item.googlePlaceId || String(item.id || Date.now()),
+          googlePlaceId: item.googlePlaceId,
+          name: item.name,
+          image: photoUrl,
+          address: item.formattedAddress,
+        },
+      ]);
+    }
+  };
+
+  const handleSubmitPlan = async () => {
+    const destination = tripName.trim() || selectedPlaces[0]?.name || 'Đà Lạt';
+
+    if (!user) {
+      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để tạo chuyến đi bằng AI.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+      ]);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const companionMap: Record<string, string> = {
+        family: 'Gia đình',
+        couple: 'Cặp đôi',
+        relax: 'Bạn bè',
+        explore: 'Một mình',
+        luxury: 'Công tác',
+      };
+      const companion = selectedStyles[0] ? companionMap[selectedStyles[0]] || 'Bạn bè' : 'Bạn bè';
+
+      const selectedInterests = selectedNeeds.map((n) => {
+        const item = TRAVEL_NEEDS.find((tn) => tn.id === n);
+        return item ? item.label : n;
+      });
+
+      const selectedPlaceIds = selectedPlaces
+        .map((p) => p.googlePlaceId)
+        .filter(Boolean) as string[];
+
+      const res = await tripsApi.generateTrip({
         destination,
-        peopleCount: peopleCount.toString(),
-        days: '1',
-        budget: '1.200.000đ',
-      },
-    });
+        numberOfDays,
+        startDate: startDateStr,
+        numberOfPeople: peopleCount,
+        budget: budget * 1000000,
+        travelCompanion: companion,
+        interests: selectedInterests,
+        selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds : undefined,
+      });
+
+      router.push({
+        pathname: '/trip-loading' as any,
+        params: {
+          tripId: String(res.tripId),
+          destination,
+          peopleCount: peopleCount.toString(),
+          days: numberOfDays.toString(),
+          budget: `${budget} triệu VNĐ`,
+          companion,
+          interests: selectedInterests.join(', '),
+        },
+      });
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      if (msg.includes('Không đủ lượt tạo trip') || msg.includes('credit')) {
+        Alert.alert(
+          'Hết lượt tạo chuyến đi AI',
+          'Bạn đã sử dụng hết số credit tạo chuyến đi có sẵn. Vui lòng nạp thêm credit hoặc nâng gói để tiếp tục.',
+          [{ text: 'Đã hiểu' }]
+        );
+      } else {
+        Alert.alert('Không thể tạo chuyến đi', msg);
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'DRAFT':
+        return { label: 'Bản thảo', bg: '#FEF3C7', color: '#92400E' };
+      case 'PLANNING':
+        return { label: 'Đang lên kế hoạch', bg: '#DBEAFE', color: '#1E40AF' };
+      case 'CONFIRMED':
+        return { label: 'Đã chốt', bg: '#D1FAE5', color: '#065F46' };
+      case 'COMPLETED':
+        return { label: 'Hoàn thành', bg: '#F1F5F9', color: '#475569' };
+      case 'CANCELLED':
+        return { label: 'Đã hủy', bg: '#FEE2E2', color: '#991B1B' };
+      default:
+        return { label: status, bg: '#F1F5F9', color: '#475569' };
+    }
   };
 
   return (
@@ -84,354 +518,630 @@ export default function TripScreen() {
       <View style={styles.header}>
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn}>
+          <Pressable
+            accessibilityLabel="Thông báo"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/notifications' as never)}
+            style={styles.iconBtn}
+          >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Image
-            source={{ uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' }}
-            style={styles.avatar}
-          />
+          <Pressable onPress={() => router.push('/(main)/profile' as never)}>
+            <Image
+              source={{
+                uri:
+                  user?.avatarUrl ||
+                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop',
+              }}
+              style={styles.avatar}
+            />
+          </Pressable>
         </View>
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        {/* Page Title */}
-        <View style={styles.titleSection}>
-          <Text style={styles.pageTitle}>Tạo kế hoạch</Text>
-        </View>
+      {/* Top View Mode Switcher: My Trips vs Create Trip */}
+      <View style={styles.modeSwitcher}>
+        <Pressable
+          style={[styles.modeTab, viewMode === 'my-trips' && styles.modeTabActive]}
+          onPress={() => setViewMode('my-trips')}
+        >
+          <Ionicons
+            name="map-outline"
+            size={16}
+            color={viewMode === 'my-trips' ? '#FFFFFF' : '#475569'}
+          />
+          <Text style={[styles.modeTabText, viewMode === 'my-trips' && styles.modeTabTextActive]}>
+            Chuyến đi của tôi
+          </Text>
+        </Pressable>
 
-        {/* Basic Info Form */}
-        <View style={styles.section}>
-          <View style={styles.formGroup}>
-            <Text style={styles.label}>Tên chuyến đi</Text>
-            <TextInput
-              style={styles.input}
-              value={tripName}
-              onChangeText={setTripName}
-              placeholder="Ví dụ: Hành trình khám phá Đà Lạt - Ninh Thuận"
-              placeholderTextColor={Colors.blue200}
-            />
-          </View>
+        <Pressable
+          style={[styles.modeTab, viewMode === 'create' && styles.modeTabActive]}
+          onPress={() => setViewMode('create')}
+        >
+          <Ionicons
+            name="sparkles-outline"
+            size={16}
+            color={viewMode === 'create' ? '#FFFFFF' : '#475569'}
+          />
+          <Text style={[styles.modeTabText, viewMode === 'create' && styles.modeTabTextActive]}>
+            + Tạo chuyến mới
+          </Text>
+        </Pressable>
+      </View>
 
-          <View style={styles.row}>
-            <View style={[styles.formGroup, { flex: 1.3 }]}>
-              <Text style={styles.label}>Thời gian</Text>
-              <View style={styles.iconInput}>
-                <Ionicons
-                  name="calendar-outline"
-                  size={16}
-                  color="#94A3B8"
-                  style={{ marginRight: 6 }}
-                />
-                <TextInput
-                  style={styles.inputWithIcon}
-                  value={time}
-                  onChangeText={setTime}
-                  placeholder="Chọn thời gian"
-                />
-              </View>
-            </View>
-
-            <View style={[styles.formGroup, { flex: 1 }]}>
-              <Text style={styles.label}>Giới hạn người</Text>
-              <View style={styles.stepperContainer}>
-                <Pressable
-                  onPress={() => handleStepper('dec')}
-                  style={styles.stepperBtn}
-                  hitSlop={6}
-                >
-                  <Text style={styles.stepperBtnText}>-</Text>
-                </Pressable>
-                <View style={styles.stepperValueContainer}>
-                  <Ionicons
-                    name="people-outline"
-                    size={15}
-                    color="#1E293B"
-                    style={{ marginRight: 4 }}
-                  />
-                  <Text style={styles.stepperValue}>{peopleCount}</Text>
-                </View>
-                <Pressable
-                  onPress={() => handleStepper('inc')}
-                  style={styles.stepperBtn}
-                  hitSlop={6}
-                >
-                  <Text style={styles.stepperBtnText}>+</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Selected Places (Đà Lạt, Ninh Thuận, Vũng Tàu) */}
-        <View style={styles.section}>
-          <View style={styles.selectedHeader}>
-            <Text style={styles.sectionTitle}>Địa điểm đã chọn</Text>
-            <Pressable
-              style={styles.addBtn}
-              onPress={handleAddPlace}
-              hitSlop={6}
-            >
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
+      {viewMode === 'my-trips' ? (
+        /* ================== VIEW 1: MY TRIPS LIST ================== */
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={<RefreshControl refreshing={refreshingTrips} onRefresh={onRefreshTrips} />}
+        >
+          {/* Role Filter Chips */}
+          <View style={styles.roleFilterRow}>
+            {(
+              [
+                { id: 'ALL', label: 'Tất cả' },
+                { id: 'OWNER', label: 'Tôi tạo' },
+                { id: 'MEMBER', label: 'Được mời' },
+              ] as const
+            ).map((filter) => (
+              <Pressable
+                key={filter.id}
+                style={[
+                  styles.filterChipItem,
+                  roleFilter === filter.id && styles.filterChipItemActive,
+                ]}
+                onPress={() => setRoleFilter(filter.id)}
               >
-                <Ionicons
-                  name="add-circle-outline"
-                  size={16}
-                  color={Colors.blue500}
-                />
-                <Text style={styles.addBtnText}>Thêm mới</Text>
-              </View>
-            </Pressable>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.placesScroll}
-            contentContainerStyle={styles.placesContainer}
-          >
-            {selectedPlaces.map((place) => (
-              <View key={place.id} style={styles.placeCard}>
-                <Image
-                  source={{ uri: place.image }}
-                  style={styles.placeImage}
-                />
-                <Pressable
-                  onPress={() => removePlace(place.id)}
-                  style={styles.deleteBtn}
-                  hitSlop={6}
+                <Text
+                  style={[
+                    styles.filterChipItemText,
+                    roleFilter === filter.id && styles.filterChipItemTextActive,
+                  ]}
                 >
-                  <Ionicons name="close" size={13} color="#FFFFFF" />
-                </Pressable>
-                <Text style={styles.placeName} numberOfLines={1}>
-                  {place.name}
+                  {filter.label}
                 </Text>
-              </View>
+              </Pressable>
             ))}
-          </ScrollView>
-        </View>
-
-        {/* 1. Nhu cầu du lịch (Card riêng biệt) */}
-        <View style={styles.cardSection}>
-          <Text style={styles.cardSectionTitle}>Nhu cầu du lịch</Text>
-          <View style={styles.needsGrid}>
-            {TRAVEL_NEEDS.map((need) => {
-              const checked = selectedNeeds.includes(need.id);
-              return (
-                <Pressable
-                  key={need.id}
-                  style={[
-                    styles.needCard,
-                    checked && styles.needCardChecked,
-                  ]}
-                  onPress={() => toggleNeed(need.id)}
-                >
-                  <View style={styles.needCardLeft}>
-                    <Ionicons
-                      name={need.icon}
-                      size={20}
-                      color="#0066CC"
-                    />
-                    <Text style={styles.needCardText}>{need.label}</Text>
-                  </View>
-
-                  <View
-                    style={[
-                      styles.checkbox,
-                      checked && styles.checkboxChecked,
-                    ]}
-                  >
-                    {checked && (
-                      <Ionicons
-                        name="checkmark"
-                        size={14}
-                        color="#FFFFFF"
-                      />
-                    )}
-                  </View>
-                </Pressable>
-              );
-            })}
           </View>
-        </View>
 
-        {/* 2. Phong cách chuyến đi (Card riêng biệt) */}
-        <View style={styles.cardSection}>
-          <Text style={styles.cardSectionTitle}>Phong cách chuyến đi</Text>
-          <View style={styles.stylesWrap}>
-            {TRAVEL_STYLES.map((style) => {
-              const active = selectedStyles.includes(style.id);
-              return (
-                <Pressable
-                  key={style.id}
-                  style={[
-                    styles.styleChip,
-                    active && styles.styleChipActive,
-                  ]}
-                  onPress={() => toggleStyle(style.id)}
+          {loadingTrips ? (
+            <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center' }}>
+              <ActivityIndicator size="large" color={Colors.blue600} />
+              <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>
+                Đang tải danh sách chuyến đi...
+              </Text>
+            </View>
+          ) : tripsError ? (
+            <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center', paddingHorizontal: Spacing.lg }}>
+              <Ionicons name="alert-circle-outline" size={40} color={Colors.error} />
+              <Text style={{ marginTop: Spacing.sm, color: Colors.error, textAlign: 'center' }}>
+                {tripsError}
+              </Text>
+              <Pressable
+                style={{ marginTop: Spacing.md, paddingVertical: 8, paddingHorizontal: 16, backgroundColor: Colors.blue600, borderRadius: 8 }}
+                onPress={fetchTrips}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Thử lại</Text>
+              </Pressable>
+            </View>
+          ) : myTrips.length === 0 ? (
+            <View style={{ paddingVertical: Spacing.xxl * 1.5, alignItems: 'center', paddingHorizontal: Spacing.xl }}>
+              <Ionicons name="compass-outline" size={54} color="#CBD5E1" />
+              <Text style={{ marginTop: Spacing.md, fontSize: 17, fontWeight: '700', color: Colors.textPrimary }}>
+                {roleFilter === 'MEMBER'
+                  ? 'Bạn chưa tham gia chuyến đi nào cùng bạn bè.'
+                  : 'Bạn chưa có chuyến đi nào.'}
+              </Text>
+              <Text style={{ marginTop: 6, color: Colors.textMuted, textAlign: 'center', lineHeight: 20 }}>
+                Hãy để AI giúp bạn lên kế hoạch chuyến đi hoàn hảo chỉ trong vài giây!
+              </Text>
+              <Pressable
+                style={[styles.submitBtn, { marginTop: Spacing.xl, width: 220 }]}
+                onPress={() => setViewMode('create')}
+              >
+                <Text style={styles.submitBtnText}>+ Tạo chuyến đi mới</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.md, marginTop: Spacing.sm }}>
+              {myTrips.map((trip) => {
+                const statusBadge = getStatusBadge(trip.status);
+                const coverImage =
+                  trip.coverPhoto ||
+                  'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&auto=format&fit=crop';
+
+                return (
+                  <Pressable
+                    key={trip.id}
+                    style={styles.tripCard}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/trip-plan-detail',
+                        params: { id: String(trip.id) },
+                      })
+                    }
+                  >
+                    <Image source={{ uri: coverImage }} style={styles.tripCardImage} />
+
+                    <View style={styles.tripCardBody}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                        <View style={[styles.badgePill, { backgroundColor: statusBadge.bg }]}>
+                          <Text style={[styles.badgePillText, { color: statusBadge.color }]}>
+                            {statusBadge.label}
+                          </Text>
+                        </View>
+                        <View style={[styles.badgePill, { backgroundColor: trip.isOwner ? '#EFF6FF' : '#F1F5F9' }]}>
+                          <Text style={[styles.badgePillText, { color: trip.isOwner ? '#1D4ED8' : '#475569' }]}>
+                            {trip.isOwner ? 'Chủ chuyến đi' : 'Thành viên'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.tripCardTitle} numberOfLines={1}>
+                        {trip.title}
+                      </Text>
+
+                      <View style={styles.tripCardMetaRow}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons name="calendar-outline" size={13} color="#64748B" />
+                          <Text style={styles.tripCardMetaText}>
+                            {trip.totalDays} ngày
+                          </Text>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Text style={styles.tripCardMetaText}>
+                            {trip.totalPlaces} địa điểm
+                          </Text>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons name="people-outline" size={13} color="#64748B" />
+                          <Text style={styles.tripCardMetaText}>
+                            {trip.memberCount} thành viên
+                          </Text>
+                        </View>
+                      </View>
+
+                      {trip.isOwner && (
+                        <View style={styles.tripCardFooter}>
+                          <Pressable
+                            style={styles.deleteTripBtn}
+                            hitSlop={8}
+                            onPress={() => handleDeleteTrip(trip.id, trip.title)}
+                          >
+                            <Ionicons name="trash-outline" size={15} color="#EF4444" />
+                            <Text style={{ fontSize: 12, color: '#EF4444', fontWeight: '600' }}>
+                              Xóa chuyến đi
+                            </Text>
+                          </Pressable>
+                        </View>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          <View style={{ height: Spacing.xl }} />
+        </ScrollView>
+      ) : (
+        /* ================== VIEW 2: CREATE TRIP FORM ================== */
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Page Title */}
+          <View style={styles.titleSection}>
+            <Text style={styles.pageTitle}>Tạo kế hoạch AI</Text>
+            <Text style={{ color: Colors.textMuted, fontSize: 13, marginTop: 2 }}>
+              Điền nhu cầu để AI tối ưu hóa lịch trình và điểm đến cho bạn
+            </Text>
+          </View>
+
+          {/* Basic Info Form */}
+          <View style={styles.section}>
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Điểm đến hoặc Tên chuyến đi</Text>
+              <TextInput
+                style={styles.input}
+                value={tripName}
+                onChangeText={setTripName}
+                placeholder="Ví dụ: Đà Lạt, Phú Quốc, Hạ Long..."
+                placeholderTextColor={Colors.blue200}
+              />
+            </View>
+
+            <View style={styles.row}>
+              <View style={[styles.formGroup, { flex: 1.3 }]}>
+                <Text style={styles.label}>Số ngày đi ({numberOfDays} ngày)</Text>
+                <View style={styles.stepperContainer}>
+                  <Pressable
+                    onPress={() => setNumberOfDays((d) => Math.max(1, d - 1))}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>-</Text>
+                  </Pressable>
+                  <View style={styles.stepperValueContainer}>
+                    <Ionicons name="calendar-outline" size={15} color="#1E293B" style={{ marginRight: 4 }} />
+                    <Text style={styles.stepperValue}>{numberOfDays} ngày</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setNumberOfDays((d) => Math.min(10, d + 1))}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <View style={[styles.formGroup, { flex: 1 }]}>
+                <Text style={styles.label}>Số người ({peopleCount})</Text>
+                <View style={styles.stepperContainer}>
+                  <Pressable
+                    onPress={() => handleStepper('dec')}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>-</Text>
+                  </Pressable>
+                  <View style={styles.stepperValueContainer}>
+                    <Ionicons
+                      name="people-outline"
+                      size={15}
+                      color="#1E293B"
+                      style={{ marginRight: 4 }}
+                    />
+                    <Text style={styles.stepperValue}>{peopleCount}</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => handleStepper('inc')}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* Selected Places */}
+          <View style={styles.section}>
+            <View style={styles.selectedHeader}>
+              <Text style={styles.sectionTitle}>Địa điểm gợi ý</Text>
+              <Pressable
+                style={styles.addBtn}
+                onPress={handleAddPlace}
+                hitSlop={6}
+              >
+                <View
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
                 >
                   <Ionicons
-                    name={style.icon}
+                    name="add-circle-outline"
                     size={16}
-                    color={active ? '#FFFFFF' : '#334155'}
+                    color={Colors.blue500}
                   />
-                  <Text
-                    style={[
-                      styles.styleChipText,
-                      active && styles.styleChipTextActive,
-                    ]}
-                  >
-                    {style.label}
+                  <Text style={styles.addBtnText}>Thêm mới</Text>
+                </View>
+              </Pressable>
+            </View>
+
+            {selectedPlaces.length === 0 ? (
+              <Pressable style={styles.emptyPlacesCard} onPress={handleAddPlace}>
+                <View style={styles.emptyPlacesIconWrap}>
+                  <Ionicons name="location-outline" size={20} color="#0052B4" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.emptyPlacesTitle}>Chưa có địa điểm ưu tiên</Text>
+                  <Text style={styles.emptyPlacesSubtitle}>
+                    {'Nhấn "Thêm mới" để tìm và gắn địa điểm chắc chắn có trong lịch trình'}
                   </Text>
+                </View>
+                <Ionicons name="add-circle" size={22} color="#0052B4" />
+              </Pressable>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.placesScroll}
+                contentContainerStyle={styles.placesContainer}
+              >
+                {selectedPlaces.map((place) => (
+                  <View key={place.id} style={styles.placeCard}>
+                    <Image
+                      source={{ uri: place.image || DEFAULT_PLACE_IMAGE }}
+                      style={styles.placeImage}
+                    />
+                    <Pressable
+                      onPress={() => removePlace(place.id)}
+                      style={styles.deleteBtn}
+                      hitSlop={6}
+                    >
+                      <Ionicons name="close" size={13} color="#FFFFFF" />
+                    </Pressable>
+                    <Text style={styles.placeName} numberOfLines={1}>
+                      {place.name}
+                    </Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* 1. Nhu cầu du lịch */}
+          <View style={styles.cardSection}>
+            <Text style={styles.cardSectionTitle}>Nhu cầu du lịch</Text>
+            <View style={styles.needsGrid}>
+              {TRAVEL_NEEDS.map((need) => {
+                const checked = selectedNeeds.includes(need.id);
+                return (
+                  <Pressable
+                    key={need.id}
+                    style={[
+                      styles.needCard,
+                      checked && styles.needCardChecked,
+                    ]}
+                    onPress={() => toggleNeed(need.id)}
+                  >
+                    <View style={styles.needCardLeft}>
+                      <Ionicons
+                        name={need.icon}
+                        size={20}
+                        color="#0066CC"
+                      />
+                      <Text style={styles.needCardText}>{need.label}</Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.checkbox,
+                        checked && styles.checkboxChecked,
+                      ]}
+                    >
+                      {checked && (
+                        <Ionicons name="checkmark" size={13} color="#FFFFFF" />
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 2. Phong cách du lịch */}
+          <View style={styles.cardSection}>
+            <Text style={styles.cardSectionTitle}>Đối tượng đồng hành</Text>
+            <View style={styles.stylesWrap}>
+              {TRAVEL_STYLES.map((styleItem) => {
+                const selected = selectedStyles.includes(styleItem.id);
+                return (
+                  <Pressable
+                    key={styleItem.id}
+                    style={[
+                      styles.styleChip,
+                      selected && styles.styleChipSelected,
+                    ]}
+                    onPress={() => toggleStyle(styleItem.id)}
+                  >
+                    <Ionicons
+                      name={styleItem.icon}
+                      size={15}
+                      color={selected ? '#FFFFFF' : '#475569'}
+                      style={{ marginRight: 5 }}
+                    />
+                    <Text
+                      style={[
+                        styles.styleChipText,
+                        selected && styles.styleChipTextSelected,
+                      ]}
+                    >
+                      {styleItem.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 3. Ngân sách dự kiến */}
+          <View style={styles.cardSection}>
+            <View style={styles.budgetHeader}>
+              <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
+              <Text style={styles.budgetValue}>{budget}tr VNĐ</Text>
+            </View>
+
+            <View style={styles.sliderTrackContainer}>
+              <View style={styles.sliderTrack} />
+              <View
+                style={[
+                  styles.sliderActiveTrack,
+                  { width: `${(budget / 30) * 100}%` },
+                ]}
+              />
+              <View
+                style={[
+                  styles.sliderThumb,
+                  { left: `${(budget / 30) * 100}%` },
+                ]}
+              />
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={(e) => {
+                  const clickX = e.nativeEvent.locationX;
+                  const ratio = clickX / 300;
+                  const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
+                  setBudget(val);
+                }}
+              />
+            </View>
+            <View style={styles.sliderLabels}>
+              <Text style={styles.sliderLabelText}>TIẾT KIỆM (1tr)</Text>
+              <Text style={styles.sliderLabelText}>SANG CHẢNH (30tr+)</Text>
+            </View>
+          </View>
+
+
+          {/* Submit button */}
+          <View style={styles.footer}>
+            <Pressable
+              style={[styles.submitBtn, isSubmitting && { opacity: 0.7 }]}
+              disabled={isSubmitting}
+              onPress={handleSubmitPlan}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <View
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+                >
+                  <Text style={styles.submitBtnText}>Khởi tạo lịch trình AI</Text>
+                  <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+                </View>
+              )}
+            </Pressable>
+          </View>
+
+          <View style={{ height: Spacing.xl }} />
+        </ScrollView>
+      )}
+
+      {/* Search Places Modal */}
+      <Modal
+        visible={searchModalVisible}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setSearchModalVisible(false)}
+      >
+        <SafeAreaView style={styles.searchModalSafe}>
+          <View style={styles.searchModalHeader}>
+            <View style={styles.searchModalTitleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.searchModalTitle}>Thêm địa điểm vào lịch trình</Text>
+                <Text style={styles.searchModalSubtitle}>
+                  Địa điểm được chọn chắc chắn sẽ xuất hiện trong chuyến đi
+                </Text>
+              </View>
+              <Pressable
+                style={styles.searchModalCloseBtn}
+                onPress={() => setSearchModalVisible(false)}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color="#0F172A" />
+              </Pressable>
+            </View>
+
+            <View style={styles.searchBar}>
+              <Ionicons name="search-outline" size={18} color="#64748B" />
+              <TextInput
+                style={styles.searchBarInput}
+                placeholder="Tìm địa điểm (vd: Cầu Vàng, Bà Nà Hills)..."
+                placeholderTextColor="#94A3B8"
+                value={searchQuery}
+                onChangeText={handleSearchPlaces}
+                autoCorrect={false}
+                clearButtonMode="while-editing"
+              />
+              {searchLoading && <ActivityIndicator size="small" color="#0052B4" />}
+            </View>
+          </View>
+
+          <FlatList
+            data={searchResults}
+            keyExtractor={(item) => item.googlePlaceId || String(item.id)}
+            contentContainerStyle={styles.searchResultsList}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={
+              !searchLoading ? (
+                <View style={styles.emptySearchContainer}>
+                  <Ionicons name="map-outline" size={44} color="#CBD5E1" />
+                  <Text style={styles.emptySearchTitle}>
+                    {searchQuery.trim()
+                      ? 'Không tìm thấy địa điểm phù hợp'
+                      : 'Nhập từ khóa để tìm kiếm địa điểm'}
+                  </Text>
+                  <Text style={styles.emptySearchDesc}>
+                    {searchQuery.trim()
+                      ? 'Hãy thử tìm với tên ngắn gọn hoặc không dấu'
+                      : 'Ví dụ: Bà Nà Hills, Phố cổ Hội An, Chợ Bến Thành...'}
+                  </Text>
+                </View>
+              ) : null
+            }
+            renderItem={({ item }) => {
+              const isSelected = selectedPlaces.some(
+                (p) =>
+                  (p.googlePlaceId && p.googlePlaceId === item.googlePlaceId) ||
+                  p.name === item.name
+              );
+              const photoUrl =
+                item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE;
+
+              return (
+                <Pressable
+                  style={[
+                    styles.searchResultCard,
+                    isSelected && styles.searchResultCardSelected,
+                  ]}
+                  onPress={() => handleToggleSelectPlace(item)}
+                >
+                  <Image source={{ uri: photoUrl }} style={styles.searchResultThumb} />
+                  <View style={styles.searchResultInfo}>
+                    <Text style={styles.searchResultName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    {item.formattedAddress ? (
+                      <View style={styles.searchResultAddressRow}>
+                        <Ionicons name="location-outline" size={12} color="#64748B" />
+                        <Text style={styles.searchResultAddress} numberOfLines={1}>
+                          {item.formattedAddress}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {item.rating ? (
+                      <View style={styles.searchResultRatingRow}>
+                        <Ionicons name="star" size={12} color="#F59E0B" />
+                        <Text style={styles.searchResultRatingText}>
+                          {item.rating.toFixed(1)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={styles.searchResultCheckCol}>
+                    <Ionicons
+                      name={isSelected ? 'checkmark-circle' : 'add-circle-outline'}
+                      size={24}
+                      color={isSelected ? '#0052B4' : '#94A3B8'}
+                    />
+                  </View>
                 </Pressable>
               );
-            })}
-          </View>
-        </View>
+            }}
+          />
 
-        {/* 3. Ngân sách dự kiến (Card riêng biệt) */}
-        <View style={styles.cardSection}>
-          <View style={styles.budgetHeader}>
-            <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
-            <Text style={styles.budgetValue}>{budget}tr VNĐ</Text>
-          </View>
-
-          {/* Custom slider */}
-          <View style={styles.sliderTrackContainer}>
-            <View style={styles.sliderTrack} />
-            <View
-              style={[
-                styles.sliderActiveTrack,
-                { width: `${(budget / 30) * 100}%` },
-              ]}
-            />
-            <View
-              style={[
-                styles.sliderThumb,
-                { left: `${(budget / 30) * 100}%` },
-              ]}
-            />
+          <View style={styles.searchModalFooter}>
+            <Text style={styles.selectedCountText}>
+              Đã chọn: <Text style={{ fontWeight: '700', color: '#0052B4' }}>{selectedPlaces.length}</Text>/10 địa điểm
+            </Text>
             <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={(e) => {
-                const clickX = e.nativeEvent.locationX;
-                const ratio = clickX / 300;
-                const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
-                setBudget(val);
-              }}
-            />
-          </View>
-          <View style={styles.sliderLabels}>
-            <Text style={styles.sliderLabelText}>TIẾT KIỆM (1tr)</Text>
-            <Text style={styles.sliderLabelText}>SANG CHẢNH (30tr+)</Text>
-          </View>
-        </View>
-
-        {/* 4. Phương tiện di chuyển (Card riêng biệt) */}
-        <View style={styles.cardSection}>
-          <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
-          <View style={styles.transportOptions}>
-            <Pressable
-              onPress={() => setTransport('flight')}
-              style={[
-                styles.transportBtn,
-                transport === 'flight' && styles.transportBtnActive,
-              ]}
+              style={styles.searchModalDoneBtn}
+              onPress={() => setSearchModalVisible(false)}
             >
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-              >
-                <Ionicons
-                  name="airplane-outline"
-                  size={16}
-                  color={transport === 'flight' ? '#FFFFFF' : '#475569'}
-                />
-                <Text
-                  style={[
-                    styles.transportText,
-                    transport === 'flight' && styles.transportTextActive,
-                  ]}
-                >
-                  Máy bay
-                </Text>
-              </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setTransport('car')}
-              style={[
-                styles.transportBtn,
-                transport === 'car' && styles.transportBtnActive,
-              ]}
-            >
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-              >
-                <Ionicons
-                  name="car-outline"
-                  size={16}
-                  color={transport === 'car' ? '#FFFFFF' : '#475569'}
-                />
-                <Text
-                  style={[
-                    styles.transportText,
-                    transport === 'car' && styles.transportTextActive,
-                  ]}
-                >
-                  Ô tô
-                </Text>
-              </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setTransport('train')}
-              style={[
-                styles.transportBtn,
-                transport === 'train' && styles.transportBtnActive,
-              ]}
-            >
-              <View
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-              >
-                <Ionicons
-                  name="train-outline"
-                  size={16}
-                  color={transport === 'train' ? '#FFFFFF' : '#475569'}
-                />
-                <Text
-                  style={[
-                    styles.transportText,
-                    transport === 'train' && styles.transportTextActive,
-                  ]}
-                >
-                  Tàu hỏa
-                </Text>
-              </View>
+              <Text style={styles.searchModalDoneBtnText}>
+                Hoàn tất ({selectedPlaces.length})
+              </Text>
             </Pressable>
           </View>
-        </View>
-
-        {/* Submit button - Changed from 'Tiếp tục tạo kế hoạch' to 'Tiếp tục' */}
-        <View style={styles.footer}>
-          <Pressable
-            style={styles.submitBtn}
-            onPress={handleSubmitPlan}
-          >
-            <View
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
-            >
-              <Text style={styles.submitBtnText}>Tiếp tục</Text>
-              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-            </View>
-          </Pressable>
-        </View>
-
-        <View style={{ height: Spacing.xl }} />
-      </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -471,6 +1181,119 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.blue400,
   },
+  modeSwitcher: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    borderRadius: BorderRadius.md,
+    padding: 3,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: BorderRadius.sm,
+  },
+  modeTabActive: {
+    backgroundColor: Colors.blue600,
+  },
+  modeTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  modeTabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  roleFilterRow: {
+    flexDirection: 'row',
+    paddingHorizontal: Spacing.lg,
+    gap: 8,
+    marginTop: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  filterChipItem: {
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  filterChipItemActive: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+  filterChipItemText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#475569',
+  },
+  filterChipItemTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  tripCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    ...Shadow.card,
+  },
+  tripCardImage: {
+    width: '100%',
+    height: 140,
+    backgroundColor: '#CBD5E1',
+  },
+  tripCardBody: {
+    padding: Spacing.md,
+    gap: 8,
+  },
+  tripCardTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  tripCardMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  tripCardMetaText: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  badgePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  badgePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  tripCardFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 8,
+    marginTop: 4,
+  },
+  deleteTripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
   titleSection: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
@@ -508,22 +1331,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.md,
   },
-  iconInput: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: Colors.white,
-    borderWidth: 1.5,
-    borderColor: Colors.inputBorder,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.md,
-    height: 48,
-  },
-  inputWithIcon: {
-    flex: 1,
-    fontSize: FontSize.base,
-    color: Colors.textPrimary,
-    paddingVertical: 0,
-  },
   stepperContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -544,17 +1351,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   stepperBtnText: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: Colors.blue600,
+    fontSize: FontSize.base,
+    fontWeight: '700',
+    color: Colors.blue500,
   },
   stepperValueContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
   },
   stepperValue: {
-    fontSize: FontSize.base,
+    fontSize: FontSize.sm,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
@@ -564,184 +1370,180 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   sectionTitle: {
-    fontSize: FontSize.md,
+    fontSize: FontSize.base,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
   addBtn: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-  },
-  addBtnText: {
-    fontSize: FontSize.sm,
-    color: Colors.blue500,
-    fontWeight: '600',
-  },
-  placesScroll: {
     paddingVertical: Spacing.xs,
   },
+  addBtnText: {
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    color: Colors.blue500,
+  },
+  placesScroll: {
+    marginTop: Spacing.xs,
+  },
   placesContainer: {
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
   placeCard: {
-    width: 110,
-    gap: Spacing.xs,
+    width: 100,
+    height: 100,
+    borderRadius: BorderRadius.md,
+    overflow: 'hidden',
     position: 'relative',
+    ...Shadow.card,
   },
   placeImage: {
-    width: 110,
-    height: 110,
-    borderRadius: BorderRadius.md,
+    width: '100%',
+    height: '100%',
   },
   deleteBtn: {
     position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: 'rgba(0,0,0,0.65)',
+    top: Spacing.xs,
+    right: Spacing.xs,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
   placeName: {
-    fontSize: FontSize.xs + 1,
+    position: 'absolute',
+    bottom: Spacing.xs,
+    left: Spacing.xs,
+    right: Spacing.xs,
+    color: Colors.white,
+    fontSize: FontSize.xs,
     fontWeight: '700',
-    color: Colors.textPrimary,
-    marginTop: 2,
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: -1, height: 1 },
+    textShadowRadius: 10,
   },
-
-  // Individual Card Sections
   cardSection: {
     backgroundColor: Colors.white,
-    padding: Spacing.md,
-    borderRadius: BorderRadius.lg,
     marginHorizontal: Spacing.lg,
     marginTop: Spacing.md,
-    ...Shadow.card,
-    gap: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
     borderWidth: 1,
     borderColor: Colors.separator,
+    ...Shadow.card,
   },
   cardSectionTitle: {
-    fontSize: FontSize.sm + 1,
+    fontSize: FontSize.sm,
     fontWeight: '700',
     color: Colors.textPrimary,
+    marginBottom: Spacing.sm,
   },
-
-  // Needs 2x2 Grid
   needsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: Spacing.sm,
   },
   needCard: {
     width: '48%',
-    backgroundColor: '#F0F6FF',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: 'transparent',
+    padding: Spacing.sm,
+    borderWidth: 1.5,
+    borderColor: Colors.inputBorder,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.white,
   },
   needCardChecked: {
-    borderColor: '#BFDBFE',
+    borderColor: Colors.blue500,
+    backgroundColor: Colors.blue50,
   },
   needCardLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    flex: 1,
+    gap: Spacing.xs,
   },
   needCardText: {
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#0F172A',
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: Colors.textPrimary,
   },
   checkbox: {
     width: 18,
     height: 18,
     borderRadius: 4,
     borderWidth: 1.5,
-    borderColor: '#CBD5E1',
-    backgroundColor: '#FFFFFF',
+    borderColor: Colors.inputBorder,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: Colors.white,
   },
   checkboxChecked: {
-    backgroundColor: '#0066CC',
-    borderColor: '#0066CC',
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
   },
-
-  // Styles Wrap
   stylesWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
+    gap: Spacing.xs,
   },
   styleChip: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1.5,
+    borderColor: Colors.inputBorder,
+    backgroundColor: Colors.white,
   },
-  styleChipActive: {
-    backgroundColor: '#0066CC',
-    borderColor: '#0066CC',
+  styleChipSelected: {
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
   },
   styleChipText: {
-    fontSize: 13,
-    color: '#334155',
-    fontWeight: '500',
-  },
-  styleChipTextActive: {
-    color: '#FFFFFF',
+    fontSize: FontSize.xs,
     fontWeight: '600',
+    color: Colors.textPrimary,
   },
-
+  styleChipTextSelected: {
+    color: Colors.white,
+  },
   budgetHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginBottom: Spacing.sm,
   },
   budgetValue: {
-    fontSize: FontSize.md,
+    fontSize: FontSize.sm,
     fontWeight: '700',
-    color: Colors.blue500,
+    color: Colors.blue600,
   },
   sliderTrackContainer: {
-    height: 20,
+    height: 30,
     justifyContent: 'center',
     position: 'relative',
-    marginVertical: 4,
   },
   sliderTrack: {
     height: 6,
     backgroundColor: Colors.blue100,
     borderRadius: 3,
+    width: '100%',
   },
   sliderActiveTrack: {
     height: 6,
     backgroundColor: Colors.blue500,
     borderRadius: 3,
     position: 'absolute',
-    left: 0,
   },
   sliderThumb: {
+    position: 'absolute',
     width: 20,
     height: 20,
     borderRadius: 10,
     backgroundColor: Colors.blue500,
-    position: 'absolute',
-    top: 0,
     marginLeft: -10,
     ...Shadow.button,
   },
@@ -754,46 +1556,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: Colors.blue300,
   },
-  transportOptions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  transportBtn: {
-    flex: 1,
-    height: 40,
-    backgroundColor: Colors.white,
-    borderRadius: BorderRadius.sm,
-    borderWidth: 1.5,
-    borderColor: Colors.inputBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  transportBtnActive: {
-    backgroundColor: Colors.blue500,
-    borderColor: Colors.blue500,
-  },
-  transportText: {
-    fontSize: FontSize.xs,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-  },
-  transportTextActive: {
-    color: Colors.white,
-  },
-  publicGroup: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  publicTitle: {
-    fontSize: FontSize.base,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-  },
-  publicSub: {
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-  },
+
   footer: {
     paddingHorizontal: Spacing.lg,
     marginTop: Spacing.lg,
@@ -810,5 +1573,185 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontSize: FontSize.base,
     fontWeight: '700',
+  },
+  emptyPlacesCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderStyle: 'dashed',
+    padding: 14,
+    marginTop: 8,
+    gap: 10,
+  },
+  emptyPlacesIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyPlacesTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  emptyPlacesSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  searchModalSafe: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  searchModalHeader: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  searchModalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  searchModalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  searchModalSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  searchModalCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  searchBarInput: {
+    flex: 1,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  searchResultsList: {
+    padding: Spacing.md,
+    gap: 10,
+  },
+  emptySearchContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 50,
+    gap: 10,
+  },
+  emptySearchTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  emptySearchDesc: {
+    fontSize: FontSize.xs,
+    color: '#94A3B8',
+    textAlign: 'center',
+    paddingHorizontal: 30,
+  },
+  searchResultCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 12,
+  },
+  searchResultCardSelected: {
+    borderColor: '#0052B4',
+    backgroundColor: '#F0F7FF',
+  },
+  searchResultThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  searchResultInfo: {
+    flex: 1,
+    gap: 3,
+  },
+  searchResultName: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  searchResultAddressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  searchResultAddress: {
+    fontSize: FontSize.xs - 1,
+    color: '#64748B',
+    flex: 1,
+  },
+  searchResultRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  searchResultRatingText: {
+    fontSize: FontSize.xs - 1,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  searchResultCheckCol: {
+    paddingRight: 4,
+  },
+  searchModalFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    backgroundColor: '#FFFFFF',
+  },
+  selectedCountText: {
+    fontSize: FontSize.sm,
+    color: '#475569',
+  },
+  searchModalDoneBtn: {
+    backgroundColor: '#0052B4',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  searchModalDoneBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

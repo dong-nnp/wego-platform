@@ -83,10 +83,10 @@ export class EnvironmentVariables {
   @IsOptional()
   GROQ_API_KEY: string = '';
 
-  /** Groq model name — default: openai/gpt-oss-120b */
+  /** Groq model name — default: llama-3.3-70b-versatile */
   @IsString()
   @IsOptional()
-  GROQ_MODEL: string = 'openai/gpt-oss-120b';
+  GROQ_MODEL: string = 'llama-3.3-70b-versatile';
 
   /** Secret used to sign access tokens. Must be a long random string, never a literal in code. */
   @IsString()

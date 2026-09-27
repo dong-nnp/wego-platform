@@ -99,11 +99,12 @@ export class GroqService {
   async jsonCompletion(
     messages: ChatMessage[],
     temperature = 0.5,
+    maxTokens = 6000,
   ): Promise<Record<string, unknown>> {
     const response = await this.chatCompletion(messages, {
       temperature,
       jsonMode: true,
-      maxTokens: 16384,
+      maxTokens,
     });
 
     return this.parseJsonResponse(response.content);
