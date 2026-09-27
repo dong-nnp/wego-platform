@@ -15,13 +15,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { placesApi } from '@/features/places/api/places.api';
 import { reviewsApi } from '@/features/reviews/api/reviews.api';
+import { getSafeImageSource, DEFAULT_PLACE_COVER } from '@/lib/image';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
 import { HIGHLIGHTS } from './data';
 
-const DEFAULT_COVER =
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop';
 
 function formatSpendingRange(range?: string | null): string | null {
   switch (range) {
@@ -55,6 +54,7 @@ export default function PlaceDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [showMoreDesc, setShowMoreDesc] = useState(false);
+  const [imageError, setImageError] = useState(false);
 
   const fetchDetail = useCallback(async () => {
     if (!googlePlaceId) {
@@ -66,6 +66,7 @@ export default function PlaceDetailScreen() {
     try {
       setLoading(true);
       setError(null);
+      setImageError(false);
 
       const [placeData, reviewsData] = await Promise.all([
         placesApi.getPlaceDetail(googlePlaceId),
@@ -148,7 +149,7 @@ export default function PlaceDetailScreen() {
   const coverUrl =
     place.photos && place.photos.length > 0
       ? place.photos[0].photoUrl
-      : DEFAULT_COVER;
+      : DEFAULT_PLACE_COVER;
 
   const gallery =
     place.photos && place.photos.length > 1
@@ -160,7 +161,13 @@ export default function PlaceDetailScreen() {
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Hero image area */}
         <View style={styles.heroContainer}>
-          <Image source={{ uri: coverUrl }} style={styles.heroImage} />
+          <Image
+            source={getSafeImageSource(imageError ? DEFAULT_PLACE_COVER : coverUrl)}
+            style={styles.heroImage}
+            onError={() => {
+              if (!imageError) setImageError(true);
+            }}
+          />
           <LinearGradient
             colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.85)']}
             style={styles.heroGradient}
@@ -274,7 +281,7 @@ export default function PlaceDetailScreen() {
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.galleryRow}>
                 {gallery.map((img, idx) => (
-                  <Image key={idx} source={{ uri: img }} style={styles.galleryImage} />
+                  <Image key={idx} source={getSafeImageSource(img)} style={styles.galleryImage} />
                 ))}
               </ScrollView>
             </View>

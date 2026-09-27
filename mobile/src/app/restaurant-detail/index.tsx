@@ -15,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { placesApi } from '@/features/places/api/places.api';
 import { reviewsApi } from '@/features/reviews/api/reviews.api';
+import { getSafeImageSource } from '@/lib/image';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
@@ -38,6 +39,7 @@ export default function RestaurantDetailScreen() {
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [imageError, setImageError] = useState(false);
 
   const fetchDetail = useCallback(async () => {
     if (!googlePlaceId) {
@@ -48,6 +50,7 @@ export default function RestaurantDetailScreen() {
     try {
       setLoading(true);
       setError(null);
+      setImageError(false);
       const [placeData, reviewsData] = await Promise.all([
         placesApi.getPlaceDetail(googlePlaceId),
         reviewsApi.getReviews(googlePlaceId, 1, 5).catch(() => ({ data: [] })),
@@ -144,7 +147,13 @@ export default function RestaurantDetailScreen() {
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Hero image area */}
         <View style={styles.heroContainer}>
-          <Image source={{ uri: coverUrl }} style={styles.heroImage} />
+          <Image
+            source={getSafeImageSource(imageError ? DEFAULT_COVER : coverUrl)}
+            style={styles.heroImage}
+            onError={() => {
+              if (!imageError) setImageError(true);
+            }}
+          />
           <LinearGradient
             colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.85)']}
             style={styles.heroGradient}
@@ -194,7 +203,7 @@ export default function RestaurantDetailScreen() {
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.imagesRow}>
                 {gallery.map((img, idx) => (
-                  <Image key={idx} source={{ uri: img }} style={styles.galleryImage} />
+                  <Image key={idx} source={getSafeImageSource(img)} style={styles.galleryImage} />
                 ))}
               </ScrollView>
             </View>

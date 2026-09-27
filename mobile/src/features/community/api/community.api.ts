@@ -30,8 +30,11 @@ export interface CreateCommunityPostPayload {
 export const communityApi = {
   listPosts(query?: ListPostsQuery): Promise<CommunityPostListResponse> {
     const params = new URLSearchParams();
-    if (query?.page) params.append('page', String(query.page));
     if (query?.limit) params.append('limit', String(query.limit));
+    if (query?.page) {
+      const offset = (query.page - 1) * (query.limit || 10);
+      params.append('offset', String(offset));
+    }
     if (query?.search) params.append('search', query.search);
     const qs = params.toString() ? `?${params.toString()}` : '';
     return apiFetch<CommunityPostListResponse>(`/api/v1/community/posts${qs}`, undefined, {
@@ -63,8 +66,9 @@ export const communityApi = {
   },
 
   listComments(postId: number, page = 1, limit = 20): Promise<CommentListResponse> {
+    const offset = Math.max(0, (page - 1) * limit);
     return apiFetch<CommentListResponse>(
-      `/api/v1/community/posts/${postId}/comments?page=${page}&limit=${limit}`,
+      `/api/v1/community/posts/${postId}/comments?limit=${limit}&offset=${offset}`,
     );
   },
 

@@ -16,7 +16,10 @@ import {
   MaxFileSizeValidator,
   FileTypeValidator,
   UseGuards,
+  Res,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import axios from 'axios';
 import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
@@ -42,6 +45,42 @@ export class PlacesController {
   @ApiOperation({ summary: 'Tìm kiếm địa điểm' })
   search(@Query() dto: SearchPlacesDto) {
     return this.placesService.search(dto);
+  }
+
+  // GET /places/photo-proxy?url=...
+  @Get('photo-proxy')
+  @ApiOperation({ summary: 'Proxy ảnh tránh bị lỗi 403 Forbidden trên ứng dụng di động' })
+  @ApiQuery({ name: 'url', required: true, description: 'URL ảnh cần proxy' })
+  async proxyPhoto(@Query('url') photoUrl: string, @Res() res: Response) {
+    if (!photoUrl) {
+      throw new BadRequestException('Missing photo url');
+    }
+    try {
+      const parsed = new URL(photoUrl);
+      if (!['http:', 'https:'].includes(parsed.protocol)) {
+        throw new BadRequestException('Invalid url protocol');
+      }
+    } catch {
+      throw new BadRequestException('Invalid photo url');
+    }
+
+    try {
+      const response = await axios.get(photoUrl, {
+        responseType: 'stream',
+        headers: {
+          'User-Agent': 'WeGo/1.0 (wego-platform; contact: dev@wego.vn)',
+          Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+        },
+        timeout: 10000,
+      });
+
+      const contentType = String(response.headers['content-type'] || 'image/jpeg');
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+      response.data.pipe(res);
+    } catch {
+      throw new BadRequestException('Could not fetch photo from source');
+    }
   }
 
   // POST /places/seed  — import seed data vào DB (admin)

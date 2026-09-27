@@ -92,12 +92,15 @@ export class CommunityService {
         ? [{ likeCount: 'desc' }, { createdAt: 'desc' }]
         : [{ createdAt: 'desc' }];
 
+    const skip =
+      query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
+
     const [posts, total] = await this.prisma.$transaction([
       this.prisma.communityPost.findMany({
         where,
         orderBy,
         take: query.limit,
-        skip: query.offset,
+        skip,
         select: postSummarySelect,
       }),
       this.prisma.communityPost.count({ where }),
@@ -308,12 +311,15 @@ export class CommunityService {
   async listComments(postId: number, query: ListCommentsQueryDto): Promise<CommentListResponseDto> {
     await this.assertPublicPost(postId);
 
+    const skip =
+      query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
+
     const [roots, replies, total] = await this.prisma.$transaction([
       this.prisma.comment.findMany({
         where: { postId, parentCommentId: null },
         orderBy: { createdAt: 'asc' },
         take: query.limit,
-        skip: query.offset,
+        skip,
         select: commentSelect,
       }),
       this.prisma.comment.findMany({

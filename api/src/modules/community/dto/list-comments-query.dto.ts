@@ -16,4 +16,11 @@ export class ListCommentsQueryDto {
   @IsInt()
   @Min(0)
   offset = 0;
+
+  @ApiPropertyOptional({ minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page?: number;
 }

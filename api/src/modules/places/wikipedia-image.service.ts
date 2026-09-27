@@ -33,9 +33,9 @@ export class WikipediaImageService {
       if (!title) return null;
 
       // Gọi MediaWiki Action API để lấy thumbnail với kích thước lớn nhất có thể cho frontend (1600px)
-      // 1600px là mức tối đa an toàn (giống Google Places API) để ảnh cực nét trên mọi thiết bị
+      // Thêm redirects=1 để tự động follow redirect pages (ví dụ: "Nhà thờ Đức Bà Sài Gòn" -> "Nhà thờ chính tòa Đức Bà Sài Gòn")
       const { data } = await axios.get(
-        `https://vi.wikipedia.org/w/api.php?action=query&prop=pageimages&titles=${encodeURIComponent(title)}&pithumbsize=1600&format=json`,
+        `https://vi.wikipedia.org/w/api.php?action=query&prop=pageimages&titles=${encodeURIComponent(title)}&redirects=1&pithumbsize=1600&format=json`,
         {
           headers: { 'User-Agent': 'WeGo/1.0 (wego-platform; contact: dev@wego.vn)' },
           timeout: 5000,
@@ -69,7 +69,7 @@ export class WikipediaImageService {
 
   /**
    * Search vi.wikipedia.org bằng opensearch API.
-   * Trả về tên trang đầu tiên match, hoặc null.
+   * Lọc bỏ các bài viết giải trí/tiểu thuyết/phim ảnh, ưu tiên trang địa danh/công trình.
    */
   private async searchTitle(query: string): Promise<string | null> {
     try {
@@ -79,7 +79,7 @@ export class WikipediaImageService {
           params: {
             action: 'opensearch',
             search: query,
-            limit: 1,
+            limit: 5,
             format: 'json',
           },
           headers: { 'User-Agent': 'WeGo/1.0 (wego-platform; contact: dev@wego.vn)' },
@@ -88,8 +88,12 @@ export class WikipediaImageService {
       );
 
       // opensearch trả về: [query, [titles], [descriptions], [urls]]
-      const titles = res.data?.[1];
-      return titles?.[0] ?? null;
+      const titles = res.data?.[1] || [];
+      const excludeKeywords = ['(tiểu thuyết)', '(phim)', '(nhạc kịch)', '(bài hát)', '(album)', '(truyện tranh)', '(trò chơi)'];
+      const matched = titles.find(
+        (t) => !excludeKeywords.some((kw) => t.toLowerCase().includes(kw)),
+      );
+      return matched ?? titles[0] ?? null;
     } catch {
       return null;
     }
