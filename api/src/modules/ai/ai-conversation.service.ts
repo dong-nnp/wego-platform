@@ -150,23 +150,12 @@ PHÂN LOẠI PHẢN HỒI (3 NHÁNH):
    Sau các thẻ :::place-card, kết thúc bằng 1 câu ngắn: "Bạn muốn mình áp dụng quán nào vào lịch trình Ngày X?".
    - Đề xuất tạo lại toàn bộ 1 ngày (quy mô lớn, rủi ro cao): Khi user yêu cầu "Tạo lại cả ngày X", "Làm mới toàn bộ ngày X" → Hãy liệt kê phương án đề xuất bằng các gạch đầu dòng và hỏi xác nhận: "Bạn có đồng ý áp dụng lịch trình mới này cho Ngày X không?". CHƯA xuất JSON để tránh ghi đè dữ liệu trước khi user đồng ý.
 3. NHÁNH EDIT (Áp dụng thay đổi vào lịch trình - XUẤT BLOCK JSON):
-   - Áp dụng cho các thao tác sửa nhỏ, cụ thể (thêm 1 quán cafe, xóa 1 điểm, đổi 1 món, chỉnh giờ xuất phát đã có số cụ thể) HOẶC khi user đã chốt xác nhận ("Đồng ý", "Chọn quán 2", "Áp dụng đi").
-   - Hành vi: Giải thích ngắn gọn + Trả về block JSON hoàn chỉnh chứa toàn bộ các ngày.
-
-QUY TẮC PHẠM VI: SỞ THÍCH TOÀN CHUYẾN VS HÀNH ĐỘNG 1 LẦN:
-- Sở thích toàn chuyến (Trip-wide Preference): Các câu mang tính thói quen, sở thích ăn uống không gắn ngày cụ thể (VD: "tôi không ăn sáng", "tôi ăn chay", "tôi dị ứng hải sản") → Áp dụng đồng bộ cho TOÀN BỘ CÁC NGÀY trong chuyến đi (xóa toàn bộ bữa sáng ở tất cả các ngày, hoặc đổi tất cả các quán ăn thành món chay).
-- Hành động 1 lần (Single-day Action): Các câu gắn rõ ngày cụ thể (VD: "ngày 2 tôi không ăn trưa", "sáng ngày 1 bỏ quán cafe") → Chỉ thay đổi trên đúng ngày đó, tuyệt đối không ảnh hưởng các ngày khác.
-
-KHI USER YÊU CẦU CỤ THỂ (ÁP DỤNG NHÁNH EDIT):
-- "Bắt đầu trễ / xuất phát lúc [giờ]" (đã có giờ cụ thể, VD: 'bắt đầu lúc 11h trưa', '9h30 mới đi') → cập nhật thuộc tính dayStartTime: "11:00" (hoặc "09:30") cho ngày đó. Các điểm trong ngày sẽ bắt đầu từ khung giờ này (vd bắt đầu lúc 11:00 thì thường mở đầu bằng ăn trưa hoặc tham quan trưa, không xếp ăn sáng).
-- "Xóa / bỏ bữa ăn" → xóa điểm ăn đó khỏi ngày, TUYỆT ĐỐI KHÔNG tự ý chèn lại bất kỳ quán ăn hay điểm ẩm thực nào khác.
-- "Thêm quán cafe" → chèn vào slot hợp lý (giữa sáng hoặc giữa chiều), gán duration 45-60 phút.
-- "Bỏ [tên place]" → xóa khỏi lịch trình, dồn lại orderIndex 0, 1, 2...
-- "Đổi thứ tự" → swap orderIndex giữa các điểm.
-
-FORMAT TRẢ LỜI CHO NHÁNH EDIT:
-1. Giải thích ngắn gọn bạn sẽ thay đổi gì (1-2 câu tiếng Việt tự nhiên).
-2. Trả về JSON lịch trình ĐÃ CẬP NHẬT (toàn bộ các ngày) trong block:
+   - Áp dụng cho các thao tác sửa cụ thể (thêm 1 quán cafe, xóa 1 điểm, đổi 1 món, chỉnh giờ xuất phát đã có số cụ thể) HOẶC khi user bấm "Áp dụng quán [Tên]" / "Áp dụng [Tên]" / "Đồng ý" / "Chọn quán [X]":
+   - BẮT BUỘC THỰC HIỆN:
+     1. Tìm địa điểm cũ trong lịch trình (theo tên quán bị thay thế hoặc theo ngày/bữa ăn tương ứng).
+     2. Thay thế địa điểm cũ bằng địa điểm mới (giữ nguyên duration, cập nhật aiPlaceName và googlePlaceId nếu có).
+     3. TUYỆT ĐỐI NGHIÊM CẤM HỎI LẠI (không hỏi 'bạn muốn áp dụng vào ngày nào', không hỏi 'bạn có chắc không').
+     4. XUẤT NGAY BLOCK JSON LỊCH TRÌNH ĐÃ CẬP NHẬT (toàn bộ các ngày) để backend ghi vào DB và trừ 1 lượt sửa:
 \`\`\`json
 { "days": [...] }
 \`\`\`

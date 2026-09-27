@@ -176,6 +176,17 @@ function parseItineraryAndSuggestions(
         badge = 'BỮA TỐI';
       }
 
+      const mealStr = meal ? `bữa ${meal.toLowerCase()}` : (badge && badge !== 'GỢI Ý' && badge !== 'PHỔ BIẾN' ? badge.toLowerCase() : '');
+      const replaceStr = replaceTarget ? `thay thế cho ${replaceTarget}` : '';
+      const timeStr = time ? `lúc ${time}` : '';
+      const applyParts = [
+        `Áp dụng quán ${title}`,
+        replaceStr,
+        mealStr ? `vào ${mealStr}` : '',
+        timeStr,
+        `vào lịch trình`
+      ].filter(Boolean);
+
       suggestions.push({
         id: `sug-card-${idx}`,
         title,
@@ -187,7 +198,7 @@ function parseItineraryAndSuggestions(
         price,
         rating: 4.8,
         imageUrl: FOOD_PHOTOS[idx % FOOD_PHOTOS.length],
-        applyPrompt: `Áp dụng ${title} vào lịch trình`,
+        applyPrompt: applyParts.join(' '),
       });
     });
   }
@@ -345,6 +356,17 @@ function parseItineraryAndSuggestions(
         else if (time.toLowerCase().includes('tối')) badge = 'BỮA TỐI';
         else if (time.toLowerCase().includes('cafe')) badge = 'CAFE';
 
+        const replaceStr = replaceTarget ? `thay thế cho ${replaceTarget}` : '';
+        const timeStr = time ? `lúc ${time}` : '';
+        const badgeStr = badge && badge !== 'PHỔ BIẾN' ? `vào ${badge.toLowerCase()}` : '';
+        const applyParts = [
+          `Áp dụng quán ${title || item.title}`,
+          replaceStr,
+          badgeStr,
+          timeStr,
+          `vào lịch trình`
+        ].filter(Boolean);
+
         suggestions.push({
           id: `sug-bullet-${sIdx}`,
           title: title || item.title,
@@ -355,7 +377,7 @@ function parseItineraryAndSuggestions(
           price,
           rating: 4.8,
           imageUrl: FOOD_PHOTOS[sIdx % FOOD_PHOTOS.length],
-          applyPrompt: `Áp dụng ${title || item.title} vào lịch trình`,
+          applyPrompt: applyParts.join(' '),
         });
       });
     }
