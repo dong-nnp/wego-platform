@@ -56,6 +56,16 @@ export class CommunityPostSummaryResponseDto extends CommunityPostResponseDto {
 
   @ApiProperty({ example: false })
   isLiked: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  trip?: {
+    id: number;
+    title: string;
+    startDate: Date | null;
+    endDate: Date | null;
+    estimatedCost: any;
+    _count?: { days: number };
+  } | null;
 }
 
 export class CommunityTripResponseDto {
@@ -71,13 +81,19 @@ export class CommunityTripResponseDto {
   @ApiPropertyOptional({ nullable: true })
   endDate: Date | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  estimatedCost: any;
+
+  @ApiPropertyOptional({ nullable: true })
+  _count?: { days: number };
+
   @ApiProperty({ type: 'array', items: { type: 'object' } })
   days: unknown[];
 }
 
 export class CommunityPostDetailResponseDto extends CommunityPostSummaryResponseDto {
   @ApiPropertyOptional({ type: CommunityTripResponseDto, nullable: true })
-  trip: CommunityTripResponseDto | null;
+  declare trip?: CommunityTripResponseDto | null;
 }
 
 export class CommunityPostListResponseDto {

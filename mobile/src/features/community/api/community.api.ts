@@ -80,4 +80,11 @@ export const communityApi = {
       method: 'DELETE',
     });
   },
+
+  cloneTrip(postId: number): Promise<{ clonedTripId: number; message: string }> {
+    return apiFetch<{ clonedTripId: number; message: string }>(
+      `/api/v1/community/posts/${postId}/clone`,
+      { method: 'POST' },
+    );
+  },
 };

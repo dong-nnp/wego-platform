@@ -11,10 +11,10 @@ const rawApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
 
 if (!rawApiUrl) {
   console.warn(
-    '[ENV] Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env! Đang dùng fallback: http://localhost:3000',
+    '[ENV] Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env! Đang dùng fallback: https://wego-platform-deploy.onrender.com',
   );
 }
 
 export const env = {
-  apiUrl: (rawApiUrl || 'http://localhost:3000').replace(/\/+$/, ''),
+  apiUrl: (rawApiUrl || 'https://wego-platform-deploy.onrender.com').replace(/\/+$/, ''),
 } as const;

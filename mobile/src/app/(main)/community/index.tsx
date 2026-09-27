@@ -82,6 +82,45 @@ export default function CommunityScreen() {
     }
   };
 
+  const handleCloneTrip = (post: CommunityPostSummary) => {
+    if (!user) {
+      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+      ]);
+      return;
+    }
+
+    Alert.alert(
+      'Sao chép kế hoạch',
+      `Bạn có muốn sao chép lịch trình "${post.title || 'Chuyến đi'}" thành một kế hoạch mới của bạn?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Sao chép ngay',
+          onPress: async () => {
+            try {
+              const res = await communityApi.cloneTrip(post.id);
+              Alert.alert('Thành công! 🎉', 'Đã sao chép lịch trình vào danh sách chuyến đi của bạn.', [
+                {
+                  text: 'Xem chuyến đi ngay',
+                  onPress: () =>
+                    router.push({
+                      pathname: '/trip-plan-detail' as any,
+                      params: { id: String(res.clonedTripId) },
+                    }),
+                },
+                { text: 'Đóng', style: 'cancel' },
+              ]);
+            } catch (err: any) {
+              Alert.alert('Lỗi', err?.message || 'Không thể sao chép lịch trình.');
+            }
+          },
+        },
+      ],
+    );
+  };
+
   const handlePressFab = async () => {
     if (!user) {
       Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để chia sẻ chuyến đi lên cộng đồng.', [
@@ -259,6 +298,19 @@ export default function CommunityScreen() {
                 post.user.avatarUrl ||
                 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop';
 
+              const daysCount = post.trip?._count?.days || 0;
+              const durationText =
+                daysCount > 0
+                  ? `⏱ ${daysCount} Ngày ${Math.max(1, daysCount - 1)} Đêm`
+                  : null;
+              const costText = post.trip?.estimatedCost
+                ? `${(Number(post.trip.estimatedCost) / 1000000).toFixed(1).replace('.0', '')}tr đ`
+                : null;
+              const tripLocation =
+                post.title?.replace(/^Chuyến đi\s*/i, '').trim() ||
+                post.trip?.title?.replace(/^Chuyến đi\s*/i, '').trim() ||
+                'Việt Nam';
+
               return (
                 <Pressable
                   key={post.id}
@@ -280,8 +332,14 @@ export default function CommunityScreen() {
                     <Image source={{ uri: coverUri }} style={styles.coverImage} />
                     <View style={styles.cardHeaderOverlay}>
                       <View style={styles.visibilityBadge}>
-                        <Ionicons name="earth" size={13} color="#1E293B" />
-                        <Text style={styles.visibilityText}>Công khai</Text>
+                        <Ionicons
+                          name={durationText ? 'time-outline' : 'earth'}
+                          size={13}
+                          color="#0058A8"
+                        />
+                        <Text style={styles.visibilityText}>
+                          {durationText || 'Công khai'}
+                        </Text>
                       </View>
                       <Pressable
                         style={styles.heartBtn}
@@ -299,10 +357,32 @@ export default function CommunityScreen() {
                   <View style={styles.cardBody}>
                     <View style={styles.cardBodyTop}>
                       <View style={styles.titleCol}>
-                        <Text style={styles.tourTitle}>{post.title || 'Hành trình trải nghiệm'}</Text>
-                        <Text style={styles.tourDesc} numberOfLines={2}>
-                          {post.content}
-                        </Text>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Text style={[styles.tourTitle, { flex: 1 }]}>
+                            {post.title || post.trip?.title || 'Hành trình trải nghiệm'}
+                          </Text>
+                          {costText ? (
+                            <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
+                              <Text style={{ fontSize: 14, fontWeight: '800', color: '#0058A8' }}>
+                                {costText}
+                              </Text>
+                              <Text style={{ fontSize: 9, fontWeight: '600', color: '#64748B' }}>
+                                TRỌN GÓI
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Text style={{ fontSize: 12, color: '#64748B' }} numberOfLines={1}>
+                            {tripLocation}
+                          </Text>
+                        </View>
+                        {post.content ? (
+                          <Text style={styles.tourDesc} numberOfLines={2}>
+                            {post.content}
+                          </Text>
+                        ) : null}
                       </View>
                     </View>
 
@@ -326,6 +406,15 @@ export default function CommunityScreen() {
                         </View>
                       </View>
                     </View>
+
+                    {/* Nút Sao chép kế hoạch chuẩn WEGO */}
+                    <Pressable
+                      style={styles.cloneTripBtn}
+                      onPress={() => handleCloneTrip(post)}
+                    >
+                      <Ionicons name="copy-outline" size={15} color="#FFFFFF" />
+                      <Text style={styles.cloneTripBtnText}>Sao chép kế hoạch</Text>
+                    </Pressable>
                   </View>
                 </Pressable>
               );
@@ -638,6 +727,26 @@ const styles = StyleSheet.create({
   authorName: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textPrimary },
   authorStats: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   statText: { fontSize: FontSize.xs, color: Colors.textMuted },
+  cloneTripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#0058A8',
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+    marginTop: 4,
+    shadowColor: '#0058A8',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  cloneTripBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+  },
   emptyStateContainer: {
     alignItems: 'center',
     justifyContent: 'center',

@@ -50,6 +50,16 @@ const postFieldsSelect = Prisma.validator<Prisma.CommunityPostSelect>()({
 const postSummarySelect = Prisma.validator<Prisma.CommunityPostSelect>()({
   ...postFieldsSelect,
   user: { select: { id: true, fullName: true, avatarUrl: true } },
+  trip: {
+    select: {
+      id: true,
+      title: true,
+      startDate: true,
+      endDate: true,
+      estimatedCost: true,
+      _count: { select: { days: true } },
+    },
+  },
 });
 
 const commentSelect = Prisma.validator<Prisma.CommentSelect>()({
@@ -115,9 +125,25 @@ export class CommunityService {
           select: {
             id: true,
             title: true,
+            description: true,
             startDate: true,
             endDate: true,
-            days: { orderBy: { dayNumber: 'asc' } },
+            estimatedCost: true,
+            numberOfPeople: true,
+            _count: { select: { days: true } },
+            days: {
+              orderBy: { dayNumber: 'asc' },
+              include: {
+                places: {
+                  orderBy: { orderIndex: 'asc' },
+                  include: {
+                    placeCache: {
+                      include: { photos: true },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
         likes: {
@@ -133,7 +159,7 @@ export class CommunityService {
 
     return {
       ...this.toSummaryResponse(post, post.likes.length > 0),
-      trip: post.trip,
+      trip: post.trip as any,
     };
   }
 
@@ -433,5 +459,95 @@ export class CommunityService {
     }
 
     return roots.map((root) => nodes.get(root.id)!);
+  }
+
+  /**
+   * Sao chép toàn bộ lịch trình từ một bài viết cộng đồng về tài khoản cá nhân.
+   */
+  async clonePostTrip(postId: number, userId: number): Promise<{ clonedTripId: number; message: string }> {
+    const post = await this.prisma.communityPost.findFirst({
+      where: { id: postId, status: PostStatus.ACTIVE },
+      include: {
+        trip: {
+          include: {
+            days: {
+              orderBy: { dayNumber: 'asc' },
+              include: {
+                places: {
+                  orderBy: { orderIndex: 'asc' },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!post || !post.trip) {
+      throw new NotFoundException('Bài viết hoặc chuyến đi không tồn tại');
+    }
+
+    const originalTrip = post.trip;
+
+    const clonedTrip = await this.prisma.$transaction(async (tx) => {
+      // 1. Tạo trip mới cho user với status PLANNING
+      const newTrip = await tx.trip.create({
+        data: {
+          userId,
+          title: originalTrip.title ? `${originalTrip.title} (Bản sao)` : 'Chuyến đi mới',
+          description: originalTrip.description,
+          startDate: new Date(),
+          endDate: originalTrip.days.length > 0
+            ? new Date(Date.now() + (originalTrip.days.length - 1) * 24 * 60 * 60 * 1000)
+            : new Date(),
+          numberOfPeople: originalTrip.numberOfPeople ?? 2,
+          estimatedCost: originalTrip.estimatedCost,
+          visibility: 'PRIVATE',
+          status: 'PLANNING',
+          freeAIEditLimit: 3,
+          usedAIEditCount: 0,
+        },
+      });
+
+      // 2. Tạo bản sao các ngày và địa điểm
+      for (const day of originalTrip.days) {
+        const newDay = await tx.tripDay.create({
+          data: {
+            tripId: newTrip.id,
+            dayNumber: day.dayNumber,
+            title: day.title,
+            dayStartTime: day.dayStartTime,
+            estimatedCost: day.estimatedCost,
+            note: day.note,
+          },
+        });
+
+        for (const place of day.places) {
+          await tx.tripPlace.create({
+            data: {
+              tripDayId: newDay.id,
+              tripId: newTrip.id,
+              placeCacheId: place.placeCacheId,
+              orderIndex: place.orderIndex,
+              arrivalTime: place.arrivalTime,
+              duration: place.duration,
+              estimatedCost: place.estimatedCost,
+              transportation: place.transportation,
+              note: place.note,
+              aiPlaceName: place.aiPlaceName,
+              aiDescription: place.aiDescription,
+              isVerified: place.isVerified,
+            },
+          });
+        }
+      }
+
+      return newTrip;
+    });
+
+    return {
+      clonedTripId: clonedTrip.id,
+      message: 'Đã sao chép lịch trình thành công!',
+    };
   }
 }

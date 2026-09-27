@@ -70,6 +70,15 @@ export interface CommunityAuthor {
   avatarUrl: string | null;
 }
 
+export interface CommunityTripSummary {
+  id: number;
+  title: string;
+  startDate: string | null;
+  endDate: string | null;
+  estimatedCost: number | null;
+  _count?: { days: number };
+}
+
 export interface CommunityPostSummary {
   id: number;
   userId: number;
@@ -85,23 +94,50 @@ export interface CommunityPostSummary {
   updatedAt: string;
   user: CommunityAuthor;
   isLiked: boolean;
+  trip?: CommunityTripSummary | null;
+}
+
+export interface CommunityTripPlace {
+  id: number;
+  orderIndex: number;
+  arrivalTime: string | null;
+  duration: number | null;
+  estimatedCost: number | null;
+  transportation: string | null;
+  note: string | null;
+  aiPlaceName?: string | null;
+  aiDescription?: string | null;
+  placeCache?: {
+    id: number;
+    name: string;
+    formattedAddress?: string | null;
+    googleRating?: number | null;
+    photos?: Array<{ photoUrl?: string; url?: string }>;
+  } | null;
+  name?: string;
+  title?: string;
 }
 
 export interface CommunityTripDay {
+  id?: number;
   dayNumber?: number;
-  places?: unknown[];
+  title?: string | null;
+  places?: CommunityTripPlace[];
   [key: string]: unknown;
 }
 
 export interface CommunityTrip {
   id: number;
   title: string;
+  description?: string | null;
   startDate: string | null;
   endDate: string | null;
+  estimatedCost?: number | null;
+  numberOfPeople?: number | null;
   days: CommunityTripDay[];
 }
 
-export interface CommunityPostDetail extends CommunityPostSummary {
+export interface CommunityPostDetail extends Omit<CommunityPostSummary, 'trip'> {
   trip: CommunityTrip | null;
 }
 

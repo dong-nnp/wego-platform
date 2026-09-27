@@ -44,6 +44,7 @@ export default function CommunityPlanDetailScreen() {
   const [isLiked, setIsLiked] = useState(false);
   const [likesCountNum, setLikesCountNum] = useState(0);
   const [isSaved, setIsSaved] = useState(false);
+  const [cloning, setCloning] = useState(false);
 
   const fetchPostData = useCallback(async () => {
     if (!postId) return;
@@ -132,6 +133,37 @@ export default function CommunityPlanDetailScreen() {
       );
       return next;
     });
+  };
+
+  const handleCloneTrip = async () => {
+    if (!postId) return;
+    if (!user) {
+      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+      ]);
+      return;
+    }
+
+    try {
+      setCloning(true);
+      const res = await communityApi.cloneTrip(postId);
+      Alert.alert('Thành công! 🎉', 'Lịch trình đã được sao chép vào danh sách chuyến đi của bạn.', [
+        {
+          text: 'Mở chuyến đi ngay',
+          onPress: () =>
+            router.push({
+              pathname: '/trip-plan-detail' as any,
+              params: { id: String(res.clonedTripId) },
+            }),
+        },
+        { text: 'Đóng', style: 'cancel' },
+      ]);
+    } catch (err: any) {
+      Alert.alert('Lỗi', err?.message || 'Không thể sao chép lịch trình này.');
+    } finally {
+      setCloning(false);
+    }
   };
 
   const handleShare = async () => {
@@ -250,30 +282,90 @@ export default function CommunityPlanDetailScreen() {
                 </Text>
               </View>
 
-              {/* 5. Linked Trip Days (if post is linked to a trip) */}
+              {/* 5. Linked Trip Days (Lịch trình chi tiết của chuyến đi) */}
               {postDetail?.trip && (
                 <View style={styles.tripSection}>
                   <View style={styles.tripHeaderRow}>
-                    <Ionicons name="map-outline" size={20} color="#0066CC" />
-                    <Text style={styles.tripHeading}>
-                      Lịch trình chuyến đi: {postDetail.trip.title}
-                    </Text>
+                    <View style={styles.tripHeaderIcon}>
+                      <Ionicons name="map" size={16} color="#0058A8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.tripHeading}>
+                        Lịch trình: {postDetail.trip.title}
+                      </Text>
+                      <Text style={styles.tripSubHeading}>
+                        {postDetail.trip.days?.length || 0} ngày khám phá • Lịch trình thực tế
+                      </Text>
+                    </View>
                   </View>
 
                   {Array.isArray(postDetail.trip.days) && postDetail.trip.days.length > 0 ? (
                     postDetail.trip.days.map((dayItem: any, idx: number) => (
                       <View key={idx} style={styles.dayCard}>
                         <View style={styles.dayHeader}>
-                          <Text style={styles.dayNumber}>Ngày {dayItem.dayNumber || idx + 1}</Text>
-                          {dayItem.title && <Text style={styles.daySubTitle}>{dayItem.title}</Text>}
+                          <View style={styles.dayNumber}>
+                            <Text style={styles.dayNumberText}>Ngày {dayItem.dayNumber || idx + 1}</Text>
+                          </View>
+                          <Text style={styles.daySubTitle} numberOfLines={1}>
+                            {dayItem.title || `Khám phá ngày ${dayItem.dayNumber || idx + 1}`}
+                          </Text>
                         </View>
-                        {Array.isArray(dayItem.places) &&
-                          dayItem.places.map((place: any, pIdx: number) => (
-                            <View key={pIdx} style={styles.placeRow}>
-                              <Ionicons name="location-sharp" size={16} color={Colors.blue500} />
-                              <Text style={styles.placeText}>{place.name || place.title || 'Điểm đến'}</Text>
-                            </View>
-                          ))}
+
+                        <View style={styles.placesList}>
+                          {Array.isArray(dayItem.places) && dayItem.places.length > 0 ? (
+                            dayItem.places.map((place: any, pIdx: number) => {
+                              const pName =
+                                place.placeCache?.name ||
+                                place.aiPlaceName ||
+                                place.name ||
+                                place.title ||
+                                'Điểm đến tham quan';
+                              const pAddress =
+                                place.placeCache?.formattedAddress ||
+                                place.aiDescription ||
+                                place.note ||
+                                '';
+                              const pPhoto =
+                                place.placeCache?.photos?.[0]?.photoUrl ||
+                                place.placeCache?.photos?.[0]?.url ||
+                                'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=400&auto=format&fit=crop';
+                              const timeStr = place.arrivalTime
+                                ? new Date(place.arrivalTime).toLocaleTimeString('vi-VN', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : null;
+
+                              return (
+                                <View key={pIdx} style={styles.placeItemRow}>
+                                  <Image source={{ uri: pPhoto }} style={styles.placeThumb} />
+                                  <View style={styles.placeInfoCol}>
+                                    <View style={styles.placeTitleRow}>
+                                      <Text style={styles.placeNameText} numberOfLines={1}>
+                                        {pName}
+                                      </Text>
+                                      {timeStr ? (
+                                        <Text style={styles.placeTimeText}>{timeStr}</Text>
+                                      ) : null}
+                                    </View>
+                                    {pAddress ? (
+                                      <Text style={styles.placeAddressText} numberOfLines={1}>
+                                        📍 {pAddress}
+                                      </Text>
+                                    ) : null}
+                                    {place.duration ? (
+                                      <Text style={styles.placeDurationText}>
+                                        ⏱ {place.duration} phút
+                                      </Text>
+                                    ) : null}
+                                  </View>
+                                </View>
+                              );
+                            })
+                          ) : (
+                            <Text style={styles.emptyDayPlacesText}>Chưa có địa điểm cho ngày này.</Text>
+                          )}
+                        </View>
                       </View>
                     ))
                   ) : (
@@ -347,21 +439,33 @@ export default function CommunityPlanDetailScreen() {
       {/* 7. Bottom Action Floating Buttons Bar */}
       <View style={styles.bottomBar}>
         <Pressable
-          style={[styles.saveBtn, isSaved && styles.savedActiveBtn]}
+          style={[styles.cloneBtn, cloning && { opacity: 0.7 }]}
+          onPress={handleCloneTrip}
+          disabled={cloning}
+        >
+          {cloning ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <>
+              <Ionicons name="copy-outline" size={17} color="#FFFFFF" />
+              <Text style={styles.cloneBtnText}>Sao chép lịch trình này</Text>
+            </>
+          )}
+        </Pressable>
+
+        <Pressable
+          style={[styles.saveIconBtn, isSaved && styles.savedActiveIconBtn]}
           onPress={handleSavePlan}
         >
           <Ionicons
             name={isSaved ? 'bookmark' : 'bookmark-outline'}
-            size={18}
-            color="#FFFFFF"
+            size={20}
+            color={isSaved ? '#10B981' : '#64748B'}
           />
-          <Text style={styles.saveBtnText}>
-            {isSaved ? 'Đã lưu bài viết' : 'Lưu bài viết này'}
-          </Text>
         </Pressable>
 
         <Pressable style={styles.shareBtn} onPress={handleShare}>
-          <Ionicons name="share-social-outline" size={20} color="#0066CC" />
+          <Ionicons name="share-social-outline" size={20} color="#0058A8" />
         </Pressable>
       </View>
 
@@ -444,35 +548,82 @@ const styles = StyleSheet.create({
     marginHorizontal: Spacing.lg,
     marginTop: 16,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: Spacing.md,
+    borderRadius: 20,
+    padding: Spacing.md + 2,
     borderWidth: 1,
     borderColor: '#E2E8F0',
     gap: 12,
   },
-  tripHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  tripHeading: { fontSize: 15, fontWeight: '800', color: '#1E293B' },
+  tripHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  tripHeaderIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tripHeading: { fontSize: 16, fontWeight: '800', color: '#0F172A' },
+  tripSubHeading: { fontSize: 12, color: '#64748B', marginTop: 1 },
   dayCard: {
     backgroundColor: '#F8FAFC',
-    borderRadius: 12,
+    borderRadius: 16,
     padding: 12,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    gap: 6,
+    gap: 10,
   },
   dayHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dayNumber: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#FFFFFF',
     backgroundColor: '#0058A8',
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: 8,
   },
-  daySubTitle: { fontSize: 13, fontWeight: '700', color: '#1E293B' },
-  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 4 },
-  placeText: { fontSize: 13, color: '#475569' },
+  dayNumberText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  daySubTitle: { flex: 1, fontSize: 13, fontWeight: '700', color: '#0F172A' },
+  placesList: { gap: 8 },
+  placeItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    padding: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+  },
+  placeThumb: {
+    width: 48,
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: '#E2E8F0',
+  },
+  placeInfoCol: { flex: 1, gap: 2 },
+  placeTitleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  placeNameText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  placeTimeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0058A8',
+    marginLeft: 6,
+  },
+  placeAddressText: { fontSize: 11, color: '#64748B' },
+  placeDurationText: { fontSize: 10, color: '#059669', fontWeight: '600' },
+  emptyDayPlacesText: { fontSize: 12, color: '#94A3B8', fontStyle: 'italic', paddingLeft: 4 },
   emptyTripText: { fontSize: 13, color: Colors.textMuted, fontStyle: 'italic' },
   commentsSection: {
     marginHorizontal: Spacing.lg,
@@ -518,9 +669,9 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
-    gap: 12,
+    gap: 10,
   },
-  saveBtn: {
+  cloneBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -529,9 +680,27 @@ const styles = StyleSheet.create({
     height: 48,
     borderRadius: 24,
     backgroundColor: '#0058A8',
+    shadowColor: '#0058A8',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  savedActiveBtn: { backgroundColor: '#10B981' },
-  saveBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  cloneBtnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  saveIconBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  savedActiveIconBtn: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
   shareBtn: {
     width: 48,
     height: 48,
