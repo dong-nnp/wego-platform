@@ -18,10 +18,10 @@ export const aiApi = {
     return apiFetch<ConversationSummaryItem[]>('/api/v1/ai/conversations');
   },
 
-  createConversation(title?: string, tripId?: number): Promise<ConversationDetailResponse> {
+  createConversation(title?: string, tripId?: number, forceNew?: boolean): Promise<ConversationDetailResponse> {
     return apiFetch<ConversationDetailResponse>('/api/v1/ai/conversations', {
       method: 'POST',
-      body: JSON.stringify({ title, tripId }),
+      body: JSON.stringify({ title, tripId, forceNew }),
     });
   },
 

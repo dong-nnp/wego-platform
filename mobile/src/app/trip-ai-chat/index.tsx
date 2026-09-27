@@ -813,6 +813,38 @@ export default function TripAiChatScreen() {
     Alert.alert('Thông báo', `Không tìm thấy chi tiết địa điểm "${item.title}" trên Google Maps.`);
   };
 
+  const handleResetConversation = () => {
+    if (!tripId || sending) return;
+    Alert.alert(
+      'Bắt đầu đoạn chat mới',
+      'Bạn có muốn xóa đoạn chat hiện tại và bắt đầu hội thoại mới với AI cho chuyến đi này?',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Bắt đầu mới',
+          onPress: async () => {
+            try {
+              setInitialLoading(true);
+              const tripData = await tripsApi.getTripDetail(tripId);
+              setTrip(tripData);
+              const conv = await aiApi.createConversation(
+                `Chỉnh sửa lịch trình: ${tripData.title}`,
+                tripId,
+                true
+              );
+              setConversationId(conv.id);
+              setMessages([]);
+            } catch (err: any) {
+              Alert.alert('Lỗi', 'Không thể khởi tạo đoạn chat mới.');
+            } finally {
+              setInitialLoading(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* 1. Header Gradient xanh dương, bo góc dưới tạo chiều sâu */}
@@ -849,6 +881,14 @@ export default function TripAiChatScreen() {
             <Text style={styles.statusText}>Trợ lý AI trực tuyến</Text>
           </View>
         </View>
+
+        <Pressable
+          style={styles.headerGlassBtn}
+          onPress={handleResetConversation}
+          hitSlop={8}
+        >
+          <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
+        </Pressable>
       </LinearGradient>
 
       {/* AI Edit limit banner */}

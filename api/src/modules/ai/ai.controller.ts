@@ -909,12 +909,24 @@ export class AiConversationsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body('title') title?: string,
     @Body('tripId') tripId?: number,
+    @Body('forceNew') forceNew?: boolean,
   ) {
     const userId = user.id;
     if (tripId) {
       const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
       if (trip.userId !== userId) {
         throw new ForbiddenException('Chỉ chủ kế hoạch mới có thể tạo cuộc trò chuyện cho chuyến đi này');
+      }
+
+      if (!forceNew) {
+        // Tái sử dụng cuộc hội thoại ACTIVE hiện tại của chuyến đi để giữ trọn vẹn lịch sử chat
+        const existingConv = await this.prisma.conversation.findFirst({
+          where: { tripId, userId, status: 'ACTIVE' },
+          orderBy: { updatedAt: 'desc' },
+        });
+        if (existingConv) {
+          return existingConv;
+        }
       }
     }
     return this.prisma.conversation.create({
