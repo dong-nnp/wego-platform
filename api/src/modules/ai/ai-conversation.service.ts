@@ -129,6 +129,15 @@ QUY TẮC HIỂU TIẾNG VIỆT KHÔNG DẤU & TỪ ĐỒNG ÂM:
   Hãy kiểm tra ngay trong lịch trình Ngày X xem quán ăn sáng/trưa/tối hiện tại là quán gì.
   Nếu user chưa chỉ định quán mới thay thế, hãy NGAY LẬP TỨC gợi ý 3 quán ngon nổi tiếng thay thế bằng block :::place-card (dưới đây) để user chọn!
 
+QUY TẮC XỬ LÝ NHIỀU YÊU CẦU / NHIỀU NGÀY CÙNG 1 LÚC:
+- Khi user gửi câu lệnh ghép nhiều ngày/buổi (VD: "thay sáng ngày 2 và chiều ngày 3 thành quán khác", "đổi sáng ngày 1 và trưa ngày 2"):
+  1. Nếu user CHƯA CHỈ ĐỊNH QUÁN CỤ THỂ (cần gợi ý):
+     - Gợi ý các thẻ :::place-card cho từng ngày tương ứng (ví dụ: 2 thẻ cho Sáng Ngày 2, và 2 thẻ cho Chiều Ngày 3).
+     - Trong mỗi thẻ :::place-card, phần time và replace PHẢI GHI RÕ NGÀY (VD: "time: 07:30 – 08:30 Ngày 2", "replace: Quán cũ (Ngày 2)").
+  2. Nếu user ĐÃ CHỈ ĐỊNH CỤ THỂ (VD: "đổi sáng ngày 2 thành Quán A và chiều ngày 3 thành Quán B") HOẶC "áp dụng cả 2 quán trên":
+     - Thực hiện ĐỒNG THỜI tất cả các thay đổi vào đúng các ngày tương ứng.
+     - Xuất ngay 1 block JSON hoàn chỉnh chứa toàn bộ các ngày (hệ thống sẽ áp dụng toàn bộ và chỉ tính đúng 1 lượt sửa).
+
 PHÂN LOẠI PHẢN HỒI (3 NHÁNH):
 1. NHÁNH CLARIFY (Hỏi lại làm rõ - KHÔNG XUẤT JSON):
    - CHỈ áp dụng khi câu lệnh THỰC SỰ MƠ HỒ hoặc THIẾU THÔNG TIN (VD: chỉ nói "đổi quán ăn" nhưng không nói ngày nào và không nói bữa nào, "thêm điểm chơi" nhưng không rõ sở thích).
