@@ -3,12 +3,14 @@ import { PlacesService } from './places.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GooglePlacesService } from './google-places.service';
 import { WikipediaImageService } from './wikipedia-image.service';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 
 describe('PlacesService', () => {
   let service: PlacesService;
   let prisma: any;
   let googlePlaces: any;
   let wikipediaImage: any;
+  let cloudinaryService: any;
 
   const mockPlaces = [
     {
@@ -67,12 +69,18 @@ describe('PlacesService', () => {
       fetchWikipediaImage: jest.fn(),
     };
 
+    cloudinaryService = {
+      uploadFile: jest.fn(),
+      uploadFromUrl: jest.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PlacesService,
         { provide: PrismaService, useValue: prisma },
         { provide: GooglePlacesService, useValue: googlePlaces },
         { provide: WikipediaImageService, useValue: wikipediaImage },
+        { provide: CloudinaryService, useValue: cloudinaryService },
       ],
     }).compile();
 

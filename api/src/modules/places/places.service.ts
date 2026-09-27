@@ -8,6 +8,7 @@ import { BusinessStatus, CacheStatus, PhotoSource, Prisma, Role } from '@prisma/
 import { PrismaService } from '../../prisma/prisma.service';
 import { GooglePlacesService, GooglePlace } from './google-places.service';
 import { WikipediaImageService } from './wikipedia-image.service';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { stripDiacritics } from './utils/text.util';
 import { SearchPlacesDto } from './dto/places.dto';
 
@@ -71,6 +72,7 @@ export class PlacesService {
     private readonly prisma: PrismaService,
     private readonly googlePlaces: GooglePlacesService,
     private readonly wikipediaImage: WikipediaImageService,
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
 
   // ─── SEARCH ─────────────────────────────────────────────────────────────────
@@ -294,8 +296,9 @@ export class PlacesService {
       ),
     );
 
-    // 3.5. Thử lấy ảnh Wikipedia cho place chưa có ảnh (chạy song song)
-    await Promise.all(
+    // 3.5. Thử lấy ảnh Wikipedia & tải lên Cloudinary trong nền (fire-and-forget)
+    // KHÔNG await để kết quả tìm kiếm trả về ngay lập tức (< 200ms) cho người dùng
+    Promise.all(
       googleResults.map(async (gPlace) => {
         const dbPlace = await this.prisma.placeCache.findUnique({
           where: { googlePlaceId: gPlace.id },
@@ -305,6 +308,8 @@ export class PlacesService {
           await this.tryFetchWikipediaPhoto(dbPlace.id, dbPlace.name);
         }
       }),
+    ).catch((err) =>
+      this.logger.debug('Background wikipedia photo fetch error in search:', err),
     );
 
     // 4. Lấy lại từ DB theo googlePlaceId (kết hợp các filter tiêu chuẩn)
@@ -692,11 +697,21 @@ export class PlacesService {
     const wikiImage = await this.wikipediaImage.findImage(placeName);
     if (!wikiImage) return;
 
+    let finalUrl = wikiImage.url;
+    try {
+      // Tải ảnh Wikipedia lên Cloudinary để tối ưu CDN và không bị lỗi 403 Forbidden trên ứng dụng di động
+      finalUrl = await this.cloudinaryService.uploadFromUrl(wikiImage.url, 'wego_places');
+    } catch {
+      this.logger.warn(
+        `Could not upload Wikipedia photo to Cloudinary for place #${placeCacheId}, using direct URL fallback`,
+      );
+    }
+
     try {
       await this.prisma.placePhoto.create({
         data: {
           placeCacheId,
-          url: wikiImage.url,
+          url: finalUrl,
           source: PhotoSource.SEED_WIKIMEDIA,
           isPrimary: true,
           isIllustrative: true, // ảnh Wikipedia = minh họa, không phải ảnh user chụp
@@ -704,7 +719,7 @@ export class PlacesService {
           height: wikiImage.height,
         },
       });
-      this.logger.log(`Wikipedia photo saved for place #${placeCacheId} ("${placeName}")`);
+      this.logger.log(`Wikipedia photo saved for place #${placeCacheId} ("${placeName}"): ${finalUrl}`);
     } catch {
       // Duplicate hoặc lỗi DB → bỏ qua
     }
