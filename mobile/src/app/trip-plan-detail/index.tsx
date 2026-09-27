@@ -759,10 +759,10 @@ export default function TripPlanDetailScreen() {
                 places.map((place: TripPlaceItem, index: number) => {
                   const isFirst = index === 0;
                   const timeText = formatPlaceTime(place, index);
-                  const placeName = place.placeCache?.name || 'Địa điểm tham quan';
-                  const placeAddress = place.placeCache?.formattedAddress;
+                  const placeName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
+                  const placeAddress = place.placeCache?.formattedAddress || place.aiDescription || place.note;
                   const isImageFailed = failedImageIds.has(place.id);
-                  const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
+                  const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl || (place.placeCache as any)?.primaryPhoto?.url;
                   const photoUrl = isImageFailed || !rawPhotoUrl
                     ? DEFAULT_PLACE_IMAGE
                     : rawPhotoUrl;

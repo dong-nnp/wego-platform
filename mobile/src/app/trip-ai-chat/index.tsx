@@ -1113,19 +1113,33 @@ export default function TripAiChatScreen() {
                 const hasSnapshot =
                   msg.itinerarySnapshot !== null && msg.itinerarySnapshot !== undefined;
 
-                return (
-                  <View key={msg.id} style={styles.aiBubbleContainer}>
-                    <View style={styles.aiBubble}>
-                      {introText ? (
-                        <Text style={styles.aiBubbleText}>{introText}</Text>
-                      ) : null}
+                const hasSuggestions = suggestions.length > 0;
 
-                      {suggestions.length > 0 && (
+                return (
+                  <View
+                    key={msg.id}
+                    style={[
+                      styles.aiBubbleContainer,
+                      hasSuggestions && { maxWidth: '100%', width: '100%' },
+                    ]}
+                  >
+                    {/* 1. Lời dẫn giới thiệu (nếu có) */}
+                    {introText ? (
+                      <View style={[styles.aiBubble, hasSuggestions && { alignSelf: 'flex-start', maxWidth: '85%' }]}>
+                        <Text style={styles.aiBubbleText}>{introText}</Text>
+                        {!hasSuggestions && !outroText && !itinerary && timeStr ? (
+                          <Text style={styles.aiTimeText}>{timeStr}</Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    {/* 2. Dải thẻ gợi ý (carousel tràn viền ngang) */}
+                    {hasSuggestions && (
+                      <View style={{ width: '100%', marginVertical: 6 }}>
                         <ScrollView
                           horizontal
                           showsHorizontalScrollIndicator={false}
                           contentContainerStyle={styles.suggestionScroll}
-                          style={{ marginVertical: 6 }}
                         >
                           {suggestions.map((item) => (
                             <SuggestionCard
@@ -1138,36 +1152,55 @@ export default function TripAiChatScreen() {
                             />
                           ))}
                         </ScrollView>
-                      )}
+                      </View>
+                    )}
 
-                      {outroText ? (
-                        <Text style={[styles.aiBubbleText, { marginTop: 4 }]}>
-                          {outroText}
+                    {/* 3. Lời kết / câu hỏi thêm */}
+                    {outroText ? (
+                      <View style={[styles.aiBubble, hasSuggestions && { alignSelf: 'flex-start', maxWidth: '85%', marginTop: 4 }]}>
+                        <Text style={styles.aiBubbleText}>{outroText}</Text>
+                        {!itinerary && timeStr ? (
+                          <Text style={styles.aiTimeText}>{timeStr}</Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    {/* 4. Preview lịch trình (nếu có) */}
+                    {itinerary ? (
+                      <ItineraryPreviewCard
+                        itinerary={itinerary}
+                        onViewDetail={() => router.back()}
+                      />
+                    ) : null}
+
+                    {/* 5. Nút hoàn tác */}
+                    {hasSnapshot && (
+                      <Pressable
+                        style={styles.undoBtn}
+                        onPress={() => handleUndoEdit(msg.id)}
+                        disabled={undoing}
+                      >
+                        <Ionicons name="arrow-undo" size={13} color="#DC2626" />
+                        <Text style={styles.undoBtnText}>
+                          {undoing ? 'Đang khôi phục...' : 'Hoàn tác chỉnh sửa này'}
                         </Text>
-                      ) : null}
+                      </Pressable>
+                    )}
 
-                      {itinerary ? (
-                        <ItineraryPreviewCard
-                          itinerary={itinerary}
-                          onViewDetail={() => router.back()}
-                        />
-                      ) : null}
+                    {/* Nếu không có gì được parse nhưng là tin nhắn AI thuần túy */}
+                    {!introText && !hasSuggestions && !outroText && !itinerary && (
+                      <View style={styles.aiBubble}>
+                        <Text style={styles.aiBubbleText}>{msg.content}</Text>
+                        {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
+                      </View>
+                    )}
 
-                      {hasSnapshot && (
-                        <Pressable
-                          style={styles.undoBtn}
-                          onPress={() => handleUndoEdit(msg.id)}
-                          disabled={undoing}
-                        >
-                          <Ionicons name="arrow-undo" size={13} color="#DC2626" />
-                          <Text style={styles.undoBtnText}>
-                            {undoing ? 'Đang khôi phục...' : 'Hoàn tác chỉnh sửa này'}
-                          </Text>
-                        </Pressable>
-                      )}
-
-                      {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
-                    </View>
+                    {/* Hiển thị timestamp ở dưới nếu có suggestions và chưa render timestamp */}
+                    {hasSuggestions && timeStr && (
+                      <Text style={[styles.aiTimeText, { alignSelf: 'flex-start', marginLeft: 4, marginTop: 2 }]}>
+                        {timeStr}
+                      </Text>
+                    )}
                   </View>
                 );
               })
@@ -1757,10 +1790,12 @@ const styles = StyleSheet.create({
   },
   suggestionScroll: {
     paddingVertical: 4,
+    paddingHorizontal: 2,
     gap: 12,
+    alignItems: 'flex-start',
   },
   suggestionCard: {
-    width: 250,
+    width: 255,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     borderWidth: 1,
@@ -1772,6 +1807,7 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 3,
     marginBottom: 4,
+    alignSelf: 'flex-start',
   },
   suggestionImage: {
     width: '100%',

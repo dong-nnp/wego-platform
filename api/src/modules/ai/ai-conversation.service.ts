@@ -892,6 +892,44 @@ export class AiConversationService {
 
     const appliedSummary: string[] = [];
 
+    // 2. Resolve placeCacheId cho từng suggestion (ưu tiên cache theo googlePlaceId -> theo tên -> tìm kiếm Google Places)
+    const tripDest = trip.title ? trip.title.replace(/^Chuyến đi\s*/i, '').trim() : '';
+    const resolvedCacheIds: Record<number, number | null> = {};
+    for (let i = 0; i < dto.suggestions.length; i++) {
+      const item = dto.suggestions[i];
+      let foundId: number | null = item.placeCacheId ?? null;
+
+      if (!foundId && item.googlePlaceId) {
+        const cache = await this.prisma.placeCache.findUnique({
+          where: { googlePlaceId: item.googlePlaceId },
+        });
+        if (cache) foundId = cache.id;
+      }
+
+      if (!foundId && item.title) {
+        const cacheByName = await this.prisma.placeCache.findFirst({
+          where: {
+            name: { contains: item.title.trim(), mode: 'insensitive' },
+          },
+        });
+        if (cacheByName) foundId = cacheByName.id;
+      }
+
+      if (!foundId && item.title) {
+        try {
+          const searchQuery = `${item.title.trim()} ${tripDest}`.trim();
+          const searchRes = await this.placesService.search(searchQuery, 1);
+          if (searchRes && Array.isArray(searchRes.data) && searchRes.data.length > 0) {
+            foundId = searchRes.data[0].id;
+          }
+        } catch (searchErr) {
+          this.logger.warn(`[applyBatchSuggestions] Không thể tìm Google Place cho '${item.title}': ${searchErr}`);
+        }
+      }
+
+      resolvedCacheIds[i] = foundId;
+    }
+
     await this.prisma.$transaction(async (tx) => {
       // Tăng counter atomic với điều kiện usedAIEditCount < freeAIEditLimit
       const incResult = await tx.trip.updateMany({
@@ -908,17 +946,9 @@ export class AiConversationService {
         throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI.');
       }
 
-      for (const item of dto.suggestions) {
-        // Tìm placeCache nếu có googlePlaceId nhưng chưa có placeCacheId
-        let placeCacheId = item.placeCacheId;
-        if (!placeCacheId && item.googlePlaceId) {
-          const cache = await tx.placeCache.findUnique({
-            where: { googlePlaceId: item.googlePlaceId },
-          });
-          if (cache) {
-            placeCacheId = cache.id;
-          }
-        }
+      for (let sIdx = 0; sIdx < dto.suggestions.length; sIdx++) {
+        const item = dto.suggestions[sIdx];
+        const placeCacheId = resolvedCacheIds[sIdx] ?? null;
 
         // Tìm target day
         let targetDay: typeof trip.days[0] | undefined;

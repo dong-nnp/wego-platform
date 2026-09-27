@@ -209,7 +209,7 @@ export interface PlaceCacheItem {
 export interface TripPlaceItem {
   id: number;
   tripDayId: number;
-  placeCacheId: number;
+  placeCacheId: number | null;
   orderIndex: number;
   arrivalTime: string | null;
   departureTime: string | null;
@@ -217,7 +217,9 @@ export interface TripPlaceItem {
   durationMinutes: number | null;
   duration?: number | null;
   note: string | null;
-  placeCache: PlaceCacheItem;
+  aiPlaceName?: string | null;
+  aiDescription?: string | null;
+  placeCache: PlaceCacheItem | null;
 }
 
 export interface TripDayItem {
