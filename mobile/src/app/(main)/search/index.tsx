@@ -1,12 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Modal,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,43 +14,19 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Location from 'expo-location';
 import { placesApi } from '@/features/places/api/places.api';
 import type { PlaceSearchResultItem } from '@/lib/types/api.types';
 import { Colors, Spacing } from '@/lib/theme';
 import {
+  CATEGORIES,
+  DISTANCE_OPTIONS,
   INITIAL_HISTORY,
+  MOOD_TAGS,
   RATING_OPTIONS,
   SORT_OPTIONS,
   SUGGESTIONS,
 } from './data';
-
-function formatPrice(pct: number): string {
-  if (pct <= 0) return '0 VNĐ';
-  if (pct >= 99) return '0 – 10tr+ VNĐ';
-
-  const raw = (pct / 100) * 10000000;
-  const rounded = Math.round(raw / 100000) * 100000;
-
-  if (rounded < 1000000) {
-    return `0 – ${(rounded / 1000).toLocaleString('vi-VN')}k VNĐ`;
-  }
-  const million = (rounded / 1000000).toFixed(1).replace('.0', '');
-  return `0 – ${million}tr VNĐ`;
-}
-
-function formatThumbPrice(pct: number): string {
-  if (pct <= 0) return '0đ';
-  if (pct >= 99) return '10tr+';
-
-  const raw = (pct / 100) * 10000000;
-  const rounded = Math.round(raw / 100000) * 100000;
-
-  if (rounded < 1000000) {
-    return `${rounded / 1000}k`;
-  }
-  const million = (rounded / 1000000).toFixed(1).replace('.0', '');
-  return `${million}tr`;
-}
 
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
@@ -68,14 +43,29 @@ export default function SearchScreen() {
   const [popularPlaces, setPopularPlaces] = useState<PlaceSearchResultItem[]>([]);
 
   // Filter States
-  const [selectedSort, setSelectedSort] = useState('relevant');
-  const [pricePosition, setPricePosition] = useState(50); // percentage: 0 to 100
-  const [selectedRating, setSelectedRating] = useState('4');
+  const [selectedSort, setSelectedSort] = useState<'relevant' | 'near_me' | 'high_rating'>('relevant');
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [selectedRating, setSelectedRating] = useState<string | null>(null);
+  const [selectedDistance, setSelectedDistance] = useState<string | null>(null);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
-  // Slider measurement refs
-  const trackRef = useRef<View>(null);
-  const trackWidthRef = useRef<number>(0);
-  const trackLeftRef = useRef<number>(0);
+  // User location for distance filter & near_me sort
+  const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+
+  const requestUserLocation = async () => {
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') return null;
+      const loc = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      const coords = { lat: loc.coords.latitude, lng: loc.coords.longitude };
+      setUserLocation(coords);
+      return coords;
+    } catch {
+      return null;
+    }
+  };
 
   // Load initial popular places
   useEffect(() => {
@@ -85,27 +75,64 @@ export default function SearchScreen() {
       .catch(() => {});
   }, []);
 
-  // Perform search when searchQuery changes
-  const executeSearch = useCallback(async (query: string) => {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      setSearchResults([]);
-      setIsSearching(false);
-      return;
-    }
+  // Perform search with filters
+  const executeSearch = useCallback(
+    async (
+      query: string,
+      customFilters?: {
+        sort?: 'relevant' | 'near_me' | 'high_rating';
+        categories?: string[];
+        rating?: string | null;
+        distance?: string | null;
+        tags?: string[];
+      }
+    ) => {
+      const trimmed = query.trim();
+      if (!trimmed) {
+        setSearchResults([]);
+        setIsSearching(false);
+        return;
+      }
 
-    setIsSearching(true);
-    setSearchError('');
-    try {
-      const results = await placesApi.searchPlaces(trimmed, 15);
-      setSearchResults(Array.isArray(results) ? results : (results as any)?.data || []);
-    } catch {
-      setSearchError('Không thể tìm kiếm địa điểm lúc này. Vui lòng thử lại.');
-    } finally {
-      setIsSearching(false);
-    }
-  }, []);
+      setIsSearching(true);
+      setSearchError('');
 
+      const activeSort = customFilters?.sort ?? selectedSort;
+      const activeCats = customFilters?.categories ?? selectedCategories;
+      const activeRating =
+        customFilters?.rating !== undefined ? customFilters.rating : selectedRating;
+      const activeDistance =
+        customFilters?.distance !== undefined ? customFilters.distance : selectedDistance;
+      const activeTags = customFilters?.tags ?? selectedTags;
+
+      let loc = userLocation;
+      if ((activeSort === 'near_me' || activeDistance) && !loc) {
+        loc = await requestUserLocation();
+      }
+
+      try {
+        const results = await placesApi.searchPlaces({
+          q: trimmed,
+          limit: 15,
+          sort: activeSort,
+          category: activeCats.length > 0 ? activeCats.join(',') : undefined,
+          minRating: activeRating ? Number(activeRating) : undefined,
+          radius: activeDistance ? Number(activeDistance) : undefined,
+          lat: loc?.lat,
+          lng: loc?.lng,
+          tags: activeTags.length > 0 ? activeTags.join(',') : undefined,
+        });
+        setSearchResults(Array.isArray(results) ? results : (results as any)?.data || []);
+      } catch {
+        setSearchError('Không thể tìm kiếm địa điểm lúc này. Vui lòng thử lại.');
+      } finally {
+        setIsSearching(false);
+      }
+    },
+    [selectedSort, selectedCategories, selectedRating, selectedDistance, selectedTags, userLocation]
+  );
+
+  // Debounced search when typing
   useEffect(() => {
     const timer = setTimeout(() => {
       if (searchQuery.trim().length >= 2) {
@@ -117,32 +144,6 @@ export default function SearchScreen() {
 
     return () => clearTimeout(timer);
   }, [searchQuery, executeSearch]);
-
-  const updatePriceFromPageX = (pageX: number) => {
-    if (trackWidthRef.current <= 0) return;
-    const relX = pageX - trackLeftRef.current;
-    const pct = Math.max(0, Math.min(100, (relX / trackWidthRef.current) * 100));
-    setPricePosition(pct);
-  };
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: (evt) => {
-        trackRef.current?.measure((_x, _y, width, _height, pageX) => {
-          trackWidthRef.current = width;
-          trackLeftRef.current = pageX;
-          const relX = evt.nativeEvent.pageX - pageX;
-          const pct = Math.max(0, Math.min(100, (relX / width) * 100));
-          setPricePosition(pct);
-        });
-      },
-      onPanResponderMove: (evt) => {
-        updatePriceFromPageX(evt.nativeEvent.pageX);
-      },
-    })
-  ).current;
 
   const removeHistoryItem = (index: number) => {
     setHistory((prev) => prev.filter((_, i) => i !== index));
@@ -159,14 +160,64 @@ export default function SearchScreen() {
     }
   };
 
+  // Toggle Category selection
+  const toggleCategory = (catId: string) => {
+    setSelectedCategories((prev) =>
+      prev.includes(catId) ? prev.filter((c) => c !== catId) : [...prev, catId]
+    );
+  };
+
+  // Toggle Tag selection
+  const toggleTag = (tagId: string) => {
+    setSelectedTags((prev) =>
+      prev.includes(tagId) ? prev.filter((t) => t !== tagId) : [...prev, tagId]
+    );
+  };
+
   const handleResetFilters = () => {
     setSelectedSort('relevant');
-    setPricePosition(50);
-    setSelectedRating('4');
+    setSelectedCategories([]);
+    setSelectedRating(null);
+    setSelectedDistance(null);
+    setSelectedTags([]);
+    if (searchQuery.trim()) {
+      executeSearch(searchQuery, {
+        sort: 'relevant',
+        categories: [],
+        rating: null,
+        distance: null,
+        tags: [],
+      });
+    }
   };
 
   const handleApplyFilters = () => {
     setShowFilterModal(false);
+    if (searchQuery.trim()) {
+      executeSearch(searchQuery);
+    }
+  };
+
+  // Quick toggle from horizontal bar
+  const handleQuickSortNearMe = async () => {
+    const newSort = selectedSort === 'near_me' ? 'relevant' : 'near_me';
+    setSelectedSort(newSort);
+    if (newSort === 'near_me' && !userLocation) {
+      await requestUserLocation();
+    }
+    if (searchQuery.trim()) {
+      executeSearch(searchQuery, { sort: newSort });
+    }
+  };
+
+  const handleQuickCategory = (catId: string) => {
+    const newCats = selectedCategories.includes(catId)
+      ? selectedCategories.filter((c) => c !== catId)
+      : [...selectedCategories, catId];
+    setSelectedCategories(newCats);
+    if (searchQuery.trim()) {
+      executeSearch(searchQuery, { categories: newCats });
+    }
   };
 
   const goToPlaceDetail = (googlePlaceId: string) => {
@@ -177,6 +228,14 @@ export default function SearchScreen() {
   };
 
   const hasQuery = searchQuery.trim().length > 0;
+
+  // Total active filters count (excluding default 'relevant' sort)
+  const activeFiltersCount =
+    (selectedSort !== 'relevant' ? 1 : 0) +
+    selectedCategories.length +
+    (selectedRating ? 1 : 0) +
+    (selectedDistance ? 1 : 0) +
+    selectedTags.length;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -215,42 +274,117 @@ export default function SearchScreen() {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Filters bar */}
+        {/* Quick Filter Horizontal Scrollbar */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.filterScroll}
           contentContainerStyle={styles.filterContainer}
         >
+          {/* Main Filter Modal Trigger with Badge */}
           <Pressable
-            style={[styles.filterChip, styles.filterChipActive]}
+            style={[styles.filterChip, activeFiltersCount > 0 && styles.filterChipActive]}
             onPress={() => setShowFilterModal(true)}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Ionicons name="options-outline" size={15} color="#FFFFFF" />
-              <Text style={[styles.filterText, styles.filterTextActive]}>
-                Lọc
+              <Ionicons
+                name="options-outline"
+                size={15}
+                color={activeFiltersCount > 0 ? '#FFFFFF' : '#334155'}
+              />
+              <Text
+                style={[
+                  styles.filterText,
+                  activeFiltersCount > 0 && styles.filterTextActive,
+                ]}
+              >
+                Bộ lọc
+              </Text>
+              {activeFiltersCount > 0 && (
+                <View style={styles.badgeCircle}>
+                  <Text style={styles.badgeText}>{activeFiltersCount}</Text>
+                </View>
+              )}
+            </View>
+          </Pressable>
+
+          {/* Quick Near Me toggle */}
+          <Pressable
+            style={[
+              styles.filterChip,
+              selectedSort === 'near_me' && styles.filterChipActive,
+            ]}
+            onPress={handleQuickSortNearMe}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons
+                name="navigate-outline"
+                size={14}
+                color={selectedSort === 'near_me' ? '#FFFFFF' : '#334155'}
+              />
+              <Text
+                style={[
+                  styles.filterText,
+                  selectedSort === 'near_me' && styles.filterTextActive,
+                ]}
+              >
+                Gần tôi
               </Text>
             </View>
           </Pressable>
 
+          {/* Quick Categories */}
+          {CATEGORIES.slice(0, 3).map((cat) => {
+            const active = selectedCategories.includes(cat.id);
+            return (
+              <Pressable
+                key={cat.id}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                onPress={() => handleQuickCategory(cat.id)}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons
+                    name={cat.icon}
+                    size={14}
+                    color={active ? '#FFFFFF' : '#334155'}
+                  />
+                  <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                    {cat.label}
+                  </Text>
+                </View>
+              </Pressable>
+            );
+          })}
+
+          {/* Quick 4.0+ Rating */}
           <Pressable
-            style={styles.filterChip}
-            onPress={() => setShowFilterModal(true)}
+            style={[
+              styles.filterChip,
+              selectedRating === '4.0' && styles.filterChipActive,
+            ]}
+            onPress={() => {
+              const next = selectedRating === '4.0' ? null : '4.0';
+              setSelectedRating(next);
+              if (searchQuery.trim()) {
+                executeSearch(searchQuery, { rating: next });
+              }
+            }}
           >
-            <Text style={styles.filterText}>Địa điểm</Text>
-          </Pressable>
-          <Pressable
-            style={styles.filterChip}
-            onPress={() => setShowFilterModal(true)}
-          >
-            <Text style={styles.filterText}>Giá cả</Text>
-          </Pressable>
-          <Pressable
-            style={styles.filterChip}
-            onPress={() => setShowFilterModal(true)}
-          >
-            <Text style={styles.filterText}>Đánh giá</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+              <Ionicons
+                name="star"
+                size={13}
+                color={selectedRating === '4.0' ? '#FFFFFF' : '#F59E0B'}
+              />
+              <Text
+                style={[
+                  styles.filterText,
+                  selectedRating === '4.0' && styles.filterTextActive,
+                ]}
+              >
+                4.0+
+              </Text>
+            </View>
           </Pressable>
         </ScrollView>
 
@@ -271,7 +405,13 @@ export default function SearchScreen() {
                   {searchError}
                 </Text>
                 <Pressable
-                  style={{ marginTop: Spacing.md, paddingVertical: 8, paddingHorizontal: 16, backgroundColor: Colors.blue600, borderRadius: 8 }}
+                  style={{
+                    marginTop: Spacing.md,
+                    paddingVertical: 8,
+                    paddingHorizontal: 16,
+                    backgroundColor: Colors.blue600,
+                    borderRadius: 8,
+                  }}
                   onPress={() => executeSearch(searchQuery)}
                 >
                   <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Thử lại</Text>
@@ -284,8 +424,22 @@ export default function SearchScreen() {
                   Không tìm thấy địa điểm
                 </Text>
                 <Text style={{ marginTop: 4, color: Colors.textMuted, textAlign: 'center' }}>
-                  Không có kết quả nào cho &quot;{searchQuery}&quot;. Hãy thử từ khóa khác.
+                  Không có kết quả nào phù hợp. Hãy thử thay đổi từ khóa hoặc bộ lọc.
                 </Text>
+                {activeFiltersCount > 0 && (
+                  <Pressable
+                    style={{
+                      marginTop: Spacing.md,
+                      paddingVertical: 8,
+                      paddingHorizontal: 16,
+                      backgroundColor: '#EFF6FF',
+                      borderRadius: 8,
+                    }}
+                    onPress={handleResetFilters}
+                  >
+                    <Text style={{ color: '#0066CC', fontWeight: '600' }}>Xóa bộ lọc</Text>
+                  </Pressable>
+                )}
               </View>
             ) : (
               <View>
@@ -296,28 +450,20 @@ export default function SearchScreen() {
                   {searchResults.map((place) => (
                     <Pressable
                       key={place.id || place.googlePlaceId}
-                      style={{
-                        flexDirection: 'row',
-                        backgroundColor: '#FFFFFF',
-                        borderRadius: 14,
-                        padding: 12,
-                        gap: 12,
-                        borderWidth: 1,
-                        borderColor: '#E2E8F0',
-                        alignItems: 'center',
-                      }}
+                      style={styles.placeCard}
                       onPress={() => goToPlaceDetail(place.googlePlaceId)}
                     >
                       <Image
                         source={{
                           uri:
                             place.photos?.[0]?.photoUrl ||
+                            place.primaryPhoto?.url ||
                             'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=300&auto=format&fit=crop',
                         }}
-                        style={{ width: 72, height: 72, borderRadius: 10 }}
+                        style={styles.placeCardImage}
                       />
                       <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={{ fontSize: 15, fontWeight: '700', color: '#0F172A' }} numberOfLines={1}>
+                        <Text style={styles.placeCardTitle} numberOfLines={1}>
                           {place.name}
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -326,19 +472,32 @@ export default function SearchScreen() {
                             {place.formattedAddress}
                           </Text>
                         </View>
-                        {place.rating !== undefined && place.rating !== null && (
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Ionicons name="star" size={13} color="#F59E0B" />
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: '#1E293B' }}>
-                              {place.rating.toFixed(1)}
-                            </Text>
-                            {place.userRatingsTotal ? (
-                              <Text style={{ fontSize: 11, color: '#94A3B8' }}>
-                                ({place.userRatingsTotal} đánh giá)
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2 }}>
+                          {place.rating !== undefined && place.rating !== null && (
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                              <Ionicons name="star" size={13} color="#F59E0B" />
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#1E293B' }}>
+                                {Number(place.rating).toFixed(1)}
                               </Text>
-                            ) : null}
-                          </View>
-                        )}
+                              {place.userRatingsTotal ? (
+                                <Text style={{ fontSize: 11, color: '#94A3B8' }}>
+                                  ({place.userRatingsTotal})
+                                </Text>
+                              ) : null}
+                            </View>
+                          )}
+                          {/* Distance badge if available */}
+                          {place.distance !== undefined && place.distance !== null && (
+                            <View style={styles.distanceBadge}>
+                              <Ionicons name="navigate-outline" size={10} color="#0284C7" />
+                              <Text style={styles.distanceBadgeText}>
+                                {place.distance < 1000
+                                  ? `${place.distance}m`
+                                  : `${(place.distance / 1000).toFixed(1)}km`}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
                       </View>
                       <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
                     </Pressable>
@@ -397,9 +556,7 @@ export default function SearchScreen() {
                     ]}
                     onPress={() => handleSelectKeyword(item.label)}
                   >
-                    <View
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
-                    >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                       {item.trend && (
                         <Ionicons name="trending-up" size={14} color="#0066CC" />
                       )}
@@ -506,7 +663,14 @@ export default function SearchScreen() {
 
             {/* Sheet Header */}
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Bộ lọc tìm kiếm</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={styles.modalTitle}>Bộ lọc tìm kiếm</Text>
+                {activeFiltersCount > 0 && (
+                  <View style={styles.badgeCircle}>
+                    <Text style={styles.badgeText}>{activeFiltersCount}</Text>
+                  </View>
+                )}
+              </View>
               <Pressable
                 onPress={() => setShowFilterModal(false)}
                 style={styles.modalCloseBtn}
@@ -535,7 +699,12 @@ export default function SearchScreen() {
                           styles.sortChip,
                           active && styles.sortChipActive,
                         ]}
-                        onPress={() => setSelectedSort(opt.id)}
+                        onPress={() => {
+                          setSelectedSort(opt.id);
+                          if (opt.id === 'near_me' && !userLocation) {
+                            requestUserLocation();
+                          }
+                        }}
                       >
                         <Text
                           style={[
@@ -551,67 +720,43 @@ export default function SearchScreen() {
                 </View>
               </View>
 
-              {/* 2. Khoảng giá với hiển thị số tiền theo thời gian thực */}
+              {/* 2. Danh mục (Categories) */}
               <View style={styles.filterSection}>
-                <View style={styles.sectionTitleRow}>
-                  <Text style={styles.filterSectionTitle}>Khoảng giá</Text>
-                  <Text style={styles.priceHighlightText}>
-                    {formatPrice(pricePosition)}
-                  </Text>
-                </View>
-
-                {/* Interactive Drag/Touch Slider */}
-                <View style={styles.sliderContainer}>
-                  <View
-                    ref={trackRef}
-                    style={styles.sliderTouchArea}
-                    onLayout={(e) => {
-                      trackWidthRef.current = e.nativeEvent.layout.width;
-                      trackRef.current?.measure((_x, _y, width, _height, pageX) => {
-                        trackWidthRef.current = width;
-                        trackLeftRef.current = pageX;
-                      });
-                    }}
-                    {...panResponder.panHandlers}
-                  >
-                    <View style={styles.sliderTrack}>
-                      <View
+                <Text style={styles.filterSectionTitle}>Danh mục</Text>
+                <View style={styles.optionsWrap}>
+                  {CATEGORIES.map((cat) => {
+                    const active = selectedCategories.includes(cat.id);
+                    return (
+                      <Pressable
+                        key={cat.id}
                         style={[
-                          styles.sliderActiveTrack,
-                          { width: `${pricePosition}%` },
+                          styles.categoryChip,
+                          active && styles.categoryChipActive,
                         ]}
-                      />
-                    </View>
-
-                    {/* Draggable Thumb & Live Tooltip Badge */}
-                    <View
-                      style={[
-                        styles.sliderThumbWrapper,
-                        { left: `${pricePosition}%` },
-                      ]}
-                    >
-                      <View style={styles.sliderTooltip}>
-                        <Text style={styles.sliderTooltipText}>
-                          {formatThumbPrice(pricePosition)}
+                        onPress={() => toggleCategory(cat.id)}
+                      >
+                        <Ionicons
+                          name={cat.icon}
+                          size={15}
+                          color={active ? '#FFFFFF' : '#475569'}
+                        />
+                        <Text
+                          style={[
+                            styles.categoryChipText,
+                            active && styles.categoryChipTextActive,
+                          ]}
+                        >
+                          {cat.label}
                         </Text>
-                        <View style={styles.tooltipArrow} />
-                      </View>
-                      <View style={styles.sliderThumb} />
-                    </View>
-                  </View>
-
-                  {/* Scale Labels */}
-                  <View style={styles.sliderScaleRow}>
-                    <Text style={styles.scaleText}>0 VNĐ</Text>
-                    <Text style={styles.scaleText}>5tr VNĐ</Text>
-                    <Text style={styles.scaleText}>10tr+ VNĐ</Text>
-                  </View>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </View>
 
-              {/* 3. Đánh giá */}
+              {/* 3. Đánh giá (Google Rating) */}
               <View style={styles.filterSection}>
-                <Text style={styles.filterSectionTitle}>Đánh giá</Text>
+                <Text style={styles.filterSectionTitle}>Đánh giá Google</Text>
                 <View style={styles.ratingRow}>
                   {RATING_OPTIONS.map((rate) => {
                     const active = selectedRating === rate.id;
@@ -622,18 +767,11 @@ export default function SearchScreen() {
                           styles.ratingCard,
                           active && styles.ratingCardActive,
                         ]}
-                        onPress={() => setSelectedRating(rate.id)}
+                        onPress={() =>
+                          setSelectedRating((prev) => (prev === rate.id ? null : rate.id))
+                        }
                       >
-                        <View style={styles.starsRow}>
-                          {Array.from({ length: rate.stars }).map((_, i) => (
-                            <Ionicons
-                              key={i}
-                              name="star"
-                              size={13}
-                              color="#F59E0B"
-                            />
-                          ))}
-                        </View>
+                        <Ionicons name="star" size={16} color="#F59E0B" />
                         <Text
                           style={[
                             styles.ratingLabel,
@@ -641,6 +779,80 @@ export default function SearchScreen() {
                           ]}
                         >
                           {rate.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* 4. Khoảng cách (Radius) */}
+              <View style={styles.filterSection}>
+                <Text style={styles.filterSectionTitle}>Khoảng cách</Text>
+                <View style={styles.optionsWrap}>
+                  {DISTANCE_OPTIONS.map((dist) => {
+                    const active = selectedDistance === String(dist.radius);
+                    return (
+                      <Pressable
+                        key={dist.id}
+                        style={[
+                          styles.distanceChip,
+                          active && styles.distanceChipActive,
+                        ]}
+                        onPress={() => {
+                          const next = active ? null : String(dist.radius);
+                          setSelectedDistance(next);
+                          if (next && !userLocation) {
+                            requestUserLocation();
+                          }
+                        }}
+                      >
+                        <Ionicons
+                          name="location-outline"
+                          size={14}
+                          color={active ? '#FFFFFF' : '#475569'}
+                        />
+                        <Text
+                          style={[
+                            styles.distanceChipText,
+                            active && styles.distanceChipTextActive,
+                          ]}
+                        >
+                          {dist.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* 5. Tags / Phong cách */}
+              <View style={styles.filterSection}>
+                <Text style={styles.filterSectionTitle}>Phong cách / Tâm trạng</Text>
+                <View style={styles.optionsWrap}>
+                  {MOOD_TAGS.map((tag) => {
+                    const active = selectedTags.includes(tag.id);
+                    return (
+                      <Pressable
+                        key={tag.id}
+                        style={[
+                          styles.tagChip,
+                          active && styles.tagChipActive,
+                        ]}
+                        onPress={() => toggleTag(tag.id)}
+                      >
+                        <Ionicons
+                          name={tag.icon}
+                          size={14}
+                          color={active ? '#FFFFFF' : '#475569'}
+                        />
+                        <Text
+                          style={[
+                            styles.tagChipText,
+                            active && styles.tagChipTextActive,
+                          ]}
+                        >
+                          {tag.label}
                         </Text>
                       </Pressable>
                     );
@@ -662,7 +874,9 @@ export default function SearchScreen() {
                 style={styles.applyBtn}
                 onPress={handleApplyFilters}
               >
-                <Text style={styles.applyBtnText}>Áp dụng</Text>
+                <Text style={styles.applyBtnText}>
+                  Áp dụng {activeFiltersCount > 0 ? `(${activeFiltersCount})` : ''}
+                </Text>
               </Pressable>
             </View>
           </View>
@@ -720,7 +934,7 @@ const styles = StyleSheet.create({
   },
   filterChip: {
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 20,
     borderWidth: 1,
@@ -739,6 +953,19 @@ const styles = StyleSheet.create({
   filterTextActive: {
     color: '#FFFFFF',
     fontWeight: '600',
+  },
+  badgeCircle: {
+    backgroundColor: '#EF4444',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
   },
   section: {
     paddingHorizontal: 16,
@@ -875,6 +1102,40 @@ const styles = StyleSheet.create({
     color: 'rgba(255, 255, 255, 0.85)',
     marginTop: 2,
   },
+  placeCard: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  placeCardImage: {
+    width: 72,
+    height: 72,
+    borderRadius: 10,
+  },
+  placeCardTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  distanceBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  distanceBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0284C7',
+  },
 
   // Modal / Bottom Sheet
   modalBackdrop: {
@@ -889,7 +1150,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: '80%',
+    maxHeight: '85%',
     paddingBottom: 20,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: -4 },
@@ -923,7 +1184,7 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   modalScroll: {
-    maxHeight: 460,
+    maxHeight: 480,
   },
   modalContent: {
     paddingHorizontal: 20,
@@ -939,18 +1200,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0F172A',
   },
-  sectionTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  priceHighlightText: {
-    fontSize: 13.5,
-    fontWeight: '700',
-    color: '#0066CC',
-  },
 
-  // 1. Sort Chips
   optionsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -978,96 +1228,39 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 
-  // 2. Interactive Slider
-  sliderContainer: {
-    gap: 8,
-    marginTop: 18,
-  },
-  sliderTouchArea: {
-    height: 40,
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  sliderTrack: {
-    height: 6,
-    backgroundColor: '#DBEAFE',
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  sliderActiveTrack: {
-    height: '100%',
-    backgroundColor: '#0066CC',
-    borderRadius: 3,
-  },
-  sliderThumbWrapper: {
-    position: 'absolute',
-    top: 10,
-    marginLeft: -10,
-    alignItems: 'center',
-  },
-  sliderThumb: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: '#0066CC',
-    borderWidth: 3,
-    borderColor: '#FFFFFF',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
-    elevation: 4,
-  },
-  sliderTooltip: {
-    position: 'absolute',
-    bottom: 24,
-    backgroundColor: '#0066CC',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 42,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    elevation: 3,
-  },
-  sliderTooltipText: {
-    color: '#FFFFFF',
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  tooltipArrow: {
-    position: 'absolute',
-    bottom: -4,
-    width: 0,
-    height: 0,
-    borderLeftWidth: 4,
-    borderRightWidth: 4,
-    borderTopWidth: 4,
-    borderLeftColor: 'transparent',
-    borderRightColor: 'transparent',
-    borderTopColor: '#0066CC',
-  },
-  sliderScaleRow: {
+  categoryChip: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 2,
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
-  scaleText: {
-    fontSize: 11,
-    color: '#64748B',
+  categoryChipActive: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+  categoryChipText: {
+    fontSize: 13,
+    color: '#334155',
+    fontWeight: '500',
+  },
+  categoryChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
   },
 
-  // 3. Ratings Row
+  // Ratings Row
   ratingRow: {
     flexDirection: 'row',
     gap: 10,
   },
   ratingCard: {
     flex: 1,
+    flexDirection: 'row',
     backgroundColor: '#FFFFFF',
     borderRadius: 12,
     borderWidth: 1,
@@ -1075,24 +1268,70 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 6,
   },
   ratingCardActive: {
     backgroundColor: '#E0EFFE',
     borderColor: '#0066CC',
     borderWidth: 1.5,
   },
-  starsRow: {
-    flexDirection: 'row',
-    gap: 2,
-  },
   ratingLabel: {
-    fontSize: 13,
+    fontSize: 13.5,
     fontWeight: '700',
     color: '#0F172A',
   },
   ratingLabelActive: {
     color: '#0066CC',
+  },
+
+  distanceChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  distanceChipActive: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+  distanceChipText: {
+    fontSize: 13,
+    color: '#334155',
+    fontWeight: '500',
+  },
+  distanceChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+
+  tagChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  tagChipActive: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+  tagChipText: {
+    fontSize: 13,
+    color: '#334155',
+    fontWeight: '500',
+  },
+  tagChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '600',
   },
 
   // Modal Footer

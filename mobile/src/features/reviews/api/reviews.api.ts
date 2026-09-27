@@ -28,11 +28,17 @@ export const reviewsApi = {
     googlePlaceId: string,
     payload: CreateReviewPayload,
   ): Promise<ReviewItem> {
+    const body: Record<string, any> = {
+      rating: payload.rating,
+      comment: payload.comment ?? payload.content,
+      spendingRange: payload.spendingRange,
+      photoUrls: payload.photoUrls ?? payload.photos,
+    };
     return apiFetch<ReviewItem>(
       `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews`,
       {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       }
     );
   },
@@ -41,11 +47,21 @@ export const reviewsApi = {
     googlePlaceId: string,
     payload: Partial<CreateReviewPayload>,
   ): Promise<ReviewItem> {
+    const body: Record<string, any> = {};
+    if (payload.rating !== undefined) body.rating = payload.rating;
+    if (payload.comment !== undefined || payload.content !== undefined) {
+      body.comment = payload.comment ?? payload.content;
+    }
+    if (payload.spendingRange !== undefined) body.spendingRange = payload.spendingRange;
+    if (payload.photoUrls !== undefined || payload.photos !== undefined) {
+      body.photoUrls = payload.photoUrls ?? payload.photos;
+    }
+
     return apiFetch<ReviewItem>(
       `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews/me`,
       {
         method: 'PATCH',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(body),
       }
     );
   },

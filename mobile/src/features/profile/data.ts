@@ -134,6 +134,12 @@ export const settingsGroups: SettingsGroup[] = [
         iconBackground: '#D3E4FF',
       },
       {
+        id: 'buy-package',
+        label: 'Mua gói chuyến đi',
+        icon: require('../../../assets/profile/nav-trips.png') as ImageSourcePropType,
+        iconBackground: '#E8F1FC',
+      },
+      {
         id: 'privacy',
         label: 'Quyền riêng tư',
         icon: require('../../../assets/profile/settings-lock.png') as ImageSourcePropType,

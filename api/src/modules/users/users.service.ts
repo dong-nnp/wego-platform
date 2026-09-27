@@ -182,5 +182,75 @@ export class UsersService {
       },
     };
   }
+
+  async getMyReviews(userId: number, page: number = 1, limit: number = 10) {
+    const validPage = page > 0 ? page : 1;
+    const validLimit = limit > 0 ? Math.min(limit, 50) : 10;
+    const skip = (validPage - 1) * validLimit;
+
+    const [total, reviews] = await Promise.all([
+      this.prisma.placeReview.count({
+        where: { userId, status: ReviewStatus.ACTIVE },
+      }),
+      this.prisma.placeReview.findMany({
+        where: { userId, status: ReviewStatus.ACTIVE },
+        skip,
+        take: validLimit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          placeCache: {
+            select: {
+              id: true,
+              googlePlaceId: true,
+              name: true,
+              formattedAddress: true,
+              googleRating: true,
+              googleReviewCount: true,
+              photos: {
+                take: 1,
+                orderBy: { isPrimary: 'desc' },
+                select: { url: true },
+              },
+            },
+          },
+          photos: {
+            orderBy: { isPrimary: 'desc' },
+            select: { id: true, url: true, isPrimary: true },
+          },
+        },
+      }),
+    ]);
+
+    return {
+      data: reviews.map((r) => ({
+        id: r.id,
+        rating: Number(r.rating),
+        comment: r.comment,
+        spendingRange: r.spendingRange ?? null,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        place: {
+          id: r.placeCache.id,
+          googlePlaceId: r.placeCache.googlePlaceId,
+          name: r.placeCache.name,
+          formattedAddress: r.placeCache.formattedAddress,
+          rating: r.placeCache.googleRating ? Number(r.placeCache.googleRating) : null,
+          coverPhoto: r.placeCache.photos?.[0]?.url ?? null,
+        },
+        photos: r.photos.map((p) => ({
+          id: p.id,
+          url: p.url,
+          isPrimary: p.isPrimary,
+        })),
+      })),
+      meta: {
+        total,
+        page: validPage,
+        limit: validLimit,
+        totalPages: Math.ceil(total / validLimit) || 1,
+      },
+    };
+  }
 }
+
 

@@ -19,6 +19,10 @@ export function ProfileSettings() {
       router.push('/(main)/profile/edit' as never);
       return;
     }
+    if (id === 'buy-package') {
+      router.push('/pricing' as never);
+      return;
+    }
     if (id === 'notifications') {
       router.push('/(main)/notifications' as never);
       return;

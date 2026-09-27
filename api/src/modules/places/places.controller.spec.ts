@@ -124,6 +124,18 @@ describe('PlacesController', () => {
     });
   });
 
+  describe('search', () => {
+    it('delegates to placesService.search with dto', async () => {
+      const mockResult = { success: true, total: 1, data: [] };
+      placesService.search.mockResolvedValue(mockResult as any);
+
+      const dto = { q: 'cafe', limit: 5, category: 'cafe', minRating: 4.0 };
+      const result = await controller.search(dto as any);
+      expect(placesService.search).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(mockResult);
+    });
+  });
+
   describe('reportInaccuracy', () => {
     it('delegates to placesService.reportInaccuracy', async () => {
       placesService.reportInaccuracy.mockResolvedValue({ status: 'marked_for_refresh' } as any);

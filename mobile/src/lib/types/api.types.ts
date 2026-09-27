@@ -336,7 +336,18 @@ export interface BuildTripDraftResponse {
   suggestedPlaceNames?: string[];
 }
 
-// --- PLACES ---
+export interface PlaceSearchParams {
+  q: string;
+  limit?: number;
+  category?: string;
+  minRating?: number;
+  radius?: number;
+  lat?: number;
+  lng?: number;
+  tags?: string;
+  sort?: 'relevant' | 'near_me' | 'high_rating';
+}
+
 export interface PlaceSearchResultItem {
   id: number;
   googlePlaceId: string;
@@ -344,10 +355,12 @@ export interface PlaceSearchResultItem {
   formattedAddress: string;
   latitude?: number | null;
   longitude?: number | null;
+  distance?: number | null;
   rating?: number | null;
   userRatingsTotal?: number | null;
   priceLevel?: number | null;
   primaryType?: string | null;
+  types?: string[];
   primaryPhoto?: { url: string } | null;
   photos: { photoUrl: string }[];
 }
@@ -372,13 +385,17 @@ export interface FavoritePlacesResponse {
 }
 
 // --- REVIEWS ---
+export type SpendingRange = 'UNDER_50K' | '50K_150K' | '150K_500K' | 'ABOVE_500K';
+
 export interface ReviewItem {
   id: number;
-  googlePlaceId: string;
+  googlePlaceId?: string;
   userId: number;
   rating: number;
-  content: string;
-  visitDate: string | null;
+  comment?: string;
+  content?: string;
+  spendingRange?: SpendingRange | string | null;
+  visitDate?: string | null;
   createdAt: string;
   updatedAt: string;
   user: {
@@ -386,7 +403,7 @@ export interface ReviewItem {
     fullName: string;
     avatarUrl: string | null;
   };
-  photos: { id: number; photoUrl: string }[];
+  photos: { id: number; photoUrl?: string; url?: string }[];
 }
 
 export interface ReviewListResponse {
@@ -398,8 +415,78 @@ export interface ReviewListResponse {
 
 export interface CreateReviewPayload {
   rating: number;
+  comment?: string;
   content?: string;
+  spendingRange?: SpendingRange | string;
   visitDate?: string;
+  photoUrls?: string[];
   photos?: string[];
 }
+
+export interface MyReviewItem {
+  id: number;
+  rating: number;
+  comment: string | null;
+  spendingRange?: SpendingRange | string | null;
+  createdAt: string;
+  updatedAt: string;
+  place: {
+    id: number;
+    googlePlaceId: string;
+    name: string;
+    formattedAddress: string;
+    rating: number | null;
+    coverPhoto: string | null;
+  };
+  photos: {
+    id: number;
+    url: string;
+    isPrimary: boolean;
+  }[];
+}
+
+export interface MyReviewListResponse {
+  data: MyReviewItem[];
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+}
+
+
+// --- PAYMENTS ---
+export type TripPackageCode = 'STARTER' | 'EXPLORER' | 'GROUP';
+export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
+
+export interface TripPackage {
+  id: number;
+  code: TripPackageCode;
+  name: string;
+  tripCount: number;
+  price: number;
+  description: string | null;
+}
+
+export interface PaymentResponse {
+  id: number;
+  tripPackageId: number;
+  transactionCode: string;
+  amount: number;
+  status: PaymentStatus;
+  checkoutUrl: string | null;
+  paidAt: string | null;
+  createdAt: string;
+  tripPackage: TripPackage;
+}
+
+export interface CreatePaymentResponse extends PaymentResponse {
+  checkoutUrl: string;
+  qrCode: string;
+  accountNumber: string;
+  accountName: string;
+  bin: string;
+}
+
 

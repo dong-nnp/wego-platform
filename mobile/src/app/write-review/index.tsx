@@ -20,6 +20,13 @@ import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 const DEFAULT_THUMB =
   'https://images.unsplash.com/photo-1544025162-d76694265947?w=120&auto=format&fit=crop';
 
+const SPENDING_RANGES = [
+  { id: 'UNDER_50K', label: '< 50k' },
+  { id: '50K_150K', label: '50k – 150k' },
+  { id: '150K_500K', label: '150k – 500k' },
+  { id: 'ABOVE_500K', label: '> 500k' },
+];
+
 export default function WriteReviewScreen() {
   const params = useLocalSearchParams<{
     googlePlaceId?: string;
@@ -36,6 +43,7 @@ export default function WriteReviewScreen() {
 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
+  const [spendingRange, setSpendingRange] = useState<string | null>(null);
   const [photos, setPhotos] = useState<string[]>([]);
   const [submitting, setSubmitting] = useState(false);
 
@@ -54,6 +62,7 @@ export default function WriteReviewScreen() {
       await reviewsApi.createReview(googlePlaceId, {
         rating,
         content: comment.trim(),
+        spendingRange: spendingRange || undefined,
         photos,
       });
       router.replace('/review-success' as any);
@@ -155,6 +164,34 @@ export default function WriteReviewScreen() {
             textAlignVertical="top"
             editable={!submitting}
           />
+        </View>
+
+        {/* Spending Range Section (Optional) */}
+        <View style={styles.spendingSection}>
+          <View style={styles.spendingHeader}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Ionicons name="wallet-outline" size={16} color="#0060A9" />
+              <Text style={styles.inputLabel}>Chi tiêu trung bình / người</Text>
+            </View>
+            <Text style={styles.spendingOptional}>Tùy chọn</Text>
+          </View>
+          <View style={styles.spendingGrid}>
+            {SPENDING_RANGES.map((item) => {
+              const active = spendingRange === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  style={[styles.spendingChip, active && styles.spendingChipActive]}
+                  onPress={() => setSpendingRange((prev) => (prev === item.id ? null : item.id))}
+                  disabled={submitting}
+                >
+                  <Text style={[styles.spendingChipText, active && styles.spendingChipTextActive]}>
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
 
         {/* Photos Section */}
@@ -389,5 +426,52 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: FontSize.sm + 1,
+  },
+  spendingSection: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 12,
+  },
+  spendingHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  spendingOptional: {
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+  },
+  spendingGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  spendingChip: {
+    flex: 1,
+    minWidth: '45%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  spendingChipActive: {
+    backgroundColor: '#E0F2FE',
+    borderColor: '#0284C7',
+    borderWidth: 1.5,
+  },
+  spendingChipText: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  spendingChipTextActive: {
+    color: '#0284C7',
+    fontWeight: '700',
   },
 });

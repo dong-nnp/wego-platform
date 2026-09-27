@@ -429,6 +429,7 @@ model PlaceReview {
   placeCacheId Int
   rating       Decimal      @db.Decimal(2, 1)
   comment      String?
+  spendingRange String?      @db.VarChar(50) // e.g. UNDER_50K, 50K_150K, 150K_500K, ABOVE_500K
   imageUrl     String? // deprecated — dùng photos relation thay thế
   status       ReviewStatus @default(ACTIVE)
   createdAt    DateTime     @default(now())

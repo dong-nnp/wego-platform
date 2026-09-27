@@ -431,15 +431,23 @@ export default function TripAiChatScreen() {
             </Text>
           </View>
           {remainingEdits === 0 && (
-            <Pressable
-              style={styles.convertBtn}
-              onPress={handleConvertCredit}
-              disabled={converting}
-            >
-              <Text style={styles.convertBtnText}>
-                {converting ? 'Đang đổi...' : 'Đổi 1 Credit'}
-              </Text>
-            </Pressable>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Pressable
+                style={styles.convertBtn}
+                onPress={handleConvertCredit}
+                disabled={converting}
+              >
+                <Text style={styles.convertBtnText}>
+                  {converting ? 'Đang đổi...' : 'Đổi 1 Credit'}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.buyPkgBtn}
+                onPress={() => router.push('/pricing' as never)}
+              >
+                <Text style={styles.buyPkgBtnText}>Mua thêm</Text>
+              </Pressable>
+            </View>
           )}
         </View>
       )}
@@ -714,6 +722,17 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   convertBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  buyPkgBtn: {
+    backgroundColor: '#F59E0B',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  buyPkgBtnText: {
     fontSize: 11,
     fontWeight: '700',
     color: '#FFFFFF',

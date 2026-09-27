@@ -122,6 +122,7 @@ export class ReviewsService {
         data: {
           rating: dto.rating,
           comment: dto.comment ?? null,
+          spendingRange: dto.spendingRange ?? null,
           status: 'ACTIVE',
           photos: dto.photoUrls?.length
             ? {
@@ -161,6 +162,7 @@ export class ReviewsService {
         placeCacheId: place.id,
         rating: dto.rating,
         comment: dto.comment,
+        spendingRange: dto.spendingRange ?? null,
         photos: dto.photoUrls?.length
           ? {
               create: dto.photoUrls.map((url, i) => ({
@@ -232,6 +234,7 @@ export class ReviewsService {
       data: {
         rating: dto.rating !== undefined ? dto.rating : undefined,
         comment: dto.comment !== undefined ? dto.comment : undefined,
+        spendingRange: dto.spendingRange !== undefined ? dto.spendingRange : undefined,
         photos: dto.photoUrls !== undefined
           ? {
               create: dto.photoUrls.map((url, i) => ({
@@ -352,6 +355,7 @@ export class ReviewsService {
       id: r.id,
       rating: Number(r.rating),
       comment: r.comment,
+      spendingRange: r.spendingRange ?? null,
       userId: r.userId,
       user: r.user
         ? {

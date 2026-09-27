@@ -44,6 +44,20 @@ export class UsersController {
     return this.usersService.getMyFavorites(user.id, pageNum, limitNum);
   }
 
+  @Get('me/reviews')
+  @ApiOperation({ summary: 'Lấy danh sách các đánh giá của tôi' })
+  @ApiQuery({ name: 'page', required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 10 })
+  getMyReviews(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.usersService.getMyReviews(user.id, pageNum, limitNum);
+  }
+
   @Patch('me')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Update the authenticated user profile' })

@@ -20,5 +20,10 @@ export class CreateReviewDto {
   @IsArray()
   @IsString({ each: true })
   photoUrls?: string[];
+
+  @ApiPropertyOptional({ description: 'Mức chi tiêu trung bình / người', example: '50K_150K' })
+  @IsOptional()
+  @IsString()
+  spendingRange?: string;
 }
 

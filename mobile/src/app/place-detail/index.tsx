@@ -23,6 +23,21 @@ import { HIGHLIGHTS } from './data';
 const DEFAULT_COVER =
   'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop';
 
+function formatSpendingRange(range?: string | null): string | null {
+  switch (range) {
+    case 'UNDER_50K':
+      return '< 50k / người';
+    case '50K_150K':
+      return '50k – 150k / người';
+    case '150K_500K':
+      return '150k – 500k / người';
+    case 'ABOVE_500K':
+      return '> 500k / người';
+    default:
+      return null;
+  }
+}
+
 export default function PlaceDetailScreen() {
   const params = useLocalSearchParams<{
     id?: string;
@@ -299,18 +314,31 @@ export default function PlaceDetailScreen() {
                 </Pressable>
               </View>
             ) : (
-              reviews.map((rev) => (
-                <View key={rev.id} style={styles.reviewItem}>
-                  <View style={styles.reviewItemHeader}>
-                    <Text style={styles.reviewAuthor}>{rev.user?.fullName || 'Du khách'}</Text>
-                    <View style={styles.reviewRatingRow}>
-                      <Ionicons name="star" size={12} color="#F59E0B" />
-                      <Text style={styles.reviewRatingNum}>{rev.rating}</Text>
+              reviews.map((rev) => {
+                const spending = formatSpendingRange(rev.spendingRange);
+                return (
+                  <View key={rev.id} style={styles.reviewItem}>
+                    <View style={styles.reviewItemHeader}>
+                      <Text style={styles.reviewAuthor}>{rev.user?.fullName || 'Du khách'}</Text>
+                      <View style={styles.reviewRatingRow}>
+                        <Ionicons name="star" size={12} color="#F59E0B" />
+                        <Text style={styles.reviewRatingNum}>{rev.rating}</Text>
+                      </View>
                     </View>
+                    {spending && (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginVertical: 3 }}>
+                        <Ionicons name="wallet-outline" size={12} color="#059669" />
+                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#059669' }}>
+                          Chi tiêu: {spending}
+                        </Text>
+                      </View>
+                    )}
+                    {(rev.comment || rev.content) ? (
+                      <Text style={styles.reviewBody}>{rev.comment || rev.content}</Text>
+                    ) : null}
                   </View>
-                  {rev.content ? <Text style={styles.reviewBody}>{rev.content}</Text> : null}
-                </View>
-              ))
+                );
+              })
             )}
           </View>
 

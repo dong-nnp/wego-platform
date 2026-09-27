@@ -41,7 +41,7 @@ export class PlacesController {
   @Get('search')
   @ApiOperation({ summary: 'Tìm kiếm địa điểm' })
   search(@Query() dto: SearchPlacesDto) {
-    return this.placesService.search(dto.q, dto.limit);
+    return this.placesService.search(dto);
   }
 
   // POST /places/seed  — import seed data vào DB (admin)

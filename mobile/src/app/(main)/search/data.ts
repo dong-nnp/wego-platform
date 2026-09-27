@@ -15,9 +15,8 @@ export const SUGGESTIONS = [
   { label: 'Phố cổ Hội An', trend: false },
 ];
 
-
 export interface SortOption {
-  id: string;
+  id: 'relevant' | 'near_me' | 'high_rating';
   label: string;
 }
 
@@ -25,46 +24,61 @@ export const SORT_OPTIONS: SortOption[] = [
   { id: 'relevant', label: 'Phù hợp nhất' },
   { id: 'near_me', label: 'Gần tôi' },
   { id: 'high_rating', label: 'Đánh giá cao' },
-  { id: 'best_price', label: 'Giá tốt nhất' },
 ];
 
-export interface TravelNeed {
+export interface CategoryOption {
   id: string;
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
 }
 
-export const TRAVEL_NEEDS: TravelNeed[] = [
-  { id: 'sightseeing', label: 'Tham quan', icon: 'eye-outline' },
-  { id: 'accommodation', label: 'Chỗ ở', icon: 'bed-outline' },
-  { id: 'dining', label: 'Ăn uống', icon: 'restaurant-outline' },
-  { id: 'experience', label: 'Trải nghiệm', icon: 'compass-outline' },
-];
-
-export interface TravelStyle {
-  id: string;
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}
-
-export const TRAVEL_STYLES: TravelStyle[] = [
-  { id: 'family', label: 'Gia đình', icon: 'people-outline' },
-  { id: 'couple', label: 'Cặp đôi', icon: 'heart' },
-  { id: 'relax', label: 'Thư giãn', icon: 'flower-outline' },
-  { id: 'explore', label: 'Khám phá', icon: 'walk-outline' },
-  { id: 'luxury', label: 'Sang trọng', icon: 'diamond-outline' },
+export const CATEGORIES: CategoryOption[] = [
+  { id: 'cafe', label: 'Cafe', icon: 'cafe-outline' },
+  { id: 'restaurant', label: 'Nhà hàng', icon: 'restaurant-outline' },
+  { id: 'tourist_attraction', label: 'Tham quan', icon: 'compass-outline' },
+  { id: 'lodging', label: 'Lưu trú', icon: 'bed-outline' },
+  { id: 'shopping_mall', label: 'Mua sắm', icon: 'bag-outline' },
 ];
 
 export interface RatingOption {
   id: string;
-  stars: number;
+  value: number;
   label: string;
 }
 
 export const RATING_OPTIONS: RatingOption[] = [
-  { id: '3', stars: 3, label: '3+' },
-  { id: '4', stars: 4, label: '4+' },
-  { id: '5', stars: 5, label: '5' },
+  { id: '3.5', value: 3.5, label: '3.5+' },
+  { id: '4.0', value: 4.0, label: '4.0+' },
+  { id: '4.5', value: 4.5, label: '4.5+' },
+];
+
+export interface DistanceOption {
+  id: string;
+  radius: number; // meters
+  label: string;
+}
+
+export const DISTANCE_OPTIONS: DistanceOption[] = [
+  { id: '1000', radius: 1000, label: '< 1km' },
+  { id: '3000', radius: 3000, label: '< 3km' },
+  { id: '5000', radius: 5000, label: '< 5km' },
+  { id: '10000', radius: 10000, label: '< 10km' },
+];
+
+export interface MoodTagOption {
+  id: string;
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+}
+
+export const MOOD_TAGS: MoodTagOption[] = [
+  { id: 'chill', label: 'Chill', icon: 'leaf-outline' },
+  { id: 'couple', label: 'Cặp đôi', icon: 'heart-outline' },
+  { id: 'family', label: 'Gia đình', icon: 'people-outline' },
+  { id: 'study', label: 'Học tập / Work', icon: 'book-outline' },
+  { id: 'photo', label: 'Sống ảo', icon: 'camera-outline' },
+  { id: 'explore', label: 'Khám phá', icon: 'footsteps-outline' },
+  { id: 'luxury', label: 'Sang trọng', icon: 'diamond-outline' },
 ];
 
 export default function RouteIgnore() {

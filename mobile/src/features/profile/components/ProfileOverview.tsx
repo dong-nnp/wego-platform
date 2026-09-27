@@ -134,7 +134,7 @@ export function ProfileOverview() {
 
         <Pressable
           accessibilityRole="button"
-          onPress={() => router.push('/(main)/trip' as never)}
+          onPress={() => router.push('/pricing' as never)}
           style={styles.planCard}
         >
           <View style={styles.planCopy}>
@@ -147,7 +147,7 @@ export function ProfileOverview() {
             </Text>
           </View>
           <View style={styles.planCta}>
-            <Text style={styles.planCtaText}>{primaryPlan.cta}</Text>
+            <Text style={styles.planCtaText}>Mua thêm gói</Text>
           </View>
         </Pressable>
 

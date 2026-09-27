@@ -3,13 +3,39 @@ import type {
   FavoritePlacesResponse,
   PlaceDetailResponse,
   PlacePhotoItem,
+  PlaceSearchParams,
   PlaceSearchResultItem,
 } from '@/lib/types/api.types';
 
 export const placesApi = {
-  async searchPlaces(q: string, limit = 10): Promise<PlaceSearchResultItem[]> {
+  async searchPlaces(
+    queryOrParams: string | PlaceSearchParams,
+    limit = 10
+  ): Promise<PlaceSearchResultItem[]> {
+    const params: PlaceSearchParams =
+      typeof queryOrParams === 'string'
+        ? { q: queryOrParams, limit }
+        : queryOrParams;
+
+    const queryParts = new URLSearchParams();
+    queryParts.set('q', params.q);
+    queryParts.set('limit', String(params.limit || limit));
+    if (params.category) queryParts.set('category', params.category);
+    if (params.minRating !== undefined && params.minRating !== null) {
+      queryParts.set('minRating', String(params.minRating));
+    }
+    if (params.radius) queryParts.set('radius', String(params.radius));
+    if (params.lat !== undefined && params.lat !== null) {
+      queryParts.set('lat', String(params.lat));
+    }
+    if (params.lng !== undefined && params.lng !== null) {
+      queryParts.set('lng', String(params.lng));
+    }
+    if (params.tags) queryParts.set('tags', params.tags);
+    if (params.sort) queryParts.set('sort', params.sort);
+
     const res = await apiFetch<any>(
-      `/api/v1/places/search?q=${encodeURIComponent(q)}&limit=${limit}`,
+      `/api/v1/places/search?${queryParts.toString()}`,
       undefined,
       { skipAuth: true }
     );
@@ -29,8 +55,10 @@ export const placesApi = {
         ...item,
         latitude: item.location?.lat ?? item.latitude ?? null,
         longitude: item.location?.lng ?? item.longitude ?? null,
+        distance: item.distance ?? null,
         rating: item.rating ?? item.googleRating ?? null,
         userRatingsTotal: item.userRatingsTotal ?? item.googleReviewCount ?? null,
+        types: item.types ?? [],
         primaryPhoto: item.primaryPhoto || (primaryUrl ? { url: primaryUrl } : null),
         photos:
           item.photos && Array.isArray(item.photos) && item.photos.length > 0

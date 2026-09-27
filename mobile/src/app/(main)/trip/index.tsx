@@ -484,8 +484,11 @@ export default function TripScreen() {
       if (msg.includes('Không đủ lượt tạo trip') || msg.includes('credit')) {
         Alert.alert(
           'Hết lượt tạo chuyến đi AI',
-          'Bạn đã sử dụng hết số credit tạo chuyến đi có sẵn. Vui lòng nạp thêm credit hoặc nâng gói để tiếp tục.',
-          [{ text: 'Đã hiểu' }]
+          'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
+          [
+            { text: 'Để sau', style: 'cancel' },
+            { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
+          ],
         );
       } else {
         Alert.alert('Không thể tạo chuyến đi', msg);

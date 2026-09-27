@@ -100,22 +100,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  const login = async (response: AuthResponse) => {
+  const login = React.useCallback(async (response: AuthResponse) => {
     await saveAuthSession(response.accessToken, response.refreshToken, response.user);
     dispatch({ type: 'LOGIN_SUCCESS', payload: response });
-  };
+  }, []);
 
-  const updateUser = (partialUser: Partial<AuthUser>) => {
+  const updateUser = React.useCallback((partialUser: Partial<AuthUser>) => {
     dispatch({ type: 'UPDATE_USER', payload: partialUser });
-  };
+  }, []);
 
-  const logout = async () => {
+  const logout = React.useCallback(async () => {
     await clearAuth();
     dispatch({ type: 'LOGOUT' });
-  };
+  }, []);
+
+  const contextValue = React.useMemo<AuthContextValue>(
+    () => ({ ...state, login, updateUser, logout }),
+    [state, login, updateUser, logout],
+  );
 
   return (
-    <AuthContext.Provider value={{ ...state, login, updateUser, logout }}>
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );
