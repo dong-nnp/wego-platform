@@ -4,6 +4,7 @@ import type {
   CommentListResponse,
   CommunityPostDetail,
   CommunityPostListResponse,
+  CommunityPostSummary,
   LikeResponse,
 } from '@/lib/types/api.types';
 
@@ -16,6 +17,14 @@ export interface ListPostsQuery {
 export interface CreateCommentPayload {
   content: string;
   parentCommentId?: number;
+}
+
+export interface CreateCommunityPostPayload {
+  tripId: number;
+  title?: string;
+  content: string;
+  coverImage?: string;
+  visibility?: 'PUBLIC' | 'PRIVATE';
 }
 
 export const communityApi = {
@@ -32,6 +41,13 @@ export const communityApi = {
 
   getPost(id: number): Promise<CommunityPostDetail> {
     return apiFetch<CommunityPostDetail>(`/api/v1/community/posts/${id}`);
+  },
+
+  createPost(payload: CreateCommunityPostPayload): Promise<CommunityPostSummary> {
+    return apiFetch<CommunityPostSummary>('/api/v1/community/posts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
   },
 
   likePost(id: number): Promise<LikeResponse> {

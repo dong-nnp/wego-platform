@@ -13,9 +13,14 @@ export const PLAN_ACTIONS: PlanAction[] = [
     icon: 'sparkles-outline',
   },
   {
-    id: 'share',
-    label: 'Chia sẻ',
-    icon: 'share-social-outline',
+    id: 'invite',
+    label: 'Mời bạn',
+    icon: 'person-add-outline',
+  },
+  {
+    id: 'community-share',
+    label: 'Đăng cộng đồng',
+    icon: 'earth-outline',
   },
 ];
 

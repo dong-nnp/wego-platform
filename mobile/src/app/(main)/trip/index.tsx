@@ -22,6 +22,7 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { placesApi } from '@/features/places/api/places.api';
+import { usersApi } from '@/features/profile/api/users.api';
 import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import {
@@ -41,7 +42,7 @@ const DEFAULT_PLACE_IMAGE =
   'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop';
 
 export default function TripScreen() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const params = useLocalSearchParams<{
     destination?: string;
     days?: string;
@@ -306,11 +307,21 @@ export default function TripScreen() {
   }, [roleFilter]);
 
   useEffect(() => {
+    if (user) {
+      usersApi
+        .getMyProfile()
+        .then((p) => {
+          if (p && typeof p.remainingTrips === 'number') {
+            updateUser({ remainingTrips: p.remainingTrips });
+          }
+        })
+        .catch(() => {});
+    }
     if (viewMode === 'my-trips') {
       setLoadingTrips(true);
       fetchTrips().finally(() => setLoadingTrips(false));
     }
-  }, [viewMode, fetchTrips]);
+  }, [viewMode, fetchTrips, user?.id]);
 
   const onRefreshTrips = useCallback(async () => {
     setRefreshingTrips(true);
@@ -436,6 +447,18 @@ export default function TripScreen() {
       return;
     }
 
+    if ((user.remainingTrips ?? 0) <= 0) {
+      Alert.alert(
+        'Hết lượt tạo chuyến đi AI',
+        'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
+        [
+          { text: 'Để sau', style: 'cancel' },
+          { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
+        ],
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const companionMap: Record<string, string> = {
@@ -507,7 +530,7 @@ export default function TripScreen() {
       case 'CONFIRMED':
         return { label: 'Đã chốt', bg: '#D1FAE5', color: '#065F46' };
       case 'COMPLETED':
-        return { label: 'Hoàn thành', bg: '#F1F5F9', color: '#475569' };
+        return { label: 'Đã hoàn thành', bg: '#DCFCE7', color: '#15803D' };
       case 'CANCELLED':
         return { label: 'Đã hủy', bg: '#FEE2E2', color: '#991B1B' };
       default:
@@ -738,13 +761,76 @@ export default function TripScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
         >
-          {/* Page Title */}
+          {/* Page Title & Credit Badge */}
           <View style={styles.titleSection}>
-            <Text style={styles.pageTitle}>Tạo kế hoạch AI</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={styles.pageTitle}>Tạo kế hoạch AI</Text>
+              <Pressable
+                onPress={() => router.push('/pricing' as never)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  backgroundColor: (user?.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 16,
+                  borderWidth: 1,
+                  borderColor: (user?.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
+                  gap: 4,
+                }}
+              >
+                <Ionicons
+                  name="flash"
+                  size={13}
+                  color={(user?.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626'}
+                />
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '700',
+                    color: (user?.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626',
+                  }}
+                >
+                  {(user?.remainingTrips ?? 0) > 0
+                    ? `${user?.remainingTrips} lượt AI`
+                    : 'Hết lượt • Nâng gói'}
+                </Text>
+              </Pressable>
+            </View>
             <Text style={{ color: Colors.textMuted, fontSize: 13, marginTop: 2 }}>
               Điền nhu cầu để AI tối ưu hóa lịch trình và điểm đến cho bạn
             </Text>
           </View>
+
+          {/* Out of Credits Alert Banner */}
+          {user && (user.remainingTrips ?? 0) <= 0 && (
+            <Pressable
+              onPress={() => router.push('/pricing' as never)}
+              style={{
+                marginHorizontal: Spacing.lg,
+                marginBottom: Spacing.md,
+                backgroundColor: '#FFFBEB',
+                borderRadius: 12,
+                padding: Spacing.md,
+                borderWidth: 1,
+                borderColor: '#FDE68A',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <Ionicons name="information-circle" size={24} color="#D97706" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>
+                  Bạn đã sử dụng hết lượt tạo chuyến đi AI
+                </Text>
+                <Text style={{ fontSize: 12, color: '#B45309', marginTop: 2 }}>
+                  Nhấn vào đây để xem các gói dịch vụ và mua thêm lượt tạo.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#D97706" />
+            </Pressable>
+          )}
 
           {/* Basic Info Form */}
           <View style={styles.section}>

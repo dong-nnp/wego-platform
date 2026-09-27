@@ -258,6 +258,25 @@ export class TripsController {
     return this.tripsService.updateTrip(tripId, user.id, dto);
   }
 
+  @Patch(':tripId/complete')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Đánh dấu chuyến đi đã hoàn thành (Chỉ chủ chuyến đi)',
+    description: 'Chuyển trạng thái chuyến đi sang COMPLETED để sẵn sàng chia sẻ lên cộng đồng.',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  @ApiOkResponse({ description: 'Đã hoàn thành chuyến đi thành công' })
+  @ApiForbiddenResponse({ description: 'Chỉ chủ chuyến đi mới có quyền hoàn thành chuyến đi' })
+  @ApiBadRequestResponse({ description: 'Không thể hoàn thành chuyến đi đã bị hủy' })
+  @ApiNotFoundResponse({ description: 'Chuyến đi không tồn tại' })
+  completeTrip(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.tripsService.completeTrip(tripId, user.id);
+  }
+
   @Delete(':tripId')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()

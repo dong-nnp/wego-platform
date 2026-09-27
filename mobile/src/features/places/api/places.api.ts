@@ -18,7 +18,7 @@ export const placesApi = {
         : queryOrParams;
 
     const queryParts = new URLSearchParams();
-    queryParts.set('q', params.q);
+    if (params.q?.trim()) queryParts.set('q', params.q.trim());
     queryParts.set('limit', String(params.limit || limit));
     if (params.category) queryParts.set('category', params.category);
     if (params.minRating !== undefined && params.minRating !== null) {

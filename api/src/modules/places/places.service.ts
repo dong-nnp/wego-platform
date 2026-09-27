@@ -103,10 +103,13 @@ export class PlacesService {
 
     // 1. Build Prisma where condition
     const where: Prisma.PlaceCacheWhereInput = {
-      searchText: { contains: stripDiacritics(q) },
       cacheStatus: CacheStatus.VALID,
       businessStatus: { not: BusinessStatus.CLOSED_PERMANENTLY },
     };
+
+    if (q && q.trim()) {
+      where.searchText = { contains: stripDiacritics(q.trim()) };
+    }
 
     if (minRating !== undefined && minRating !== null && !isNaN(Number(minRating))) {
       where.googleRating = { gte: Number(minRating) };
@@ -143,10 +146,10 @@ export class PlacesService {
     }
 
     const orderBy: Prisma.PlaceCacheOrderByWithRelationInput | undefined =
-      sort === 'high_rating' ? { googleRating: 'desc' } : undefined;
+      sort === 'high_rating' || !q ? { googleRating: 'desc' } : undefined;
 
     // Lấy dư nếu cần filter khoảng cách trên bộ nhớ
-    const dbTake = radius && userCoords ? Math.max(maxLimit * 3, 50) : maxLimit;
+    const dbTake = radius && userCoords ? Math.max(maxLimit * 10, 200) : maxLimit;
 
     const cached = await this.prisma.placeCache.findMany({
       where,
@@ -188,12 +191,12 @@ export class PlacesService {
       });
     }
 
-    if (filteredCached.length >= maxLimit) {
-      // Đủ kết quả — trả ngay (SWR), nhưng trigger refresh ngầm nếu có record stale
+    if (filteredCached.length >= maxLimit || (!q?.trim() && !category)) {
+      // Đủ kết quả hoặc tìm kiếm rỗng — trả ngay (SWR), nhưng trigger refresh ngầm nếu có record stale
       const hasStale = filteredCached.some((p) =>
         p.lastUpdated ? Date.now() - p.lastUpdated.getTime() > CACHE_TTL_MS : true,
       );
-      if (hasStale) {
+      if (hasStale && (q?.trim() || category)) {
         const key = this.normalizeSearchKey(dto, maxLimit);
         if (!this.refreshingQueries.has(key)) {
           this.refreshSearchInBackground(dto, key, maxLimit);
@@ -243,15 +246,19 @@ export class PlacesService {
     userCoords?: { lat: number; lng: number },
   ) {
     const { q, category, radius, sort } = dto;
-    let googleQuery = q;
-    if (category && !q.toLowerCase().includes(category.toLowerCase())) {
-      googleQuery = `${q} ${category}`;
+    let googleQuery = q?.trim() || '';
+    if (category && (!googleQuery || !googleQuery.toLowerCase().includes(category.toLowerCase()))) {
+      googleQuery = googleQuery ? `${googleQuery} ${category}` : category;
+    }
+
+    if (!googleQuery) {
+      return this.formatSearchResults(cached.slice(0, maxLimit), userCoords);
     }
 
     let googleResults: GooglePlace[] = [];
 
     let timeoutId: NodeJS.Timeout;
-    const searchWorker = this.googlePlaces.searchText(googleQuery, maxLimit);
+    const searchWorker = this.googlePlaces.searchText(googleQuery, maxLimit, userCoords, radius);
     searchWorker.catch((err) =>
       this.logger.debug(`Background search fetch failed (after timeout) for "${googleQuery}":`, err),
     );
@@ -836,7 +843,7 @@ export class PlacesService {
   /** Normalize key cho search dedup: stripDiacritics + limit + filter params */
   private normalizeSearchKey(dto: SearchPlacesDto, limit: number): string {
     return [
-      stripDiacritics(dto.q).trim().toLowerCase().replace(/\s+/g, ' '),
+      dto.q ? stripDiacritics(dto.q).trim().toLowerCase().replace(/\s+/g, ' ') : '',
       dto.category || '',
       dto.minRating ?? '',
       dto.radius ?? '',
@@ -854,12 +861,22 @@ export class PlacesService {
    */
   private refreshSearchInBackground(dto: SearchPlacesDto, key: string, limit: number): void {
     this.refreshingQueries.add(key);
-    let googleQuery = dto.q;
-    if (dto.category && !dto.q.toLowerCase().includes(dto.category.toLowerCase())) {
-      googleQuery = `${dto.q} ${dto.category}`;
+    let googleQuery = dto.q?.trim() || '';
+    if (dto.category && (!googleQuery || !googleQuery.toLowerCase().includes(dto.category.toLowerCase()))) {
+      googleQuery = googleQuery ? `${googleQuery} ${dto.category}` : dto.category;
     }
+    if (!googleQuery) {
+      this.refreshingQueries.delete(key);
+      return;
+    }
+
+    const userCoords =
+      dto.lat !== undefined && dto.lng !== undefined && !isNaN(Number(dto.lat)) && !isNaN(Number(dto.lng))
+        ? { lat: Number(dto.lat), lng: Number(dto.lng) }
+        : undefined;
+
     this.googlePlaces
-      .searchText(googleQuery, limit)
+      .searchText(googleQuery, limit, userCoords, dto.radius)
       .then((results) =>
         Promise.all(
           results.map((place) =>

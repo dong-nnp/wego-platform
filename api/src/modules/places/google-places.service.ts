@@ -65,22 +65,50 @@ export class GooglePlacesService {
     this.apiKey = this.config.get('googlePlacesApiKey', { infer: true }) ?? '';
   }
 
-  async searchText(query: string, maxResults = 10): Promise<GooglePlace[]> {
+  async searchText(
+    query: string,
+    maxResults = 10,
+    userCoords?: { lat: number; lng: number },
+    radiusMeters?: number,
+  ): Promise<GooglePlace[]> {
     if (!this.apiKey) return [];
+
+    const requestBody: Record<string, any> = {
+      textQuery: query,
+      languageCode: 'vi',
+      maxResultCount: Math.min(maxResults, 20),
+    };
+
+    if (userCoords && radiusMeters) {
+      // Giới hạn trong bán kính quanh vị trí người dùng
+      requestBody.locationRestriction = {
+        circle: {
+          center: { latitude: userCoords.lat, longitude: userCoords.lng },
+          radius: Math.min(Math.max(radiusMeters, 100), 50000),
+        },
+      };
+    } else if (userCoords) {
+      // Ưu tiên khu vực gần người dùng
+      requestBody.locationBias = {
+        circle: {
+          center: { latitude: userCoords.lat, longitude: userCoords.lng },
+          radius: 10000,
+        },
+      };
+    } else {
+      // Không có tọa độ người dùng → ưu tiên mềm khu vực Việt Nam,
+      // nhưng KHÔNG chặn cứng để vẫn tìm được địa điểm quốc tế
+      requestBody.locationBias = {
+        rectangle: {
+          low: { latitude: 8.18, longitude: 102.14 },
+          high: { latitude: 23.39, longitude: 109.46 },
+        },
+      };
+    }
 
     const res = await axios.post<{ places: GooglePlace[] }>(
       PLACES_API_URL,
-      {
-        textQuery: query,
-        languageCode: 'vi',
-        maxResultCount: Math.min(maxResults, 20),
-        locationBias: {
-          rectangle: {
-            low: { latitude: 8.18, longitude: 102.14 },
-            high: { latitude: 23.39, longitude: 109.46 },
-          },
-        },
-      },
+      requestBody,
       {
         headers: {
           'Content-Type': 'application/json',

@@ -310,6 +310,14 @@ export interface ConversationMessageItem {
   content: string;
   branchType?: 'CLARIFY' | 'SUGGESTION' | 'EDIT' | null;
   itinerarySnapshot?: unknown | null;
+  suggestedPlaces?: Array<{
+    placeCacheId?: number;
+    googlePlaceId: string;
+    name: string;
+    rating?: number;
+    photoUrl?: string;
+    formattedAddress?: string;
+  }> | null;
   createdAt: string;
 }
 
@@ -337,7 +345,7 @@ export interface BuildTripDraftResponse {
 }
 
 export interface PlaceSearchParams {
-  q: string;
+  q?: string;
   limit?: number;
   category?: string;
   minRating?: number;

@@ -104,6 +104,12 @@ export const tripsApi = {
     });
   },
 
+  completeTrip(tripId: number): Promise<TripDetailResponse> {
+    return apiFetch<TripDetailResponse>(`/api/v1/trips/${tripId}/complete`, {
+      method: 'PATCH',
+    });
+  },
+
   addDay(tripId: number, title?: string): Promise<TripDetailResponse> {
     return apiFetch<TripDetailResponse>(`/api/v1/trips/${tripId}/days`, {
       method: 'POST',

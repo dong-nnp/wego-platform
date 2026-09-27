@@ -49,8 +49,19 @@ export default function SearchScreen() {
   const [selectedDistance, setSelectedDistance] = useState<string | null>(null);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
+  // Total active filters count (excluding default 'relevant' sort)
+  const activeFiltersCount =
+    (selectedSort !== 'relevant' ? 1 : 0) +
+    selectedCategories.length +
+    (selectedRating ? 1 : 0) +
+    (selectedDistance ? 1 : 0) +
+    selectedTags.length;
+
   // User location for distance filter & near_me sort
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
+
+  const isInVietnam = (lat: number, lng: number) =>
+    lat >= 8.18 && lat <= 23.39 && lng >= 102.14 && lng <= 109.46;
 
   const requestUserLocation = async () => {
     try {
@@ -59,7 +70,12 @@ export default function SearchScreen() {
       const loc = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
-      const coords = { lat: loc.coords.latitude, lng: loc.coords.longitude };
+      let coords = { lat: loc.coords.latitude, lng: loc.coords.longitude };
+      // Nếu GPS ở ngoài lãnh thổ Việt Nam (thường do máy ảo Android Emulator mặc định ở California):
+      // Fallback về trung tâm Hà Nội (Hoàn Kiếm) để trải nghiệm tìm kiếm & bộ lọc khoảng cách mượt mà
+      if (!isInVietnam(coords.lat, coords.lng)) {
+        coords = { lat: 21.0285, lng: 105.8542 };
+      }
       setUserLocation(coords);
       return coords;
     } catch {
@@ -88,15 +104,6 @@ export default function SearchScreen() {
       }
     ) => {
       const trimmed = query.trim();
-      if (!trimmed) {
-        setSearchResults([]);
-        setIsSearching(false);
-        return;
-      }
-
-      setIsSearching(true);
-      setSearchError('');
-
       const activeSort = customFilters?.sort ?? selectedSort;
       const activeCats = customFilters?.categories ?? selectedCategories;
       const activeRating =
@@ -105,6 +112,22 @@ export default function SearchScreen() {
         customFilters?.distance !== undefined ? customFilters.distance : selectedDistance;
       const activeTags = customFilters?.tags ?? selectedTags;
 
+      const hasFilter =
+        activeCats.length > 0 ||
+        !!activeRating ||
+        !!activeDistance ||
+        activeTags.length > 0 ||
+        activeSort !== 'relevant';
+
+      if (!trimmed && !hasFilter) {
+        setSearchResults([]);
+        setIsSearching(false);
+        return;
+      }
+
+      setIsSearching(true);
+      setSearchError('');
+
       let loc = userLocation;
       if ((activeSort === 'near_me' || activeDistance) && !loc) {
         loc = await requestUserLocation();
@@ -112,7 +135,7 @@ export default function SearchScreen() {
 
       try {
         const results = await placesApi.searchPlaces({
-          q: trimmed,
+          q: trimmed || undefined,
           limit: 15,
           sort: activeSort,
           category: activeCats.length > 0 ? activeCats.join(',') : undefined,
@@ -138,12 +161,16 @@ export default function SearchScreen() {
       if (searchQuery.trim().length >= 2) {
         executeSearch(searchQuery);
       } else if (!searchQuery.trim()) {
-        setSearchResults([]);
+        if (activeFiltersCount > 0) {
+          executeSearch('');
+        } else {
+          setSearchResults([]);
+        }
       }
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, executeSearch]);
+  }, [searchQuery, executeSearch, activeFiltersCount]);
 
   const removeHistoryItem = (index: number) => {
     setHistory((prev) => prev.filter((_, i) => i !== index));
@@ -188,14 +215,14 @@ export default function SearchScreen() {
         distance: null,
         tags: [],
       });
+    } else {
+      setSearchResults([]);
     }
   };
 
   const handleApplyFilters = () => {
     setShowFilterModal(false);
-    if (searchQuery.trim()) {
-      executeSearch(searchQuery);
-    }
+    executeSearch(searchQuery);
   };
 
   // Quick toggle from horizontal bar
@@ -205,9 +232,7 @@ export default function SearchScreen() {
     if (newSort === 'near_me' && !userLocation) {
       await requestUserLocation();
     }
-    if (searchQuery.trim()) {
-      executeSearch(searchQuery, { sort: newSort });
-    }
+    executeSearch(searchQuery, { sort: newSort });
   };
 
   const handleQuickCategory = (catId: string) => {
@@ -215,9 +240,7 @@ export default function SearchScreen() {
       ? selectedCategories.filter((c) => c !== catId)
       : [...selectedCategories, catId];
     setSelectedCategories(newCats);
-    if (searchQuery.trim()) {
-      executeSearch(searchQuery, { categories: newCats });
-    }
+    executeSearch(searchQuery, { categories: newCats });
   };
 
   const goToPlaceDetail = (googlePlaceId: string) => {
@@ -229,13 +252,7 @@ export default function SearchScreen() {
 
   const hasQuery = searchQuery.trim().length > 0;
 
-  // Total active filters count (excluding default 'relevant' sort)
-  const activeFiltersCount =
-    (selectedSort !== 'relevant' ? 1 : 0) +
-    selectedCategories.length +
-    (selectedRating ? 1 : 0) +
-    (selectedDistance ? 1 : 0) +
-    selectedTags.length;
+  const isBrowsingOrSearching = hasQuery || activeFiltersCount > 0;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -259,7 +276,14 @@ export default function SearchScreen() {
           />
           {searchQuery.length > 0 && (
             <Pressable
-              onPress={() => setSearchQuery('')}
+              onPress={() => {
+                setSearchQuery('');
+                if (activeFiltersCount > 0) {
+                  executeSearch('');
+                } else {
+                  setSearchResults([]);
+                }
+              }}
               style={styles.clearBtn}
               hitSlop={8}
             >
@@ -365,9 +389,7 @@ export default function SearchScreen() {
             onPress={() => {
               const next = selectedRating === '4.0' ? null : '4.0';
               setSelectedRating(next);
-              if (searchQuery.trim()) {
-                executeSearch(searchQuery, { rating: next });
-              }
+              executeSearch(searchQuery, { rating: next });
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
@@ -388,14 +410,14 @@ export default function SearchScreen() {
           </Pressable>
         </ScrollView>
 
-        {/* --- VIEW 1: ACTIVE SEARCH RESULTS --- */}
-        {hasQuery ? (
+        {/* --- VIEW 1: ACTIVE SEARCH OR BROWSE RESULTS --- */}
+        {isBrowsingOrSearching ? (
           <View style={styles.section}>
             {isSearching ? (
               <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center' }}>
                 <ActivityIndicator size="large" color="#0066CC" />
                 <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>
-                  Đang tìm kiếm &quot;{searchQuery}&quot;...
+                  {hasQuery ? `Đang tìm kiếm "${searchQuery}"...` : 'Đang lọc địa điểm phù hợp...'}
                 </Text>
               </View>
             ) : searchError ? (
@@ -444,7 +466,9 @@ export default function SearchScreen() {
             ) : (
               <View>
                 <Text style={styles.sectionTitle}>
-                  Kết quả tìm kiếm ({searchResults.length})
+                  {hasQuery
+                    ? `Kết quả tìm kiếm (${searchResults.length})`
+                    : `Địa điểm phù hợp bộ lọc (${searchResults.length})`}
                 </Text>
                 <View style={{ gap: Spacing.md, marginTop: Spacing.sm }}>
                   {searchResults.map((place) => (

@@ -705,6 +705,36 @@ export class TripsService {
   }
 
   /**
+   * Đánh dấu chuyến đi là COMPLETED (Chỉ dành cho Owner).
+   */
+  async completeTrip(tripId: number, userId: number) {
+    const trip = await this.prisma.trip.findUnique({
+      where: { id: tripId },
+    });
+
+    if (!trip) {
+      throw new NotFoundException('Chuyến đi không tồn tại');
+    }
+
+    if (trip.userId !== userId) {
+      throw new ForbiddenException('Chỉ chủ chuyến đi mới có quyền hoàn thành chuyến đi');
+    }
+
+    if (trip.status === TripStatus.CANCELLED) {
+      throw new BadRequestException('Không thể hoàn thành chuyến đi đã bị hủy');
+    }
+
+    if (trip.status === TripStatus.COMPLETED) {
+      return trip;
+    }
+
+    return this.prisma.trip.update({
+      where: { id: tripId },
+      data: { status: TripStatus.COMPLETED },
+    });
+  }
+
+  /**
    * Xóa vĩnh viễn chuyến đi và dọn sạch các bảng liên đới (chỉ dành cho Owner).
    * Transaction all-or-nothing: Message -> Conversation -> TripPlace -> TripDay -> TripSuggestion/Invite/Member -> Trip.
    */

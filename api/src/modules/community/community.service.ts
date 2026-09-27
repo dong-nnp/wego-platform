@@ -8,6 +8,7 @@ import {
   PostStatus,
   PostVisibility,
   Prisma,
+  TripStatus,
   UploadAssetStatus,
   UploadPurpose,
 } from '@prisma/client';
@@ -140,10 +141,14 @@ export class CommunityService {
     return this.prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findFirst({
         where: { id: dto.tripId, userId },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!trip) {
         throw new NotFoundException('Trip not found');
+      }
+
+      if (trip.status !== TripStatus.COMPLETED) {
+        throw new BadRequestException('Chỉ có thể chia sẻ lên cộng đồng những chuyến đi đã hoàn thành (COMPLETED)');
       }
 
       if (dto.coverImage) {

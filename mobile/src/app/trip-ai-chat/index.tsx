@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,6 +19,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { aiApi } from '@/features/ai/api/ai.api';
 import { tripsApi } from '@/features/trips/api/trips.api';
+import { placesApi } from '@/features/places/api/places.api';
 import { router } from '@/lib/navigation';
 import { FontSize, Spacing } from '@/lib/theme';
 import type {
@@ -48,8 +50,53 @@ interface ParsedItinerary {
   days: ParsedDay[];
 }
 
-function parseItinerary(content: string): { itinerary: ParsedItinerary | null; cleanText: string } {
-  if (!content) return { itinerary: null, cleanText: '' };
+const DEFAULT_PLACE_IMAGE =
+  'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&auto=format&fit=crop';
+
+const FOOD_PHOTOS = [
+  'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=500&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=500&auto=format&fit=crop',
+  'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=500&auto=format&fit=crop',
+];
+
+export interface ParsedSuggestionCard {
+  id: string;
+  title: string;
+  googlePlaceId?: string;
+  placeCacheId?: number;
+  badge?: string;
+  mealType?: string;
+  time?: string;
+  replaceTarget?: string;
+  description: string;
+  price?: string;
+  rating?: number;
+  imageUrl?: string;
+  address?: string;
+  applyPrompt: string;
+}
+
+function parseItineraryAndSuggestions(
+  content: string,
+  suggestedPlaces?: Array<{
+    placeCacheId?: number;
+    googlePlaceId: string;
+    name: string;
+    rating?: number;
+    photoUrl?: string;
+    formattedAddress?: string;
+  }> | null,
+): {
+  itinerary: ParsedItinerary | null;
+  introText: string;
+  outroText: string;
+  suggestions: ParsedSuggestionCard[];
+} {
+  if (!content) {
+    return { itinerary: null, introText: '', outroText: '', suggestions: [] };
+  }
 
   let jsonStr = '';
   const fenceMatch = content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
@@ -63,24 +110,303 @@ function parseItinerary(content: string): { itinerary: ParsedItinerary | null; c
     }
   }
 
+  let itinerary: ParsedItinerary | null = null;
+  let remainingText = content;
+
   if (jsonStr) {
     try {
       const parsed = JSON.parse(jsonStr);
       if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
-        let clean = content
+        itinerary = parsed;
+        remainingText = content
           .replace(/```(?:json)?\s*[\s\S]*?\s*```/g, '')
+          .replace(jsonStr, '')
           .trim();
-        if (clean.includes(jsonStr)) {
-          clean = clean.replace(jsonStr, '').trim();
-        }
-        return { itinerary: parsed, cleanText: clean };
       }
     } catch {
-      // not JSON
+      // not valid json
     }
   }
 
-  return { itinerary: null, cleanText: content };
+  const lines = remainingText.split('\n');
+  const tableLines: string[] = [];
+  const introLines: string[] = [];
+  const outroLines: string[] = [];
+  let inTable = false;
+  let finishedTable = false;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+      inTable = true;
+      tableLines.push(trimmed);
+    } else if (inTable) {
+      inTable = false;
+      finishedTable = true;
+      if (trimmed) outroLines.push(line);
+    } else if (finishedTable) {
+      outroLines.push(line);
+    } else {
+      introLines.push(line);
+    }
+  }
+
+  const suggestions: ParsedSuggestionCard[] = [];
+
+  // 1. Parse Markdown Table if present
+  if (tableLines.length >= 3) {
+    const dataRows = tableLines.slice(2);
+    dataRows.forEach((row, idx) => {
+      const cells = row
+        .split('|')
+        .map((c) => c.trim())
+        .filter((c, i, arr) => (i > 0 && i < arr.length - 1) || c !== '');
+
+      if (cells.length >= 2) {
+        let currentDay = '';
+        let placeRaw = '';
+        let timeRaw = '';
+        let reasonRaw = '';
+
+        if (cells.length >= 4) {
+          currentDay = cells[0].replace(/\*\*/g, '').trim();
+          placeRaw = cells[1].trim();
+          timeRaw = cells[2].trim();
+          reasonRaw = cells[3].trim();
+        } else if (cells.length === 3) {
+          placeRaw = cells[0].trim();
+          timeRaw = cells[1].trim();
+          reasonRaw = cells[2].trim();
+        } else {
+          placeRaw = cells[0].trim();
+          reasonRaw = cells[1].trim();
+        }
+
+        let title = placeRaw.replace(/\*\*/g, '').trim();
+        let mealType = '';
+        const mealMatch = title.match(/\((bữa[^)]+|sáng|trưa|tối|chiều|cafe)\)/i);
+        if (mealMatch) {
+          mealType = mealMatch[1].trim();
+          title = title.replace(mealMatch[0], '').trim();
+        }
+
+        let time = '';
+        let replaceTarget = '';
+        if (timeRaw) {
+          const timeMatch = timeRaw.match(/\d{1,2}:\d{2}\s*[-–]\s*\d{1,2}:\d{2}/);
+          if (timeMatch) time = timeMatch[0];
+
+          const replaceMatch = timeRaw.match(/(?:thay thế|thay cho|thay)\s+([^)]+)/i);
+          if (replaceMatch) {
+            replaceTarget = replaceMatch[1].replace(/\*\*/g, '').trim();
+          }
+        }
+
+        const badge = mealType
+          ? mealType.toUpperCase()
+          : currentDay
+          ? currentDay.toUpperCase()
+          : 'GỢI Ý';
+
+        const applyPrompt = time
+          ? `Áp dụng ${title} vào lịch trình lúc ${time}`
+          : `Áp dụng ${title} vào lịch trình`;
+
+        suggestions.push({
+          id: `sug-table-${idx}`,
+          title: title || `Địa điểm ${idx + 1}`,
+          badge,
+          mealType,
+          time,
+          replaceTarget,
+          description: reasonRaw.replace(/\*\*/g, '') || 'Địa điểm hấp dẫn cho chuyến đi của bạn.',
+          rating: 4.7 + ((idx % 3) * 0.1),
+          imageUrl: FOOD_PHOTOS[idx % FOOD_PHOTOS.length],
+          applyPrompt,
+        });
+      }
+    });
+  }
+
+  // 2. Parse Section Bullet Cards (### [Tên quán]) if no table
+  if (suggestions.length === 0) {
+    const sectionRegex = /(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?([^\n*#]+)(?:\*\*|#*)\n([\s\S]*?)(?=(?:###|\*\*\s*\d+[\.\)]|$))/g;
+    let match;
+    let sIdx = 0;
+    while ((match = sectionRegex.exec(remainingText)) !== null) {
+      const rawTitle = match[1].trim();
+      const rawBody = match[2].trim();
+      if (!rawTitle || rawTitle.toLowerCase().includes('gợi ý')) continue;
+
+      let time = '';
+      let replaceTarget = '';
+      let description = '';
+      let price = '';
+      let badge = 'PHỔ BIẾN';
+
+      const timeM = rawBody.match(/(?:Thời gian|Vị trí đề xuất|Giờ)[:\s]+([^\n]+)/i);
+      if (timeM) time = timeM[1].trim();
+
+      const replaceM = rawBody.match(/(?:Thay thế cho|Thay thế|Thay)[:\s]+([^\n]+)/i);
+      if (replaceM) replaceTarget = replaceM[1].trim();
+
+      const descM = rawBody.match(/(?:Đặc sắc & Lý do|Điểm đặc sắc|Lý do|Mô tả)[:\s]+([^\n]+)/i);
+      if (descM) description = descM[1].trim();
+
+      const priceM = rawBody.match(/(?:Mức giá tham khảo|Giá|Chi phí)[:\s]+([^\n]+)/i);
+      if (priceM) price = priceM[1].trim();
+
+      if (time.toLowerCase().includes('trưa')) badge = 'BỮA TRƯA';
+      else if (time.toLowerCase().includes('tối')) badge = 'BỮA TỐI';
+      else if (time.toLowerCase().includes('sáng')) badge = 'BỮA SÁNG';
+
+      suggestions.push({
+        id: `sug-bullet-${sIdx}`,
+        title: rawTitle,
+        badge,
+        time,
+        replaceTarget,
+        description: description || rawBody.split('\n')[0] || '',
+        price,
+        rating: 4.8,
+        imageUrl: FOOD_PHOTOS[sIdx % FOOD_PHOTOS.length],
+        applyPrompt: `Áp dụng ${rawTitle} vào lịch trình`,
+      });
+      sIdx++;
+    }
+  }
+
+  // 3. Match with real Google Places if available in suggestedPlaces
+  if (suggestedPlaces && Array.isArray(suggestedPlaces)) {
+    for (const sug of suggestions) {
+      const matched = suggestedPlaces.find((sp) => {
+        if (!sp.name) return false;
+        const n1 = sp.name.toLowerCase();
+        const n2 = sug.title.toLowerCase();
+        return n1.includes(n2) || n2.includes(n1);
+      });
+      if (matched) {
+        sug.googlePlaceId = matched.googlePlaceId;
+        sug.placeCacheId = matched.placeCacheId;
+        if (matched.photoUrl) sug.imageUrl = matched.photoUrl;
+        if (matched.rating) sug.rating = matched.rating;
+        if (matched.formattedAddress) sug.address = matched.formattedAddress;
+      }
+    }
+  }
+
+  let introText = introLines.join('\n').trim();
+  let outroText = outroLines.join('\n').trim();
+
+  if (suggestions.length === 0) {
+    introText = remainingText;
+    outroText = '';
+  }
+
+  return {
+    itinerary,
+    introText,
+    outroText,
+    suggestions,
+  };
+}
+
+function SuggestionCard({
+  item,
+  onApply,
+  onViewDetail,
+  disabled,
+}: {
+  item: ParsedSuggestionCard;
+  onApply: (prompt: string) => void;
+  onViewDetail: (item: ParsedSuggestionCard) => void;
+  disabled: boolean;
+}) {
+  return (
+    <View style={styles.suggestionCard}>
+      <Pressable
+        onPress={() => onViewDetail(item)}
+        style={({ pressed }) => [pressed && { opacity: 0.9 }]}
+      >
+        <Image
+          source={{ uri: item.imageUrl || DEFAULT_PLACE_IMAGE }}
+          style={styles.suggestionImage}
+        />
+        <View style={styles.suggestionRatingBadge}>
+          <Ionicons name="star" size={11} color="#EAB308" />
+          <Text style={styles.suggestionRatingText}>{item.rating?.toFixed(1) || '4.8'}</Text>
+        </View>
+        <View style={styles.suggestionDetailChip}>
+          <Text style={styles.suggestionDetailChipText}>Xem chi tiết</Text>
+          <Ionicons name="chevron-forward" size={11} color="#FFFFFF" />
+        </View>
+      </Pressable>
+
+      <View style={styles.suggestionBody}>
+        <Pressable onPress={() => onViewDetail(item)}>
+          <View style={styles.suggestionTitleRow}>
+            <Text style={styles.suggestionTitle} numberOfLines={1}>
+              {item.title}
+            </Text>
+            {item.badge ? (
+              <View style={styles.suggestionBadge}>
+                <Text style={styles.suggestionBadgeText}>{item.badge}</Text>
+              </View>
+            ) : null}
+          </View>
+        </Pressable>
+
+        {item.time || item.replaceTarget ? (
+          <View style={styles.suggestionMetaRow}>
+            {item.time ? (
+              <View style={styles.suggestionMetaChip}>
+                <Ionicons name="time-outline" size={11} color="#0284C7" />
+                <Text style={styles.suggestionMetaChipText} numberOfLines={1}>{item.time}</Text>
+              </View>
+            ) : null}
+            {item.replaceTarget ? (
+              <View style={[styles.suggestionMetaChip, { backgroundColor: '#FEF3C7' }]}>
+                <Ionicons name="swap-horizontal" size={11} color="#B45309" />
+                <Text style={[styles.suggestionMetaChipText, { color: '#B45309' }]} numberOfLines={1}>
+                  Thay: {item.replaceTarget}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+
+        <Text style={styles.suggestionDescription} numberOfLines={2}>
+          {item.description}
+        </Text>
+
+        {item.price ? (
+          <View style={styles.suggestionPriceRow}>
+            <Ionicons name="cash-outline" size={12} color="#059669" />
+            <Text style={styles.suggestionPriceText}>{item.price}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.suggestionActionsRow}>
+          <Pressable
+            style={styles.suggestionDetailBtn}
+            onPress={() => onViewDetail(item)}
+          >
+            <Ionicons name="information-circle-outline" size={13} color="#0052B4" />
+            <Text style={styles.suggestionDetailBtnText}>Chi tiết</Text>
+          </Pressable>
+
+          <Pressable
+            style={[styles.suggestionApplyBtn, disabled && { opacity: 0.6 }]}
+            onPress={() => onApply(item.applyPrompt)}
+            disabled={disabled}
+          >
+            <Ionicons name="sparkles" size={13} color="#FFFFFF" />
+            <Text style={styles.suggestionApplyBtnText}>Áp dụng</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
 }
 
 function formatMiniTime(raw?: string | null): string | null {
@@ -380,6 +706,32 @@ export default function TripAiChatScreen() {
     ? Math.max(0, trip.freeAIEditLimit - trip.usedAIEditCount)
     : 0;
 
+  const handleViewPlaceDetail = async (item: ParsedSuggestionCard) => {
+    if (item.googlePlaceId) {
+      router.push({
+        pathname: '/place-detail',
+        params: { googlePlaceId: item.googlePlaceId, name: item.title },
+      });
+      return;
+    }
+
+    try {
+      const dest = destination || trip?.title?.replace(/^Chuyến đi\s*/i, '') || 'Đà Lạt';
+      const results = await placesApi.searchPlaces(`${item.title} ${dest}`, 1);
+      if (results && results.length > 0 && results[0].googlePlaceId) {
+        router.push({
+          pathname: '/place-detail',
+          params: { googlePlaceId: results[0].googlePlaceId, name: results[0].name },
+        });
+        return;
+      }
+    } catch {
+      // ignore
+    }
+
+    Alert.alert('Thông báo', `Không tìm thấy chi tiết địa điểm "${item.title}" trên Google Maps.`);
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* 1. Header Gradient xanh dương, bo góc dưới tạo chiều sâu */}
@@ -516,15 +868,41 @@ export default function TripAiChatScreen() {
                   );
                 }
 
-                const { itinerary, cleanText } = parseItinerary(msg.content);
+                const { itinerary, introText, outroText, suggestions } =
+                  parseItineraryAndSuggestions(msg.content, msg.suggestedPlaces);
                 const hasSnapshot =
                   msg.itinerarySnapshot !== null && msg.itinerarySnapshot !== undefined;
 
                 return (
                   <View key={msg.id} style={styles.aiBubbleContainer}>
                     <View style={styles.aiBubble}>
-                      {cleanText ? (
-                        <Text style={styles.aiBubbleText}>{cleanText}</Text>
+                      {introText ? (
+                        <Text style={styles.aiBubbleText}>{introText}</Text>
+                      ) : null}
+
+                      {suggestions.length > 0 && (
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={styles.suggestionScroll}
+                          style={{ marginVertical: 6 }}
+                        >
+                          {suggestions.map((item) => (
+                            <SuggestionCard
+                              key={item.id}
+                              item={item}
+                              onApply={(prompt) => handleSend(prompt)}
+                              onViewDetail={(sug) => handleViewPlaceDetail(sug)}
+                              disabled={sending}
+                            />
+                          ))}
+                        </ScrollView>
+                      )}
+
+                      {outroText ? (
+                        <Text style={[styles.aiBubbleText, { marginTop: 4 }]}>
+                          {outroText}
+                        </Text>
                       ) : null}
 
                       {itinerary ? (
@@ -1093,5 +1471,167 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs - 1,
     fontWeight: '600',
     color: '#DC2626',
+  },
+  suggestionScroll: {
+    paddingVertical: 4,
+    gap: 12,
+  },
+  suggestionCard: {
+    width: 250,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
+    marginBottom: 4,
+  },
+  suggestionImage: {
+    width: '100%',
+    height: 115,
+    backgroundColor: '#E2E8F0',
+  },
+  suggestionRatingBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    borderRadius: 12,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  suggestionRatingText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  suggestionBody: {
+    padding: Spacing.sm + 2,
+    gap: 6,
+  },
+  suggestionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  suggestionTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  suggestionBadge: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  suggestionBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#0284C7',
+  },
+  suggestionMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 4,
+  },
+  suggestionMetaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    gap: 4,
+  },
+  suggestionMetaChipText: {
+    fontSize: 11,
+    color: '#475569',
+    fontWeight: '500',
+  },
+  suggestionDescription: {
+    fontSize: 12,
+    color: '#64748B',
+    lineHeight: 16,
+  },
+  suggestionPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  suggestionPriceText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#059669',
+  },
+  suggestionDetailChip: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    borderRadius: 10,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  suggestionDetailChipText: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  suggestionActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+  },
+  suggestionDetailBtn: {
+    flex: 1,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    borderRadius: 10,
+    paddingVertical: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  suggestionDetailBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0052B4',
+  },
+  suggestionApplyBtn: {
+    flex: 1.2,
+    backgroundColor: '#0060A9',
+    borderRadius: 10,
+    paddingVertical: 7,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+  },
+  suggestionApplyBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

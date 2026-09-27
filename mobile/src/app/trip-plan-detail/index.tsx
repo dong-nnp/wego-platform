@@ -12,6 +12,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +20,7 @@ import { router } from '@/lib/navigation';
 import BottomNavBar from '@/components/BottomNavBar';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
+import { communityApi } from '@/features/community/api/community.api';
 import type {
   TripDayItem,
   TripDetailResponse,
@@ -144,6 +146,12 @@ export default function TripPlanDetailScreen() {
   const [sharingInvite, setSharingInvite] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
 
+  const [completing, setCompleting] = useState(false);
+  const [shareModalVisible, setShareModalVisible] = useState(false);
+  const [postTitle, setPostTitle] = useState('');
+  const [postContent, setPostContent] = useState('');
+  const [isPublishing, setIsPublishing] = useState(false);
+
   const fetchTripDetail = useCallback(async () => {
     if (!tripId) {
       setError('Không tìm thấy mã chuyến đi.');
@@ -169,6 +177,110 @@ export default function TripPlanDetailScreen() {
     }, [fetchTripDetail])
   );
 
+  const handleCompleteTrip = () => {
+    if (!trip) return;
+    if (!trip.isOwner) {
+      Alert.alert('Thông báo', 'Chỉ chủ chuyến đi mới có quyền đánh dấu hoàn thành chuyến đi.');
+      return;
+    }
+    if (trip.status === 'COMPLETED') {
+      Alert.alert('Thông báo', 'Chuyến đi này đã được hoàn thành trước đó.');
+      return;
+    }
+
+    Alert.alert(
+      'Hoàn thành chuyến đi',
+      'Bạn có chắc muốn đánh dấu chuyến đi này là ĐÃ HOÀN THÀNH? Sau khi hoàn thành, bạn có thể chia sẻ lịch trình lên Cộng đồng WEGO.',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xác nhận hoàn thành',
+          onPress: async () => {
+            try {
+              setCompleting(true);
+              const updated = await tripsApi.completeTrip(trip.id);
+              setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
+              Alert.alert(
+                '🎉 Chúc mừng!',
+                'Bạn đã hoàn thành chuyến đi thành công. Bạn có muốn chia sẻ lịch trình này lên Cộng đồng WEGO ngay bây giờ không?',
+                [
+                  { text: 'Để sau', style: 'cancel' },
+                  {
+                    text: 'Chia sẻ ngay',
+                    onPress: () => {
+                      setPostTitle(trip.title);
+                      setPostContent('');
+                      setShareModalVisible(true);
+                    },
+                  },
+                ]
+              );
+            } catch (err: any) {
+              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể hoàn thành chuyến đi.');
+            } finally {
+              setCompleting(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const handleOpenShareModal = () => {
+    if (!trip) return;
+    if (!trip.isOwner) {
+      Alert.alert('Thông báo', 'Chỉ chủ chuyến đi mới có quyền chia sẻ lịch trình lên cộng đồng.');
+      return;
+    }
+    if (trip.status !== 'COMPLETED') {
+      Alert.alert(
+        'Chưa hoàn thành',
+        'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Bạn có muốn đánh dấu hoàn thành chuyến đi này ngay không?',
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Hoàn thành ngay', onPress: handleCompleteTrip },
+        ]
+      );
+      return;
+    }
+    setPostTitle(trip.title);
+    setPostContent('');
+    setShareModalVisible(true);
+  };
+
+  const handleSubmitPost = async () => {
+    if (!trip) return;
+    if (!postContent.trim()) {
+      Alert.alert('Lưu ý', 'Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.');
+      return;
+    }
+    try {
+      setIsPublishing(true);
+      await communityApi.createPost({
+        tripId: trip.id,
+        title: postTitle.trim() || trip.title,
+        content: postContent.trim(),
+        visibility: 'PUBLIC',
+      });
+      setShareModalVisible(false);
+      Alert.alert(
+        'Thành công! 🎉',
+        'Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.',
+        [
+          { text: 'Đóng', style: 'cancel' },
+          {
+            text: 'Xem cộng đồng',
+            onPress: () => router.push('/(main)/community' as any),
+          },
+        ]
+      );
+    } catch (err: any) {
+      Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể đăng bài lên cộng đồng.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
+
   const handleActionPress = async (actionId: string) => {
     if (!trip) return;
 
@@ -180,7 +292,7 @@ export default function TripPlanDetailScreen() {
           destination: params.destination || trip.title,
         },
       });
-    } else if (actionId === 'share') {
+    } else if (actionId === 'invite' || actionId === 'share') {
       if (!trip.isOwner) {
         Alert.alert(
           'Thông báo',
@@ -198,6 +310,8 @@ export default function TripPlanDetailScreen() {
       } finally {
         setSharingInvite(false);
       }
+    } else if (actionId === 'community-share') {
+      handleOpenShareModal();
     }
   };
 
@@ -214,7 +328,7 @@ export default function TripPlanDetailScreen() {
 
   const handleConfirmPlan = () => {
     if (!trip) return;
-    if (trip.status === 'CONFIRMED') {
+    if (trip.status !== 'DRAFT') {
       Alert.alert('Thông báo', 'Kế hoạch này đã được chốt từ trước.');
       return;
     }
@@ -437,20 +551,28 @@ export default function TripPlanDetailScreen() {
               <View
                 style={[
                   styles.statusBadge,
-                  trip.status === 'CONFIRMED'
-                    ? styles.statusBadgeConfirmed
+                  trip.status === 'COMPLETED'
+                    ? styles.statusBadgeCompleted
+                    : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
+                    ? styles.statusBadgePlanning
                     : styles.statusBadgeDraft,
                 ]}
               >
                 <Text style={styles.statusBadgeText}>
-                  {trip.status === 'CONFIRMED' ? 'ĐÃ CHỐT' : 'BẢN NHÁP'}
+                  {trip.status === 'COMPLETED'
+                    ? 'ĐÃ HOÀN THÀNH'
+                    : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
+                    ? 'ĐANG LÊN KẾ HOẠCH'
+                    : trip.status === 'CANCELLED'
+                    ? 'ĐÃ HỦY'
+                    : 'BẢN NHÁP'}
                 </Text>
               </View>
             </View>
           </View>
         </View>
 
-        {/* Draft Notice & Confirm CTA if Draft */}
+        {/* 2.1 Notice & Action Cards according to Trip Status */}
         {trip.status === 'DRAFT' && (
           <View style={styles.draftCard}>
             <View style={styles.draftCardIcon}>
@@ -470,6 +592,49 @@ export default function TripPlanDetailScreen() {
               <Text style={styles.confirmBtnText}>
                 {confirming ? 'Đang chốt...' : 'Chốt lịch'}
               </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {(trip.status === 'PLANNING' || trip.status === 'CONFIRMED') && trip.isOwner && (
+          <View style={[styles.draftCard, styles.planningCard]}>
+            <View style={[styles.draftCardIcon, styles.planningCardIcon]}>
+              <Ionicons name="checkmark-done" size={20} color="#16A34A" />
+            </View>
+            <View style={styles.draftCardContent}>
+              <Text style={[styles.draftCardTitle, styles.planningCardTitle]}>Chuyến đi đã sẵn sàng</Text>
+              <Text style={[styles.draftCardSubtitle, styles.planningCardSubtitle]}>
+                Đánh dấu hoàn thành khi kết thúc để chia sẻ lên Cộng đồng WEGO.
+              </Text>
+            </View>
+            <Pressable
+              style={[styles.confirmBtn, styles.completeBtn, completing && styles.confirmBtnDisabled]}
+              onPress={handleCompleteTrip}
+              disabled={completing}
+            >
+              <Text style={styles.confirmBtnText}>
+                {completing ? 'Đang lưu...' : 'Hoàn thành'}
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {trip.status === 'COMPLETED' && trip.isOwner && (
+          <View style={[styles.draftCard, styles.completedCard]}>
+            <View style={[styles.draftCardIcon, styles.completedCardIcon]}>
+              <Ionicons name="earth" size={20} color="#0284C7" />
+            </View>
+            <View style={styles.draftCardContent}>
+              <Text style={[styles.draftCardTitle, styles.completedCardTitle]}>Chuyến đi đã hoàn thành 🎉</Text>
+              <Text style={[styles.draftCardSubtitle, styles.completedCardSubtitle]}>
+                Hãy chia sẻ kinh nghiệm và lịch trình này lên Cộng đồng WEGO.
+              </Text>
+            </View>
+            <Pressable
+              style={[styles.confirmBtn, styles.shareCommunityBtn]}
+              onPress={handleOpenShareModal}
+            >
+              <Text style={styles.confirmBtnText}>Đăng bài</Text>
             </Pressable>
           </View>
         )}
@@ -957,6 +1122,119 @@ export default function TripPlanDetailScreen() {
         </View>
       </Modal>
 
+      {/* --- SHARE TO COMMUNITY MODAL --- */}
+      <Modal
+        visible={shareModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShareModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.shareModalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={styles.shareHeaderIconCircle}>
+                  <Ionicons name="earth" size={18} color="#0060A9" />
+                </View>
+                <Text style={styles.modalTitle}>Chia sẻ lên Cộng đồng</Text>
+              </View>
+              <Pressable
+                style={styles.modalCloseBtn}
+                onPress={() => setShareModalVisible(false)}
+                hitSlop={10}
+              >
+                <Ionicons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
+              {/* Trip Preview Box */}
+              <View style={styles.shareTripPreviewCard}>
+                <Image
+                  source={{ uri: DEFAULT_COVER_IMAGE }}
+                  style={styles.shareTripPreviewThumb}
+                />
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={styles.shareTripPreviewTitle} numberOfLines={1}>
+                    {trip.title}
+                  </Text>
+                  <Text style={styles.shareTripPreviewSubtitle}>
+                    {trip.days?.length || 1} ngày • {trip.days?.reduce((acc, d) => acc + (d.places?.length || 0), 0) || 0} địa điểm
+                  </Text>
+                  <Text style={styles.shareTripPreviewDate}>
+                    {timeRangeStr}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Post Title Input */}
+              <View style={styles.shareInputGroup}>
+                <Text style={styles.shareInputLabel}>Tiêu đề bài viết</Text>
+                <TextInput
+                  style={styles.shareTextInput}
+                  value={postTitle}
+                  onChangeText={setPostTitle}
+                  placeholder="Tiêu đề bài viết chia sẻ..."
+                  placeholderTextColor="#94A3B8"
+                  maxLength={150}
+                />
+              </View>
+
+              {/* Post Content / Caption */}
+              <View style={styles.shareInputGroup}>
+                <Text style={styles.shareInputLabel}>
+                  Cảm nhận & Kinh nghiệm chuyến đi <Text style={{ color: '#EF4444' }}>*</Text>
+                </Text>
+                <TextInput
+                  style={[styles.shareTextInput, styles.shareTextArea]}
+                  value={postContent}
+                  onChangeText={setPostContent}
+                  placeholder="Chia sẻ cảm nhận, lịch trình nổi bật, mẹo du lịch, lưu ý chi phí cho cộng đồng..."
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
+                />
+              </View>
+
+              {/* Visibility note */}
+              <View style={styles.shareVisibilityNote}>
+                <Ionicons name="globe-outline" size={14} color="#0284C7" />
+                <Text style={styles.shareVisibilityNoteText}>
+                  Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi lịch trình.
+                </Text>
+              </View>
+            </ScrollView>
+
+            {/* Bottom Actions */}
+            <View style={styles.shareModalActionsRow}>
+              <Pressable
+                style={styles.shareCancelBtn}
+                onPress={() => setShareModalVisible(false)}
+                disabled={isPublishing}
+              >
+                <Text style={styles.shareCancelBtnText}>Hủy</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.shareSubmitBtn, isPublishing && styles.shareSubmitBtnDisabled]}
+                onPress={handleSubmitPost}
+                disabled={isPublishing}
+              >
+                {isPublishing ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="paper-plane" size={16} color="#FFFFFF" />
+                    <Text style={styles.shareSubmitBtnText}>Đăng ngay</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Bottom Navigation Bar */}
       <BottomNavBar activeTab="trip" />
     </SafeAreaView>
@@ -1086,6 +1364,15 @@ const styles = StyleSheet.create({
   statusBadgeConfirmed: {
     backgroundColor: '#16A34A',
   },
+  statusBadgePlanning: {
+    backgroundColor: '#2563EB',
+  },
+  statusBadgeCompleted: {
+    backgroundColor: '#16A34A',
+  },
+  statusBadgeCancelled: {
+    backgroundColor: '#64748B',
+  },
   statusBadgeDraft: {
     backgroundColor: '#D97706',
   },
@@ -1141,6 +1428,188 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: FontSize.xs,
     fontWeight: '700',
+  },
+
+  // Planning card
+  planningCard: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+  },
+  planningCardIcon: {
+    backgroundColor: '#DCFCE7',
+  },
+  planningCardTitle: {
+    color: '#15803D',
+  },
+  planningCardSubtitle: {
+    color: '#16A34A',
+  },
+  completeBtn: {
+    backgroundColor: '#16A34A',
+  },
+
+  // Completed card
+  completedCard: {
+    backgroundColor: '#F0F9FF',
+    borderColor: '#BAE6FD',
+  },
+  completedCardIcon: {
+    backgroundColor: '#E0F2FE',
+  },
+  completedCardTitle: {
+    color: '#0369A1',
+  },
+  completedCardSubtitle: {
+    color: '#0284C7',
+  },
+  shareCommunityBtn: {
+    backgroundColor: '#0284C7',
+  },
+
+  // Share Modal Styles
+  shareModalSheet: {
+    width: '92%',
+    maxHeight: '85%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: Spacing.lg,
+    gap: Spacing.sm,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: Spacing.xs,
+  },
+  modalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shareHeaderIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#E0F2FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shareTripPreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: Spacing.sm,
+  },
+  shareTripPreviewThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    backgroundColor: '#E2E8F0',
+  },
+  shareTripPreviewTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  shareTripPreviewSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#0284C7',
+    fontWeight: '600',
+  },
+  shareTripPreviewDate: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  shareInputGroup: {
+    gap: 6,
+    marginBottom: Spacing.sm,
+  },
+  shareInputLabel: {
+    fontSize: FontSize.xs + 0.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  shareTextInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+  },
+  shareTextArea: {
+    minHeight: 90,
+  },
+  shareVisibilityNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F0F9FF',
+    borderRadius: 10,
+    padding: 10,
+    marginVertical: 4,
+  },
+  shareVisibilityNoteText: {
+    fontSize: 11,
+    color: '#0369A1',
+    flex: 1,
+    lineHeight: 16,
+  },
+  shareModalActionsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: Spacing.sm,
+  },
+  shareCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  shareCancelBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  shareSubmitBtn: {
+    flex: 2,
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0060A9',
+  },
+  shareSubmitBtnDisabled: {
+    opacity: 0.6,
+  },
+  shareSubmitBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 
   // 3. Quick Action Buttons

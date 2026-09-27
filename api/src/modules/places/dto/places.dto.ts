@@ -3,10 +3,10 @@ import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class SearchPlacesDto {
-  @ApiProperty({ description: 'Từ khóa tìm kiếm', example: 'cafe Hà Nội' })
+  @ApiPropertyOptional({ description: 'Từ khóa tìm kiếm', example: 'cafe Hà Nội' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  q: string;
+  q?: string;
 
   @ApiPropertyOptional({ description: 'Số kết quả tối đa', default: 10, minimum: 1, maximum: 20 })
   @IsOptional()

@@ -122,8 +122,18 @@ PHÂN LOẠI PHẢN HỒI (3 NHÁNH):
    - Áp dụng khi câu lệnh của user MƠ HỒ hoặc THIẾU THÔNG TIN bắt buộc để thực hiện (VD: "muốn xuất phát trễ" nhưng không nói mấy giờ, "đổi quán ăn" nhưng không nói ngày nào / bữa nào, "thêm điểm chơi" nhưng không rõ sở thích).
    - Hành vi: CHỈ trả lời 1-2 câu lịch sự để hỏi lại thông tin còn thiếu. TUYỆT ĐỐI KHÔNG đoán bừa con số và KHÔNG xuất block JSON.
 2. NHÁNH SUGGESTION / PROPOSAL (Gợi ý hoặc Đề xuất quy mô lớn - KHÔNG XUẤT JSON):
-   - Tư vấn gợi ý: Khi user hỏi "gợi ý quán...", "cho xem 3 quán..." → chỉ liệt kê và phân tích bằng văn bản.
-   - Đề xuất tạo lại toàn bộ 1 ngày (quy mô lớn, rủi ro cao): Khi user yêu cầu "Tạo lại cả ngày X", "Làm mới toàn bộ ngày X" → Hãy liệt kê phương án đề xuất bằng văn bản và hỏi xác nhận: "Bạn có đồng ý áp dụng lịch trình mới này cho Ngày X không?". CHƯA xuất JSON để tránh ghi đè dữ liệu trước khi user đồng ý.
+   - QUY TẮC HIỂN THỊ: TUYỆT ĐỐI KHÔNG DÙNG BẢNG MARKDOWN (|---|---|) vì giao diện ứng dụng di động hiển thị bị vỡ layout!
+   - Khi tư vấn gợi ý địa điểm / quán ăn hoặc đề xuất hoán đổi điểm giữa các ngày:
+     Hãy trình bày dưới dạng từng mục gợi ý trực quan, súc tích (tối đa 3-4 gợi ý chất lượng nhất):
+     Ví dụ:
+     ### 1. [Tên quán/địa điểm]
+     - Vị trí đề xuất: [Bữa ăn / Hoạt động trong Ngày X (ví dụ: Bữa trưa Ngày 1, 11:30 – 13:00)]
+     - Thay thế cho: [Điểm bị thay thế nếu có, hoặc Thêm mới vào lịch trình]
+     - Điểm đặc sắc: [Mô tả ngắn gọn món ăn ngon, không gian, view đẹp...]
+     - Mức giá tham khảo: [Khoảng giá ước tính, ví dụ: ~120k – 200k/người]
+
+     Kết thúc bằng câu hỏi xác nhận thân thiện: "Bạn muốn mình áp dụng địa điểm nào vào lịch trình Ngày X?".
+   - Đề xuất tạo lại toàn bộ 1 ngày (quy mô lớn, rủi ro cao): Khi user yêu cầu "Tạo lại cả ngày X", "Làm mới toàn bộ ngày X" → Hãy liệt kê phương án đề xuất bằng các gạch đầu dòng và hỏi xác nhận: "Bạn có đồng ý áp dụng lịch trình mới này cho Ngày X không?". CHƯA xuất JSON để tránh ghi đè dữ liệu trước khi user đồng ý.
 3. NHÁNH EDIT (Áp dụng thay đổi vào lịch trình - XUẤT BLOCK JSON):
    - Áp dụng cho các thao tác sửa nhỏ, cụ thể (thêm 1 quán cafe, xóa 1 điểm, đổi 1 món, chỉnh giờ xuất phát đã có số cụ thể) HOẶC khi user đã chốt xác nhận ("Đồng ý", "Chọn quán 2", "Áp dụng đi").
    - Hành vi: Giải thích ngắn gọn + Trả về block JSON hoàn chỉnh chứa toàn bộ các ngày.
@@ -454,11 +464,98 @@ export class AiConversationService {
       this.logger.warn(`[sendTripEditMessage] Không thể parse/cập nhật DB từ tin nhắn AI: ${parseErr.message}`);
     }
 
+    // Trích xuất và đối chiếu các địa điểm gợi ý với Google Places thật
+    let suggestedPlaces: Array<{
+      placeCacheId?: number;
+      googlePlaceId: string;
+      name: string;
+      rating?: number;
+      photoUrl?: string;
+      formattedAddress?: string;
+    }> = [];
+
+    try {
+      const tripDest = trip.title ? trip.title.replace(/^Chuyến đi\s*/i, '').trim() : 'Đà Lạt';
+      const candidateNames: string[] = [];
+
+      // Trích xuất từ markdown table
+      const tableRowMatches = groqResponse.content.matchAll(/\|\s*(?:\*\*.*?\*\*\s*\|)?\s*\*\*(.*?)\*\*/g);
+      for (const m of tableRowMatches) {
+        const name = m[1].replace(/\(.*?\)/g, '').trim();
+        if (
+          name &&
+          !name.toLowerCase().startsWith('ngày') &&
+          !name.toLowerCase().includes('thời gian') &&
+          !candidateNames.includes(name)
+        ) {
+          candidateNames.push(name);
+        }
+      }
+
+      // Trích xuất từ section headers (### 1. [Tên quán])
+      const sectionMatches = groqResponse.content.matchAll(/(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?([^\n*#]+)(?:\*\*|#*)/g);
+      for (const m of sectionMatches) {
+        const name = m[1].replace(/\(.*?\)/g, '').trim();
+        if (
+          name &&
+          !name.toLowerCase().includes('gợi ý') &&
+          !name.toLowerCase().startsWith('ngày') &&
+          !name.toLowerCase().includes('thời gian') &&
+          !candidateNames.includes(name)
+        ) {
+          candidateNames.push(name);
+        }
+      }
+
+      for (const name of candidateNames.slice(0, 5)) {
+        // 1. Kiểm tra xem có trong trip hiện tại chưa
+        const inTrip = trip.days.flatMap((d) => d.places).find((p) => {
+          const pName = p.placeCache?.name || p.aiPlaceName || '';
+          return (
+            pName.toLowerCase().includes(name.toLowerCase()) ||
+            name.toLowerCase().includes(pName.toLowerCase())
+          );
+        });
+
+        if (inTrip?.placeCache?.googlePlaceId) {
+          suggestedPlaces.push({
+            placeCacheId: inTrip.placeCache.id,
+            googlePlaceId: inTrip.placeCache.googlePlaceId,
+            name: inTrip.placeCache.name,
+            rating: inTrip.placeCache.googleRating ? Number(inTrip.placeCache.googleRating) : 4.8,
+            photoUrl: inTrip.placeCache.photos?.[0]?.photoUrl,
+            formattedAddress: inTrip.placeCache.formattedAddress,
+          });
+        } else {
+          // 2. Tìm kiếm trên Google Places (có SWR cache trong PlacesService)
+          try {
+            const searchRes = await this.placesService.search(`${name} ${tripDest}`, 1);
+            if (searchRes && Array.isArray(searchRes.data) && searchRes.data.length > 0) {
+              const top = searchRes.data[0];
+              suggestedPlaces.push({
+                placeCacheId: top.id,
+                googlePlaceId: top.googlePlaceId,
+                name: top.name,
+                rating: top.googleRating ? Number(top.googleRating) : 4.8,
+                photoUrl: top.primaryPhoto?.url || top.photos?.[0]?.photoUrl,
+                formattedAddress: top.formattedAddress,
+              });
+            }
+          } catch (searchErr) {
+            this.logger.warn(`[sendTripEditMessage] Không thể tìm Google Place cho '${name}': ${searchErr}`);
+          }
+        }
+      }
+    } catch (extractErr) {
+      this.logger.warn(`[sendTripEditMessage] Lỗi trích xuất suggestedPlaces: ${extractErr}`);
+    }
+
     return this.prisma.message.create({
       data: {
         conversationId: conversation.id,
         sender: 'AI',
         content: groqResponse.content,
+        suggestedPlaces: suggestedPlaces.length > 0 ? (suggestedPlaces as any) : undefined,
         itinerarySnapshot: previousSnapshot,
         inputTokens: groqResponse.usage.prompt_tokens,
         outputTokens: groqResponse.usage.completion_tokens,
