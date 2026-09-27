@@ -62,4 +62,40 @@ export const aiApi = {
       method: 'DELETE',
     });
   },
+
+  async applyBatchSuggestions(
+    tripId: number,
+    dto: {
+      conversationId?: number;
+      suggestions: Array<{
+        title: string;
+        placeCacheId?: number;
+        googlePlaceId?: string;
+        replaceTarget?: string;
+        dayNumber?: number;
+        meal?: string;
+        time?: string;
+        description?: string;
+        price?: string;
+        duration?: number;
+      }>;
+    }
+  ): Promise<{
+    success: boolean;
+    appliedCount: number;
+    editQuotaUsed: number;
+    freeAIEditLimit: number;
+    usedAIEditCount: number;
+    trip: any;
+    message?: ConversationMessageItem;
+  }> {
+    const res = await apiFetch<any>(`/api/v1/ai/trips/${tripId}/apply-batch-suggestions`, {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+    if (res.message) {
+      res.message = normalizeMessage(res.message);
+    }
+    return res;
+  },
 };

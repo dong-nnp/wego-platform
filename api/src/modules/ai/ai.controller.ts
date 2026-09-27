@@ -24,6 +24,7 @@ import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
 import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
+import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
 
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -433,6 +434,21 @@ export class AiTripsController {
 
       return { inserted: inserted.length, places: inserted };
     });
+  }
+
+  /**
+   * Deterministic Batch Suggestion Application:
+   * Áp dụng trực tiếp 1 hoặc nhiều gợi ý vào lịch trình (0 token, 0 latency, 1 edit quota).
+   */
+  @Post(':tripId/apply-batch-suggestions')
+  async applyBatchSuggestions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: ApplyBatchSuggestionsDto,
+  ) {
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
+    return this.aiConversationService.applyBatchSuggestions(tripId, userId, dto);
   }
 
   // ─── Manual Itinerary Editing (CRUD) with Deterministic Cascade ─────────────

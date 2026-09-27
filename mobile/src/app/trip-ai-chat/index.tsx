@@ -416,19 +416,21 @@ function parseItineraryAndSuggestions(
 
 function SuggestionCard({
   item,
-  onApply,
+  isSelected,
+  onToggleSelect,
   onViewDetail,
   disabled,
 }: {
   item: ParsedSuggestionCard;
-  onApply: (prompt: string) => void;
+  isSelected: boolean;
+  onToggleSelect: (item: ParsedSuggestionCard) => void;
   onViewDetail: (item: ParsedSuggestionCard) => void;
   disabled: boolean;
 }) {
   return (
-    <View style={styles.suggestionCard}>
+    <View style={[styles.suggestionCard, isSelected && styles.suggestionCardActive]}>
       <Pressable
-        onPress={() => onViewDetail(item)}
+        onPress={() => onToggleSelect(item)}
         style={({ pressed }) => [pressed && { opacity: 0.9 }]}
       >
         <Image
@@ -446,7 +448,7 @@ function SuggestionCard({
       </Pressable>
 
       <View style={styles.suggestionBody}>
-        <Pressable onPress={() => onViewDetail(item)}>
+        <Pressable onPress={() => onToggleSelect(item)}>
           <View style={styles.suggestionTitleRow}>
             <Text style={styles.suggestionTitle} numberOfLines={1}>
               {item.title}
@@ -499,12 +501,27 @@ function SuggestionCard({
           </Pressable>
 
           <Pressable
-            style={[styles.suggestionApplyBtn, disabled && { opacity: 0.6 }]}
-            onPress={() => onApply(item.applyPrompt)}
+            style={[
+              styles.suggestionSelectBtn,
+              isSelected && styles.suggestionSelectBtnActive,
+              disabled && { opacity: 0.6 },
+            ]}
+            onPress={() => onToggleSelect(item)}
             disabled={disabled}
           >
-            <Ionicons name="sparkles" size={13} color="#FFFFFF" />
-            <Text style={styles.suggestionApplyBtnText}>Áp dụng</Text>
+            <Ionicons
+              name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
+              size={14}
+              color={isSelected ? '#FFFFFF' : '#0060A9'}
+            />
+            <Text
+              style={[
+                styles.suggestionSelectBtnText,
+                isSelected && styles.suggestionSelectBtnTextActive,
+              ]}
+            >
+              {isSelected ? 'Đã chọn' : 'Chọn'}
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -643,6 +660,8 @@ export default function TripAiChatScreen() {
   const [input, setInput] = useState('');
   const [converting, setConverting] = useState(false);
   const [undoing, setUndoing] = useState(false);
+  const [selectedCards, setSelectedCards] = useState<Record<string, ParsedSuggestionCard>>({});
+  const [applyingBatch, setApplyingBatch] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   // Pulse animation cho chấm xanh "Trực tuyến"
@@ -867,6 +886,84 @@ export default function TripAiChatScreen() {
     );
   };
 
+  const handleToggleSelectCard = (item: ParsedSuggestionCard) => {
+    setSelectedCards((prev) => {
+      const next = { ...prev };
+      if (next[item.id]) {
+        delete next[item.id];
+      } else {
+        // Nếu cùng 1 slot (cùng replaceTarget hoặc cùng time/meal), bỏ chọn thẻ cũ
+        for (const [k, v] of Object.entries(next)) {
+          const sameReplace =
+            item.replaceTarget &&
+            v.replaceTarget &&
+            item.replaceTarget.toLowerCase() === v.replaceTarget.toLowerCase();
+          const sameTimeMeal =
+            item.time &&
+            v.time &&
+            item.time.toLowerCase() === v.time.toLowerCase() &&
+            item.mealType &&
+            v.mealType &&
+            item.mealType.toLowerCase() === v.mealType.toLowerCase();
+
+          if (sameReplace || sameTimeMeal) {
+            delete next[k];
+          }
+        }
+        next[item.id] = item;
+      }
+      return next;
+    });
+  };
+
+  const handleApplyBatchSuggestions = async () => {
+    const items = Object.values(selectedCards);
+    if (!tripId || items.length === 0 || applyingBatch) return;
+
+    if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
+      Alert.alert(
+        'Hết lượt chỉnh sửa miễn phí',
+        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        [
+          { text: 'Để sau', style: 'cancel' },
+          { text: 'Đổi ngay', onPress: handleConvertCredit },
+        ]
+      );
+      return;
+    }
+
+    try {
+      setApplyingBatch(true);
+      const res = await aiApi.applyBatchSuggestions(tripId, {
+        conversationId: conversationId ?? undefined,
+        suggestions: items.map((s) => ({
+          title: s.title,
+          placeCacheId: s.placeCacheId,
+          googlePlaceId: s.googlePlaceId,
+          replaceTarget: s.replaceTarget,
+          meal: s.mealType || s.badge,
+          time: s.time,
+          description: s.description,
+          price: s.price,
+        })),
+      });
+
+      if (res.trip) {
+        setTrip(res.trip);
+      }
+      if (res.message) {
+        setMessages((prev) => [...prev, res.message!]);
+      }
+      setSelectedCards({});
+      Alert.alert('Thành công', `Đã áp dụng thành công ${res.appliedCount} thay đổi vào lịch trình!`);
+      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+    } catch (err: any) {
+      Alert.alert('Lỗi áp dụng', err?.response?.data?.message || 'Không thể áp dụng các thay đổi.');
+    } finally {
+      setApplyingBatch(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* 1. Header Gradient xanh dương, bo góc dưới tạo chiều sâu */}
@@ -1034,9 +1131,10 @@ export default function TripAiChatScreen() {
                             <SuggestionCard
                               key={item.id}
                               item={item}
-                              onApply={(prompt) => handleSend(prompt)}
+                              isSelected={!!selectedCards[item.id]}
+                              onToggleSelect={handleToggleSelectCard}
                               onViewDetail={(sug) => handleViewPlaceDetail(sug)}
-                              disabled={sending}
+                              disabled={sending || applyingBatch}
                             />
                           ))}
                         </ScrollView>
@@ -1082,6 +1180,48 @@ export default function TripAiChatScreen() {
               </View>
             )}
           </ScrollView>
+        )}
+
+        {/* Sticky Batch Selection Bar */}
+        {Object.keys(selectedCards).length > 0 && (
+          <View style={styles.batchSelectionBar}>
+            <View style={styles.batchSelectionInfo}>
+              <View style={styles.batchSelectionBadge}>
+                <Ionicons name="checkmark-circle" size={15} color="#0052B4" />
+                <Text style={styles.batchSelectionCountText}>
+                  Đã chọn {Object.keys(selectedCards).length} thay đổi
+                </Text>
+              </View>
+              <Text style={styles.batchSelectionHintText} numberOfLines={1}>
+                Chỉ tính đúng 1 lượt sửa
+              </Text>
+            </View>
+
+            <View style={styles.batchSelectionActions}>
+              <Pressable
+                style={styles.batchClearBtn}
+                onPress={() => setSelectedCards({})}
+                disabled={applyingBatch}
+              >
+                <Text style={styles.batchClearBtnText}>Bỏ chọn</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.batchApplyBtn, applyingBatch && { opacity: 0.7 }]}
+                onPress={handleApplyBatchSuggestions}
+                disabled={applyingBatch}
+              >
+                {applyingBatch ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="sparkles" size={14} color="#FFFFFF" />
+                    <Text style={styles.batchApplyBtnText}>Áp dụng thay đổi</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
         )}
 
         {/* Thanh nhập liệu Pill-Shape */}
@@ -1762,9 +1902,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#0052B4',
   },
-  suggestionApplyBtn: {
+  suggestionCardActive: {
+    borderColor: '#0060A9',
+    borderWidth: 2,
+    shadowColor: '#0060A9',
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  suggestionSelectBtn: {
     flex: 1.2,
-    backgroundColor: '#0060A9',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.5,
+    borderColor: '#0060A9',
     borderRadius: 10,
     paddingVertical: 7,
     flexDirection: 'row',
@@ -1772,8 +1922,82 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 4,
   },
-  suggestionApplyBtnText: {
+  suggestionSelectBtnActive: {
+    backgroundColor: '#0060A9',
+    borderColor: '#0060A9',
+  },
+  suggestionSelectBtnText: {
     fontSize: 12,
+    fontWeight: '700',
+    color: '#0060A9',
+  },
+  suggestionSelectBtnTextActive: {
+    color: '#FFFFFF',
+  },
+  batchSelectionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  batchSelectionInfo: {
+    flexDirection: 'column',
+    gap: 2,
+  },
+  batchSelectionBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  batchSelectionCountText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0052B4',
+  },
+  batchSelectionHintText: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  batchSelectionActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  batchClearBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  batchClearBtnText: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  batchApplyBtn: {
+    backgroundColor: '#0060A9',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    shadowColor: '#0060A9',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  batchApplyBtnText: {
+    fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
   },
