@@ -264,7 +264,18 @@ export class AiConversationService {
           include: {
             places: {
               orderBy: { orderIndex: 'asc' },
-              include: { placeCache: { select: { name: true, googlePlaceId: true } } },
+              include: {
+                placeCache: {
+                  select: {
+                    id: true,
+                    name: true,
+                    googlePlaceId: true,
+                    googleRating: true,
+                    photos: { select: { url: true }, take: 1 },
+                    formattedAddress: true,
+                  },
+                },
+              },
             },
           },
         },
@@ -471,7 +482,7 @@ export class AiConversationService {
       name: string;
       rating?: number;
       photoUrl?: string;
-      formattedAddress?: string;
+      formattedAddress?: string | null;
     }> = [];
 
     try {
@@ -523,7 +534,7 @@ export class AiConversationService {
             googlePlaceId: inTrip.placeCache.googlePlaceId,
             name: inTrip.placeCache.name,
             rating: inTrip.placeCache.googleRating ? Number(inTrip.placeCache.googleRating) : 4.8,
-            photoUrl: inTrip.placeCache.photos?.[0]?.photoUrl,
+            photoUrl: inTrip.placeCache.photos?.[0]?.url,
             formattedAddress: inTrip.placeCache.formattedAddress,
           });
         } else {
