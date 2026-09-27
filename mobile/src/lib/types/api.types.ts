@@ -222,6 +222,9 @@ export interface TripListResponse {
 export interface PlacePhotoItem {
   id?: number;
   photoUrl: string;
+  source?: 'USER_UPLOAD' | 'OWNER_UPLOAD' | 'SEED_WIKIMEDIA' | 'SEED_UNSPLASH';
+  isPrimary?: boolean;
+  isIllustrative?: boolean;
   caption?: string | null;
 }
 

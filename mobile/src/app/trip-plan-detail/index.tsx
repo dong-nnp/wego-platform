@@ -762,7 +762,7 @@ export default function TripPlanDetailScreen() {
                   const placeName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
                   const placeAddress = place.placeCache?.formattedAddress || place.aiDescription || place.note;
                   const isImageFailed = failedImageIds.has(place.id);
-                  const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl || (place.placeCache as any)?.primaryPhoto?.url;
+                  const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
                   const photoUrl = isImageFailed || !rawPhotoUrl
                     ? DEFAULT_PLACE_IMAGE
                     : rawPhotoUrl;

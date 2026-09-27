@@ -327,7 +327,6 @@ export default function CommunityPlanDetailScreen() {
                                 '';
                               const pPhoto =
                                 place.placeCache?.photos?.[0]?.photoUrl ||
-                                place.placeCache?.photos?.[0]?.url ||
                                 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=400&auto=format&fit=crop';
                               const timeStr = place.arrivalTime
                                 ? new Date(place.arrivalTime).toLocaleTimeString('vi-VN', {

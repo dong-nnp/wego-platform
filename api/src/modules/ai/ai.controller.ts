@@ -45,6 +45,39 @@ export class AiTripsController {
     private readonly aiConversationService: AiConversationService,
   ) {}
 
+  // ─── Photo Transform Helper ────────────────────────────────────────────────
+
+  private static readonly PHOTO_SOURCE_PRIORITY: Record<string, number> = {
+    USER_UPLOAD: 0,
+    OWNER_UPLOAD: 1,
+    SEED_WIKIMEDIA: 2,
+    SEED_UNSPLASH: 3,
+  };
+
+  /**
+   * Map raw Prisma PlacePhoto → mobile-friendly format (url → photoUrl).
+   * Ưu tiên: USER_UPLOAD > OWNER_UPLOAD > SEED_WIKIMEDIA > SEED_UNSPLASH.
+   */
+  private static mapPhotos(
+    photos: { id: number; url: string; source: string; isPrimary: boolean; isIllustrative: boolean }[],
+    limit = 3,
+  ) {
+    return [...photos]
+      .sort(
+        (a, b) =>
+          (AiTripsController.PHOTO_SOURCE_PRIORITY[a.source] ?? 99) -
+          (AiTripsController.PHOTO_SOURCE_PRIORITY[b.source] ?? 99),
+      )
+      .slice(0, limit)
+      .map((p) => ({
+        id: p.id,
+        photoUrl: p.url,
+        source: p.source,
+        isPrimary: p.isPrimary,
+        isIllustrative: p.isIllustrative,
+      }));
+  }
+
   // ─── generate-trip ──────────────────────────────────────────────────────────
 
   /**
@@ -142,8 +175,8 @@ export class AiTripsController {
                 placeCache: {
                   include: {
                     photos: {
-                      take: 3,
-                      orderBy: { isPrimary: 'desc' },
+                      take: 5,
+                      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
                     },
                   },
                 },
@@ -164,10 +197,25 @@ export class AiTripsController {
       },
     });
 
-    return {
+    // Transform photos: map url → photoUrl cho mobile, ưu tiên USER_UPLOAD
+    const transformedTrip = {
       ...trip,
       isOwner: trip.userId === userId,
+      days: trip.days.map((day) => ({
+        ...day,
+        places: day.places.map((place) => ({
+          ...place,
+          placeCache: place.placeCache
+            ? {
+                ...place.placeCache,
+                photos: AiTripsController.mapPhotos(place.placeCache.photos),
+              }
+            : null,
+        })),
+      })),
     };
+
+    return transformedTrip;
   }
 
   // ─── Helper ─────────────────────────────────────────────────────────────────
@@ -537,7 +585,7 @@ export class AiTripsController {
         },
         include: {
           placeCache: {
-            include: { photos: { take: 1 } },
+            include: { photos: { take: 5, orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }] } },
           },
         },
       });
@@ -545,7 +593,15 @@ export class AiTripsController {
       // Dồn giờ tự động cho các điểm từ vị trí chèn trở đi
       const cascadeRes = await cascadePlacesInDay(tx, dayId, targetIndex);
 
-      return { ...created, ...cascadeRes };
+      // Transform photos cho mobile
+      const transformedCreated = {
+        ...created,
+        placeCache: created.placeCache
+          ? { ...created.placeCache, photos: AiTripsController.mapPhotos(created.placeCache.photos, 1) }
+          : null,
+      };
+
+      return { ...transformedCreated, ...cascadeRes };
     });
   }
 
@@ -733,7 +789,7 @@ export class AiTripsController {
         data: dataToUpdate,
         include: {
           placeCache: {
-            include: { photos: { take: 1 } },
+            include: { photos: { take: 5, orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }] } },
           },
         },
       });
@@ -744,7 +800,15 @@ export class AiTripsController {
         overflowInfo = await cascadePlacesInDay(tx, place.tripDayId, place.orderIndex + 1);
       }
 
-      return { ...updated, ...overflowInfo };
+      // Transform photos cho mobile
+      const transformedUpdated = {
+        ...updated,
+        placeCache: updated.placeCache
+          ? { ...updated.placeCache, photos: AiTripsController.mapPhotos(updated.placeCache.photos, 1) }
+          : null,
+      };
+
+      return { ...transformedUpdated, ...overflowInfo };
     });
   }
 

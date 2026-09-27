@@ -159,7 +159,35 @@ export class CommunityService {
 
     return {
       ...this.toSummaryResponse(post, post.likes.length > 0),
-      trip: post.trip as any,
+      trip: post.trip
+        ? {
+            ...post.trip,
+            days: (post.trip as any).days?.map((day: any) => ({
+              ...day,
+              places: day.places?.map((place: any) => ({
+                ...place,
+                placeCache: place.placeCache
+                  ? {
+                      ...place.placeCache,
+                      photos: (place.placeCache.photos || [])
+                        .sort((a: any, b: any) => {
+                          const priority: Record<string, number> = { USER_UPLOAD: 0, OWNER_UPLOAD: 1, SEED_WIKIMEDIA: 2, SEED_UNSPLASH: 3 };
+                          return (priority[a.source] ?? 99) - (priority[b.source] ?? 99);
+                        })
+                        .slice(0, 3)
+                        .map((p: any) => ({
+                          id: p.id,
+                          photoUrl: p.url,
+                          source: p.source,
+                          isPrimary: p.isPrimary,
+                          isIllustrative: p.isIllustrative,
+                        })),
+                    }
+                  : null,
+              })),
+            })),
+          }
+        : null,
     };
   }
 

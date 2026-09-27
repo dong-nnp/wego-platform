@@ -1061,7 +1061,7 @@ export class AiConversationService {
               include: {
                 placeCache: {
                   include: {
-                    photos: { take: 1 },
+                    photos: { take: 5, orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }] },
                   },
                 },
               },
@@ -1070,6 +1070,29 @@ export class AiConversationService {
         },
       },
     });
+
+    // Transform photos: map url → photoUrl cho mobile
+    const PHOTO_PRIORITY: Record<string, number> = {
+      USER_UPLOAD: 0, OWNER_UPLOAD: 1, SEED_WIKIMEDIA: 2, SEED_UNSPLASH: 3,
+    };
+    const transformedTrip = {
+      ...updatedTrip,
+      days: updatedTrip.days.map((day) => ({
+        ...day,
+        places: day.places.map((place) => ({
+          ...place,
+          placeCache: place.placeCache
+            ? {
+                ...place.placeCache,
+                photos: [...place.placeCache.photos]
+                  .sort((a, b) => (PHOTO_PRIORITY[a.source] ?? 99) - (PHOTO_PRIORITY[b.source] ?? 99))
+                  .slice(0, 3)
+                  .map((p) => ({ id: p.id, photoUrl: p.url, source: p.source, isPrimary: p.isPrimary, isIllustrative: p.isIllustrative })),
+              }
+            : null,
+        })),
+      })),
+    };
 
     // Ghi nhận message thông báo trong conversation (nếu có conversationId)
     let createdMessage: any = null;
@@ -1092,7 +1115,7 @@ export class AiConversationService {
       editQuotaUsed: 1,
       freeAIEditLimit: updatedTrip.freeAIEditLimit,
       usedAIEditCount: updatedTrip.usedAIEditCount,
-      trip: updatedTrip,
+      trip: transformedTrip,
       message: createdMessage,
     };
   }
