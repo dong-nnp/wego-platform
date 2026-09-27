@@ -99,7 +99,7 @@ export default function WriteReviewScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       {/* Header */}
       <View style={styles.header}>
         <Pressable style={styles.backBtn} onPress={() => router.back()}>
@@ -176,21 +176,40 @@ export default function WriteReviewScreen() {
             <Text style={styles.spendingOptional}>Tùy chọn</Text>
           </View>
           <View style={styles.spendingGrid}>
-            {SPENDING_RANGES.map((item) => {
-              const active = spendingRange === item.id;
-              return (
-                <Pressable
-                  key={item.id}
-                  style={[styles.spendingChip, active && styles.spendingChipActive]}
-                  onPress={() => setSpendingRange((prev) => (prev === item.id ? null : item.id))}
-                  disabled={submitting}
-                >
-                  <Text style={[styles.spendingChipText, active && styles.spendingChipTextActive]}>
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            <View style={styles.spendingRow}>
+              {SPENDING_RANGES.slice(0, 2).map((item) => {
+                const active = spendingRange === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    style={[styles.spendingChip, active && styles.spendingChipActive]}
+                    onPress={() => setSpendingRange((prev) => (prev === item.id ? null : item.id))}
+                    disabled={submitting}
+                  >
+                    <Text style={[styles.spendingChipText, active && styles.spendingChipTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <View style={styles.spendingRow}>
+              {SPENDING_RANGES.slice(2, 4).map((item) => {
+                const active = spendingRange === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    style={[styles.spendingChip, active && styles.spendingChipActive]}
+                    onPress={() => setSpendingRange((prev) => (prev === item.id ? null : item.id))}
+                    disabled={submitting}
+                  >
+                    <Text style={[styles.spendingChipText, active && styles.spendingChipTextActive]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         </View>
 
@@ -280,6 +299,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: Spacing.md,
     gap: Spacing.md,
+    paddingBottom: 40,
   },
   restaurantCard: {
     flexDirection: 'row',
@@ -445,18 +465,19 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
   },
   spendingGrid: {
+    gap: 8,
+  },
+  spendingRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
   },
   spendingChip: {
     flex: 1,
-    minWidth: '45%',
     backgroundColor: '#F8FAFC',
     borderRadius: BorderRadius.sm,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingVertical: 10,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
