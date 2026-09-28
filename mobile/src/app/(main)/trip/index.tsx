@@ -28,8 +28,69 @@ import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.typ
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import {
   TRAVEL_NEEDS,
-  TRAVEL_STYLES,
+  TRAVEL_COMPANIONS,
+  TRANSPORTATION_OPTIONS,
 } from './data';
+
+function formatDisplayDate(dateStr: string): string {
+  try {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      const days = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+      const dayName = days[d.getDay()];
+      return `${dayName}, ${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return dateStr;
+  } catch {
+    return dateStr;
+  }
+}
+
+function getTodayStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function getRelativeDateStr(daysOffset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getCalendarMonthTitle(monthOffset: number): string {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + monthOffset);
+  return `Tháng ${d.getMonth() + 1}, ${d.getFullYear()}`;
+}
+
+function getCalendarDays(monthOffset: number): Array<{ dayNum?: number; dateStr?: string; isToday?: boolean; isPast?: boolean }> {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const d = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  const year = d.getFullYear();
+  const month = d.getMonth();
+
+  const firstDay = (d.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const cells: Array<{ dayNum?: number; dateStr?: string; isToday?: boolean; isPast?: boolean }> = [];
+
+  for (let i = 0; i < firstDay; i++) {
+    cells.push({});
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const isPast = dateStr < todayStr;
+    const isToday = dateStr === todayStr;
+    cells.push({ dayNum: day, dateStr, isToday, isPast });
+  }
+
+  return cells;
+}
 
 export interface SelectedTripPlace {
   id: string | number;
@@ -66,12 +127,18 @@ export default function TripScreen() {
   // --- CREATE TRIP STATE ---
   const [tripName, setTripName] = useState('');
   const [numberOfDays, setNumberOfDays] = useState(3);
-  const [startDateStr, setStartDateStr] = useState(new Date().toISOString().split('T')[0]);
+  const [startDateStr, setStartDateStr] = useState(getTodayStr());
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [calendarMonthOffset, setCalendarMonthOffset] = useState(0);
   const [peopleCount, setPeopleCount] = useState(2);
   const [budget, setBudget] = useState(10); // 10 Million VNĐ
   const [selectedPlaces, setSelectedPlaces] = useState<SelectedTripPlace[]>([]);
   const [selectedNeeds, setSelectedNeeds] = useState<string[]>(['sightseeing', 'dining']);
-  const [selectedStyles, setSelectedStyles] = useState<string[]>(['explore', 'relax']);
+  const [selectedCompanion, setSelectedCompanion] = useState<string>('COUPLE');
+  const [selectedTransports, setSelectedTransports] = useState<string[]>(['PLANE']);
+  const [arrivalTime, setArrivalTime] = useState('');
+  const [returnDepartureTime, setReturnDepartureTime] = useState('');
+  const [showAdvancedTimes, setShowAdvancedTimes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Search Places Modal state
@@ -116,32 +183,26 @@ export default function TripScreen() {
           comp.includes('vợ chồng') ||
           comp.includes('couple')
         ) {
-          setSelectedStyles(['couple']);
+          setSelectedCompanion('COUPLE');
         } else if (
           comp.includes('gia đình') ||
           comp.includes('con') ||
           comp.includes('family')
         ) {
-          setSelectedStyles(['family']);
+          setSelectedCompanion('FAMILY');
         } else if (
           comp.includes('bạn') ||
           comp.includes('nhóm') ||
           comp.includes('friends') ||
           comp.includes('group')
         ) {
-          setSelectedStyles(['relax']);
+          setSelectedCompanion('FRIENDS');
         } else if (
           comp.includes('một mình') ||
           comp.includes('đơn') ||
           comp.includes('solo')
         ) {
-          setSelectedStyles(['explore']);
-        } else if (
-          comp.includes('công tác') ||
-          comp.includes('luxury') ||
-          comp.includes('business')
-        ) {
-          setSelectedStyles(['luxury']);
+          setSelectedCompanion('SOLO');
         }
       }
       if (params.interests) {
@@ -367,9 +428,11 @@ export default function TripScreen() {
     );
   };
 
-  const toggleStyle = (id: string) => {
-    setSelectedStyles((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+  const toggleTransport = (id: string) => {
+    setSelectedTransports((prev) =>
+      prev.includes(id)
+        ? (prev.length > 1 ? prev.filter((item) => item !== id) : prev)
+        : [...prev, id]
     );
   };
 
@@ -458,13 +521,12 @@ export default function TripScreen() {
     setIsSubmitting(true);
     try {
       const companionMap: Record<string, string> = {
-        family: 'Gia đình',
-        couple: 'Cặp đôi',
-        relax: 'Bạn bè',
-        explore: 'Một mình',
-        luxury: 'Công tác',
+        SOLO: 'Đi một mình',
+        COUPLE: 'Cặp đôi',
+        FAMILY: 'Gia đình',
+        FRIENDS: 'Bạn bè',
       };
-      const companion = selectedStyles[0] ? companionMap[selectedStyles[0]] || 'Bạn bè' : 'Bạn bè';
+      const companion = companionMap[selectedCompanion] || selectedCompanion || 'Cặp đôi';
 
       const selectedInterests = selectedNeeds.map((n) => {
         const item = TRAVEL_NEEDS.find((tn) => tn.id === n);
@@ -482,6 +544,9 @@ export default function TripScreen() {
         numberOfPeople: peopleCount,
         budget: budget * 1000000,
         travelCompanion: companion,
+        transportations: selectedTransports.length > 0 ? selectedTransports : undefined,
+        arrivalTime: arrivalTime.trim() || undefined,
+        returnDepartureTime: returnDepartureTime.trim() || undefined,
         interests: selectedInterests,
         selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds : undefined,
       });
@@ -900,6 +965,55 @@ export default function TripScreen() {
                 </View>
               </View>
             </View>
+
+            {/* Ngày khởi hành */}
+            <View style={[styles.formGroup, { marginTop: 12 }]}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                <Text style={styles.label}>Ngày khởi hành</Text>
+                <Text style={{ fontSize: 11, color: '#0052B4', fontWeight: '600' }}>
+                  {formatDisplayDate(startDateStr)}
+                </Text>
+              </View>
+
+              <View style={styles.quickDateRow}>
+                {[
+                  { label: 'Hôm nay', offset: 0 },
+                  { label: 'Ngày mai', offset: 1 },
+                  { label: 'Cuối tuần', isWeekend: true },
+                  { label: 'Tuần sau', offset: 7 },
+                ].map((item, idx) => {
+                  let targetStr = '';
+                  if (item.isWeekend) {
+                    const d = new Date();
+                    const day = d.getDay();
+                    const diff = day === 6 ? 7 : (6 - day);
+                    d.setDate(d.getDate() + diff);
+                    targetStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                  } else {
+                    targetStr = getRelativeDateStr(item.offset || 0);
+                  }
+                  const isActive = startDateStr === targetStr;
+                  return (
+                    <Pressable
+                      key={idx}
+                      style={[styles.quickDateChip, isActive && styles.quickDateChipActive]}
+                      onPress={() => setStartDateStr(targetStr)}
+                    >
+                      <Text style={[styles.quickDateChipText, isActive && styles.quickDateChipTextActive]}>
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  style={[styles.quickDateChip, styles.customDateBtn]}
+                  onPress={() => setShowDatePicker(true)}
+                >
+                  <Ionicons name="calendar-outline" size={12} color="#0052B4" />
+                  <Text style={[styles.quickDateChipText, { color: '#0052B4' }]}>Chọn ngày</Text>
+                </Pressable>
+              </View>
+            </View>
           </View>
 
           {/* Selected Places */}
@@ -1010,23 +1124,23 @@ export default function TripScreen() {
             </View>
           </View>
 
-          {/* 2. Phong cách du lịch */}
+          {/* 2. Đối tượng đồng hành */}
           <View style={styles.cardSection}>
             <Text style={styles.cardSectionTitle}>Đối tượng đồng hành</Text>
             <View style={styles.stylesWrap}>
-              {TRAVEL_STYLES.map((styleItem) => {
-                const selected = selectedStyles.includes(styleItem.id);
+              {TRAVEL_COMPANIONS.map((item) => {
+                const selected = selectedCompanion === item.id;
                 return (
                   <Pressable
-                    key={styleItem.id}
+                    key={item.id}
                     style={[
                       styles.styleChip,
                       selected && styles.styleChipSelected,
                     ]}
-                    onPress={() => toggleStyle(styleItem.id)}
+                    onPress={() => setSelectedCompanion(item.id)}
                   >
                     <Ionicons
-                      name={styleItem.icon}
+                      name={item.icon}
                       size={15}
                       color={selected ? '#FFFFFF' : '#475569'}
                       style={{ marginRight: 5 }}
@@ -1037,12 +1151,129 @@ export default function TripScreen() {
                         selected && styles.styleChipTextSelected,
                       ]}
                     >
-                      {styleItem.label}
+                      {item.label}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
+          </View>
+
+          {/* 2b. Phương tiện di chuyển */}
+          <View style={styles.cardSection}>
+            <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
+            <View style={styles.stylesWrap}>
+              {TRANSPORTATION_OPTIONS.map((item) => {
+                const selected = selectedTransports.includes(item.id);
+                return (
+                  <Pressable
+                    key={item.id}
+                    style={[
+                      styles.styleChip,
+                      selected && styles.styleChipSelected,
+                    ]}
+                    onPress={() => toggleTransport(item.id)}
+                  >
+                    <Ionicons
+                      name={item.icon}
+                      size={15}
+                      color={selected ? '#FFFFFF' : '#475569'}
+                      style={{ marginRight: 5 }}
+                    />
+                    <Text
+                      style={[
+                        styles.styleChipText,
+                        selected && styles.styleChipTextSelected,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 2c. Giờ đến & Giờ về (Tùy chọn nâng cao) */}
+          <View style={styles.cardSection}>
+            <Pressable
+              style={styles.advancedHeader}
+              onPress={() => setShowAdvancedTimes((prev) => !prev)}
+            >
+              <View style={{ flex: 1 }}>
+                <View style={styles.advancedTitleRow}>
+                  <Ionicons name="time" size={17} color="#0052B4" />
+                  <Text style={styles.cardSectionTitle}>Khung giờ di chuyển (Tùy chọn)</Text>
+                </View>
+                <Text style={styles.advancedSubtitle}>
+                  {arrivalTime || returnDepartureTime
+                    ? `Đến: ${arrivalTime || 'Linh hoạt'} • Về: ${returnDepartureTime || 'Linh hoạt'}`
+                    : 'Căn chỉnh giờ đến & về để AI xếp lịch tối ưu'}
+                </Text>
+              </View>
+              <Ionicons
+                name={showAdvancedTimes ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color="#64748B"
+              />
+            </Pressable>
+
+            {showAdvancedTimes && (
+              <View style={styles.advancedTimeContent}>
+                <View style={styles.timeInputsRow}>
+                  <View style={styles.timeCol}>
+                    <Text style={styles.timeLabel}>Giờ đến (Ngày 1)</Text>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={arrivalTime}
+                      onChangeText={setArrivalTime}
+                      placeholder="VD: 10:30"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <View style={styles.quickTimeRow}>
+                      {['08:00', '10:30', '13:00'].map((t) => (
+                        <Pressable
+                          key={t}
+                          style={[styles.quickTimeChip, arrivalTime === t && styles.quickTimeChipActive]}
+                          onPress={() => setArrivalTime(arrivalTime === t ? '' : t)}
+                        >
+                          <Text style={[styles.quickTimeText, arrivalTime === t && styles.quickTimeTextActive]}>
+                            {t}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+
+                  <View style={styles.timeCol}>
+                    <Text style={styles.timeLabel}>Giờ về (Ngày cuối)</Text>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={returnDepartureTime}
+                      onChangeText={setReturnDepartureTime}
+                      placeholder="VD: 16:00"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <View style={styles.quickTimeRow}>
+                      {['14:00', '16:00', '19:00'].map((t) => (
+                        <Pressable
+                          key={t}
+                          style={[styles.quickTimeChip, returnDepartureTime === t && styles.quickTimeChipActive]}
+                          onPress={() => setReturnDepartureTime(returnDepartureTime === t ? '' : t)}
+                        >
+                          <Text style={[styles.quickTimeText, returnDepartureTime === t && styles.quickTimeTextActive]}>
+                            {t}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                </View>
+                <Text style={styles.timeHint}>
+                  ⚡ AI sẽ tự động bỏ bữa ăn nếu bạn đến muộn và kết thúc ngày cuối sớm hơn giờ về.
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* 3. Ngân sách dự kiến */}
@@ -1241,6 +1472,89 @@ export default function TripScreen() {
             </Pressable>
           </View>
         </SafeAreaView>
+      </Modal>
+
+      {/* Date Picker Modal */}
+      <Modal
+        visible={showDatePicker}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowDatePicker(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setShowDatePicker(false)}
+        >
+          <Pressable style={styles.calendarModalContent} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.calendarHeader}>
+              <Pressable
+                onPress={() => setCalendarMonthOffset((m) => Math.max(0, m - 1))}
+                disabled={calendarMonthOffset === 0}
+                style={[styles.calendarNavBtn, calendarMonthOffset === 0 && { opacity: 0.3 }]}
+              >
+                <Ionicons name="chevron-back" size={18} color="#0052B4" />
+              </Pressable>
+              <Text style={styles.calendarMonthTitle}>
+                {getCalendarMonthTitle(calendarMonthOffset)}
+              </Text>
+              <Pressable
+                onPress={() => setCalendarMonthOffset((m) => Math.min(11, m + 1))}
+                style={styles.calendarNavBtn}
+              >
+                <Ionicons name="chevron-forward" size={18} color="#0052B4" />
+              </Pressable>
+            </View>
+
+            <View style={styles.calendarWeekDaysRow}>
+              {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
+                <Text key={d} style={styles.calendarWeekDayText}>{d}</Text>
+              ))}
+            </View>
+
+            <View style={styles.calendarDaysGrid}>
+              {getCalendarDays(calendarMonthOffset).map((dayObj, i) => {
+                if (!dayObj.dateStr) {
+                  return <View key={i} style={styles.calendarDayCell} />;
+                }
+                const isSelected = startDateStr === dayObj.dateStr;
+                const isPast = dayObj.isPast;
+
+                return (
+                  <Pressable
+                    key={i}
+                    disabled={isPast}
+                    style={[
+                      styles.calendarDayCell,
+                      isSelected && styles.calendarDayCellSelected,
+                      isPast && { opacity: 0.25 },
+                    ]}
+                    onPress={() => {
+                      setStartDateStr(dayObj.dateStr!);
+                      setShowDatePicker(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.calendarDayText,
+                        isSelected && styles.calendarDayTextSelected,
+                        dayObj.isToday && !isSelected && { color: '#0052B4', fontWeight: '700' },
+                      ]}
+                    >
+                      {dayObj.dayNum}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              style={styles.calendarCloseBtn}
+              onPress={() => setShowDatePicker(false)}
+            >
+              <Text style={styles.calendarCloseBtnText}>Đóng</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );
@@ -1853,5 +2167,193 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  quickDateRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  quickDateChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  quickDateChipActive: {
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
+  },
+  quickDateChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  quickDateChipTextActive: {
+    color: '#FFFFFF',
+  },
+  customDateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  advancedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 2,
+  },
+  advancedTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  advancedSubtitle: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  advancedTimeContent: {
+    marginTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 10,
+  },
+  timeInputsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  timeCol: {
+    flex: 1,
+  },
+  timeLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+    marginBottom: 4,
+  },
+  timeInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: '#0F172A',
+    backgroundColor: '#F8FAFC',
+  },
+  quickTimeRow: {
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: 6,
+  },
+  quickTimeChip: {
+    paddingVertical: 3,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  quickTimeChipActive: {
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
+  },
+  quickTimeText: {
+    fontSize: 10,
+    color: '#475569',
+    fontWeight: '600',
+  },
+  quickTimeTextActive: {
+    color: '#FFFFFF',
+  },
+  timeHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 8,
+    fontStyle: 'italic',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  calendarModalContent: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: Spacing.md,
+    ...Shadow.card,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  calendarNavBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+  },
+  calendarMonthTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  calendarWeekDaysRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 8,
+  },
+  calendarWeekDayText: {
+    width: 38,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  calendarDaysGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarDayCell: {
+    width: '14.28%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 2,
+    borderRadius: 19,
+  },
+  calendarDayCellSelected: {
+    backgroundColor: Colors.blue500,
+  },
+  calendarDayText: {
+    fontSize: 13,
+    color: '#0F172A',
+    fontWeight: '500',
+  },
+  calendarDayTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  calendarCloseBtn: {
+    marginTop: 12,
+    alignItems: 'center',
+    paddingVertical: 10,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+  },
+  calendarCloseBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
   },
 });
