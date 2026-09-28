@@ -368,6 +368,10 @@ export default function TripPlanDetailScreen() {
 
   const handleDeletePlace = (placeId: number, placeName: string) => {
     if (!trip) return;
+    if (!trip.isOwner) {
+      Alert.alert('Thông báo', 'Chỉ chủ kế hoạch mới có quyền xóa địa điểm khỏi lịch trình.');
+      return;
+    }
     Alert.alert('Xóa địa điểm', `Bạn có chắc muốn xóa "${placeName}" khỏi lịch trình?`, [
       { text: 'Hủy', style: 'cancel' },
       {
@@ -380,7 +384,12 @@ export default function TripPlanDetailScreen() {
             setTrip(fresh);
             Alert.alert('Thành công', 'Đã xóa địa điểm khỏi lịch trình.');
           } catch (err: any) {
-            Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa địa điểm.');
+            const errorMsg =
+              err?.body?.message ||
+              err?.message ||
+              err?.response?.data?.message ||
+              'Không thể xóa địa điểm.';
+            Alert.alert('Không thể xóa', typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
           }
         },
       },
@@ -809,22 +818,24 @@ export default function TripPlanDetailScreen() {
                             </Text>
                           </View>
 
-                          <Pressable
-                            style={styles.itemMenuBtn}
-                            onPress={() =>
-                              Alert.alert('Tùy chọn', placeName, [
-                                {
-                                  text: 'Xóa địa điểm',
-                                  style: 'destructive',
-                                  onPress: () => handleDeletePlace(place.id, placeName),
-                                },
-                                { text: 'Đóng', style: 'cancel' },
-                              ])
-                            }
-                            hitSlop={8}
-                          >
-                            <Ionicons name="ellipsis-vertical" size={16} color="#94A3B8" />
-                          </Pressable>
+                          {trip.isOwner && (
+                            <Pressable
+                              style={styles.itemMenuBtn}
+                              onPress={() =>
+                                Alert.alert('Tùy chọn', placeName, [
+                                  {
+                                    text: 'Xóa địa điểm',
+                                    style: 'destructive',
+                                    onPress: () => handleDeletePlace(place.id, placeName),
+                                  },
+                                  { text: 'Đóng', style: 'cancel' },
+                                ])
+                              }
+                              hitSlop={8}
+                            >
+                              <Ionicons name="ellipsis-vertical" size={16} color="#94A3B8" />
+                            </Pressable>
+                          )}
                         </View>
 
                         <Pressable
