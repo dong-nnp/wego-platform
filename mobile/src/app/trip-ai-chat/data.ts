@@ -7,11 +7,12 @@ export interface SuggestionChip {
 }
 
 export const TRIP_EDIT_SUGGESTIONS: SuggestionChip[] = [
-  { id: '1', label: 'Thêm quán cà phê view hoàng hôn', icon: 'cafe-outline' },
-  { id: '2', label: 'Đổi quán ăn thành đặc sản địa phương', icon: 'restaurant-outline' },
-  { id: '3', label: 'Tối ưu chi phí tiết kiệm hơn', icon: 'wallet-outline' },
-  { id: '4', label: 'Thêm điểm check-in chụp ảnh đẹp', icon: 'camera-outline' },
-  { id: '5', label: 'Giảm bớt thời gian di chuyển', icon: 'navigate-outline' },
+  { id: '1', label: 'Lịch trình hơi dày, bỏ bớt điểm cho đỡ mệt', icon: 'leaf-outline' },
+  { id: '2', label: 'Gợi ý các phương án khác cho Ngày 2', icon: 'swap-horizontal-outline' },
+  { id: '3', label: 'Đổi quán ăn thành đặc sản địa phương', icon: 'restaurant-outline' },
+  { id: '4', label: 'Sắp xếp lại thứ tự điểm đi cho tiện đường', icon: 'navigate-outline' },
+  { id: '5', label: 'Thêm quán cafe view đẹp chiều Ngày 1', icon: 'cafe-outline' },
+  { id: '6', label: 'Tối ưu ngân sách chuyến đi tiết kiệm hơn', icon: 'wallet-outline' },
 ];
 
 export default function RouteIgnore() {
