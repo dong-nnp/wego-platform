@@ -67,7 +67,7 @@ export const aiApi = {
     tripId: number,
     dto: {
       conversationId?: number;
-      suggestions: Array<{
+      suggestions: {
         title: string;
         placeCacheId?: number;
         googlePlaceId?: string;
@@ -78,7 +78,7 @@ export const aiApi = {
         description?: string;
         price?: string;
         duration?: number;
-      }>;
+      }[];
     }
   ): Promise<{
     success: boolean;

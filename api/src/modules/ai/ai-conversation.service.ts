@@ -21,20 +21,26 @@ function buildIntentAnalysisPrompt(
   return [
     {
       role: 'system',
-      content: `Bạn là trợ lý phân tích intent chat du lịch. Nhiệm vụ: xác định xem người dùng có đang hỏi về địa điểm cụ thể không.
+      content: `Bạn là trợ lý phân tích intent cho WeGo — nền tảng du lịch Việt Nam.
+Nhiệm vụ: Phân loại ý định của người dùng và xác định xem có liên quan đến du lịch hay không.
 
 LUÔN trả về JSON:
 {
-  "needsPlaces": boolean,         // true nếu user hỏi về quán ăn, cafe, điểm tham quan, khách sạn...
-  "queries": string[],            // 2-3 search queries cho Google Places (chỉ khi needsPlaces=true)
+  "isOffTopic": boolean,          // true NẾU người dùng hỏi các chủ đề hoàn toàn KHÔNG liên quan đến du lịch (ví dụ: viết code lập trình, giải toán, chính trị, y tế chuyên sâu, tài chính chứng khoán, dịch tài liệu học thuật...). false nếu chào hỏi xã giao hoặc hỏi bất cứ điều gì liên quan đến du lịch, điểm đến, chuyến đi, ẩm thực, văn hóa, thời tiết du lịch, hành lý, trang phục đi chơi, visa, đổi tiền...
+  "needsPlaces": boolean,         // true nếu user hỏi về quán ăn, cafe, điểm tham quan, khách sạn, check-in... (chỉ xét khi isOffTopic=false)
+  "queries": string[],            // 2-3 search queries cho Google Places (chỉ khi needsPlaces=true và isOffTopic=false)
   "destination": string | null,   // thành phố/vùng nếu xác định được
-  "directAnswer": boolean         // true nếu câu hỏi chung không cần place cụ thể
+  "directAnswer": boolean         // true nếu câu hỏi chung/tư vấn/chào hỏi không cần danh sách place cụ thể
 }
 
 VÍ DỤ:
-- "Quán cafe view đẹp ở Đà Lạt?" → needsPlaces=true, queries=["cafe view đẹp Đà Lạt", "quán cà phê Đà Lạt"]
-- "Nên đi biển hay núi tháng 8?" → needsPlaces=false, directAnswer=true
-- "Cho mình gợi ý chỗ ăn sáng Sài Gòn" → needsPlaces=true, queries=["quán ăn sáng ngon Sài Gòn"]`,
+- "Quán cafe view đẹp ở Đà Lạt?" → isOffTopic=false, needsPlaces=true, queries=["cafe view đẹp Đà Lạt", "quán cà phê Đà Lạt"]
+- "Nên đi biển hay núi tháng 8?" → isOffTopic=false, needsPlaces=false, directAnswer=true
+- "Chào bạn / Bạn là ai?" → isOffTopic=false, needsPlaces=false, directAnswer=true
+- "Đi Sa Pa tháng 11 cần chuẩn bị quần áo gì?" → isOffTopic=false, needsPlaces=false, directAnswer=true
+- "Kinh nghiệm đổi tiền và chuẩn bị thuốc men khi đi du lịch?" → isOffTopic=false, needsPlaces=false, directAnswer=true
+- "Viết hàm Python tính số Fibonacci" → isOffTopic=true, needsPlaces=false, directAnswer=false
+- "Giải phương trình bậc hai x^2 - 4x + 3 = 0" → isOffTopic=true, needsPlaces=false, directAnswer=false`,
     },
     ...chatHistory,
     { role: 'user', content: userMessage },
@@ -47,6 +53,7 @@ function buildFreeChatWithPlacesPrompt(
   chatHistory: ChatMessage[],
   userMessage: string,
   realPlaces: Array<{ name: string; types: string | null; googleRating: any; formattedAddress: string }>,
+  userPreferences?: { interests?: string[]; travelStyles?: string[] },
 ): ChatMessage[] {
   const placeContext = realPlaces
     .map(
@@ -55,6 +62,11 @@ function buildFreeChatWithPlacesPrompt(
     )
     .join('\n');
 
+  const prefNote =
+    userPreferences && (userPreferences.interests?.length || userPreferences.travelStyles?.length)
+      ? `\nCÁ NHÂN HÓA (CHỈ THAM KHẢO KHI CÂU HỎI MANG TÍNH MỞ):\n- Sở thích đã lưu: [${(userPreferences.interests ?? []).join(', ')}].\n- Phong cách: [${(userPreferences.travelStyles ?? []).join(', ')}].\n- NGUYÊN TẮC BẮT BUỘC: Ưu tiên trả lời đúng câu hỏi hiện tại. KHÔNG tự ý chèn thêm quán ăn/quán cafe nếu người dùng chỉ hỏi về điểm tham quan/bảo tàng/thiên nhiên.`
+      : '';
+
   return [
     {
       role: 'system',
@@ -62,13 +74,14 @@ function buildFreeChatWithPlacesPrompt(
 
 PHONG CÁCH TRẢ LỜI:
 - Ngắn gọn, trọng tâm. Tối đa 3-4 đoạn ngắn.
-- Dùng emoji vừa phải 🍌✈️🍜 để thân thiện.
+- Dùng emoji vừa phải ✈️🍜🏖️ để thân thiện.
 
 QUAN TRỌNG — ĐỊA ĐIỂM:
 - CHỈ ĐƯỢC gợi ý địa điểm từ DANH SÁCH BÊN DƯỚI.
 - KHÔNG ĐƯỢC bịa thêm địa điểm ngoài danh sách.
 - Gọi tên CHÍNH XÁC như trong danh sách.
 - Kèm mẹo thực tế (giờ mở cửa, giá vé, tip) nếu có thể.
+${prefNote}
 
 DANH SÁCH ĐỊA ĐIỂM (đã xác minh trên Google Maps):
 ${placeContext}
@@ -87,14 +100,19 @@ GIỚI HẠN:
 function buildDirectAnswerPrompt(
   chatHistory: ChatMessage[],
   userMessage: string,
+  userPreferences?: { interests?: string[]; travelStyles?: string[] },
 ): ChatMessage[] {
+  const prefNote =
+    userPreferences && (userPreferences.interests?.length || userPreferences.travelStyles?.length)
+      ? `\nSở thích tham khảo: [${(userPreferences.interests ?? []).join(', ')}], phong cách: [${(userPreferences.travelStyles ?? []).join(', ')}]. Chỉ dùng nếu câu hỏi mang tính gợi ý mở.`
+      : '';
+
   return [
     {
       role: 'system',
       content: `Bạn là WeGo AI — trợ lý du lịch Việt Nam.
 Trả lời ngắn gọn, thân thiện. Không gợi ý địa điểm cụ thể trừ khi đã được cung cấp danh sách.
-Nếu user hỏi ngoài du lịch → từ chối lịch sự.
-Nếu user muốn lên kế hoạch → gợi ý tạo lịch trình.`,
+Nếu user muốn lên kế hoạch → gợi ý tiếp tục tạo lịch trình.${prefNote}`,
     },
     ...chatHistory,
     { role: 'user', content: userMessage },
@@ -718,21 +736,52 @@ export class AiConversationService {
         content: m.content,
       }));
 
-    // Step 1: Phân tích intent
-    const intentRaw = await this.groqService.jsonCompletion(
+    // Tải sở thích người dùng để cá nhân hóa chuẩn xác (Intent First)
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { interests: true, travelStyles: true },
+    });
+    const userPreferences = user
+      ? { interests: user.interests ?? [], travelStyles: user.travelStyles ?? [] }
+      : undefined;
+
+    // Step 1: Phân tích intent (dùng chatCompletion để lấy usage token)
+    const intentStartTime = Date.now();
+    const intentResponse = await this.groqService.chatCompletion(
       buildIntentAnalysisPrompt(chatHistory, userMessage),
-      0.3,
+      { temperature: 0.3, jsonMode: true, maxTokens: 600 },
     );
+    const intentRaw = this.groqService.parseJsonResponse(intentResponse.content);
     const intent = intentRaw as {
+      isOffTopic?: boolean;
       needsPlaces: boolean;
       queries?: string[];
       destination?: string | null;
       directAnswer?: boolean;
     };
 
+    let totalInputTokens = intentResponse.usage.prompt_tokens;
+    let totalOutputTokens = intentResponse.usage.completion_tokens;
+
+    // Task 1.6: Topic Guardrail & Early Cutoff (ngắt sớm khi hỏi ngoài lề)
+    if (intent.isOffTopic) {
+      const offTopicResponseTime = Date.now() - intentStartTime;
+      return this.prisma.message.create({
+        data: {
+          conversationId: conversation.id,
+          sender: 'AI',
+          content:
+            'Dạ, mình là WeGo AI — trợ lý chuyên về du lịch và trải nghiệm tại Việt Nam. Mình chỉ có thể hỗ trợ bạn tìm điểm đến, quán ăn ngon, cafe đẹp và gợi ý lịch trình thôi ạ! Bạn có đang ấp ủ chuyến đi nào sắp tới không? 🎒✈️',
+          model: 'rule-guardrail',
+          inputTokens: totalInputTokens,
+          outputTokens: totalOutputTokens,
+          responseTime: offTopicResponseTime,
+        },
+      });
+    }
+
     let realPlaces: Array<{ id: number; googlePlaceId: string; name: string; types: string | null; googleRating: any; formattedAddress: string }> = [];
     let aiContent: string;
-    let usage = { prompt_tokens: 0, completion_tokens: 0 };
     let model = '';
     let responseTimeMs = 0;
 
@@ -756,36 +805,90 @@ export class AiConversationService {
       }
       realPlaces = Array.from(placeMap.values()).slice(0, 8);
 
-      // Step 2: Viết response với địa điểm thật
+      // Step 2: Viết response với địa điểm thật (Task 1.4: maxTokens: 800)
       const groqResponse = await this.groqService.chatCompletion(
-        buildFreeChatWithPlacesPrompt(chatHistory, userMessage, realPlaces),
-        { temperature: 0.7 },
+        buildFreeChatWithPlacesPrompt(chatHistory, userMessage, realPlaces, userPreferences),
+        { temperature: 0.7, maxTokens: 800 },
       );
       aiContent = groqResponse.content;
-      usage = groqResponse.usage;
+      totalInputTokens += groqResponse.usage.prompt_tokens;
+      totalOutputTokens += groqResponse.usage.completion_tokens;
       model = groqResponse.model;
-      responseTimeMs = groqResponse.responseTimeMs;
+      responseTimeMs = groqResponse.responseTimeMs + intentResponse.responseTimeMs;
     } else {
-      // Fallback: trả lời trực tiếp
+      // Fallback: trả lời trực tiếp (Task 1.4: maxTokens: 800)
       const groqResponse = await this.groqService.chatCompletion(
-        buildDirectAnswerPrompt(chatHistory, userMessage),
-        { temperature: 0.7 },
+        buildDirectAnswerPrompt(chatHistory, userMessage, userPreferences),
+        { temperature: 0.7, maxTokens: 800 },
       );
       aiContent = groqResponse.content;
-      usage = groqResponse.usage;
+      totalInputTokens += groqResponse.usage.prompt_tokens;
+      totalOutputTokens += groqResponse.usage.completion_tokens;
       model = groqResponse.model;
-      responseTimeMs = groqResponse.responseTimeMs;
+      responseTimeMs = groqResponse.responseTimeMs + intentResponse.responseTimeMs;
     }
 
-    // suggestedPlaces chỉ lưu địa điểm từ Google Places thật (có placeCacheId thật)
-    const suggestedPlaces =
-      realPlaces.length > 0
-        ? realPlaces.map((p) => ({
-            placeCacheId: p.id,
-            googlePlaceId: p.googlePlaceId,
-            name: p.name,
-          }))
-        : undefined;
+    // suggestedPlaces lấy từ Google Places thật, kèm rating nội bộ WEGO và ảnh
+    let suggestedPlaces: Array<{
+      placeCacheId: number;
+      googlePlaceId: string;
+      name: string;
+      formattedAddress?: string;
+      photoUrl?: string;
+      wegoRating: number | null;
+      wegoReviewCount: number;
+    }> | undefined = undefined;
+
+    if (realPlaces.length > 0) {
+      const placeCacheIds = realPlaces.map((p) => p.id);
+
+      // Batch query WEGO reviews và ảnh cho các địa điểm được gợi ý
+      const [reviewsData, photosData] = await Promise.all([
+        this.prisma.placeReview.groupBy({
+          by: ['placeCacheId'],
+          where: {
+            placeCacheId: { in: placeCacheIds },
+            status: 'ACTIVE',
+          },
+          _avg: { rating: true },
+          _count: { rating: true },
+        }),
+        this.prisma.placePhoto.findMany({
+          where: {
+            placeCacheId: { in: placeCacheIds },
+          },
+          orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
+        }),
+      ]);
+
+      const reviewMap = new Map<number, { wegoRating: number | null; wegoReviewCount: number }>();
+      for (const r of reviewsData) {
+        reviewMap.set(r.placeCacheId, {
+          wegoRating: r._avg.rating ? Number(Number(r._avg.rating).toFixed(1)) : null,
+          wegoReviewCount: r._count.rating || 0,
+        });
+      }
+
+      const photoMap = new Map<number, string>();
+      for (const p of photosData) {
+        if (!photoMap.has(p.placeCacheId)) {
+          photoMap.set(p.placeCacheId, p.url);
+        }
+      }
+
+      suggestedPlaces = realPlaces.map((p) => {
+        const rev = reviewMap.get(p.id);
+        return {
+          placeCacheId: p.id,
+          googlePlaceId: p.googlePlaceId,
+          name: p.name,
+          formattedAddress: p.formattedAddress || undefined,
+          photoUrl: photoMap.get(p.id) || undefined,
+          wegoRating: rev?.wegoRating ?? null,
+          wegoReviewCount: rev?.wegoReviewCount ?? 0,
+        };
+      });
+    }
 
     return this.prisma.message.create({
       data: {
@@ -793,8 +896,8 @@ export class AiConversationService {
         sender: 'AI',
         content: aiContent,
         suggestedPlaces: suggestedPlaces ?? undefined,
-        inputTokens: usage.prompt_tokens,
-        outputTokens: usage.completion_tokens,
+        inputTokens: totalInputTokens,
+        outputTokens: totalOutputTokens,
         model,
         responseTime: responseTimeMs,
       },

@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,6 +22,13 @@ import { router } from '@/lib/navigation';
 import { FontSize, Spacing } from '@/lib/theme';
 import type { ConversationMessageItem } from '@/lib/types/api.types';
 import { SUGGESTION_CARDS, type ChatSuggestion } from './data';
+import {
+  ChatBubbleContent,
+  PlaceCardList,
+  QuickActionChips,
+  type PlaceCardItem,
+  type ActionChipItem,
+} from '@/features/ai/components';
 
 export default function ChatScreen() {
   const insets = useSafeAreaInsets();
@@ -35,6 +42,7 @@ export default function ChatScreen() {
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState('');
   const [buildingTrip, setBuildingTrip] = useState(false);
+  const [selectedPlaceIds, setSelectedPlaceIds] = useState<number[]>([]);
   const scrollRef = useRef<ScrollView>(null);
 
   // Pulse animation cho chấm xanh "Trực tuyến"
@@ -77,9 +85,13 @@ export default function ChatScreen() {
     }
   }, [conversationId, loadConversation]);
 
-  const handleSend = async (textToSend?: string) => {
+  const handleSend = useCallback(async (textToSend?: string) => {
     const content = (textToSend ?? input).trim();
     if (!content || sending) return;
+    if (content.length > 1000) {
+      Alert.alert('Tin nhắn quá dài', 'Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.');
+      return;
+    }
     setInput('');
 
     let currentConvId = conversationId;
@@ -129,9 +141,29 @@ export default function ChatScreen() {
       setSending(false);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
     }
-  };
+  }, [input, sending, conversationId]);
 
-  const handleCreatePlanFromChat = async () => {
+  const handleToggleSelectPlace = useCallback((place: PlaceCardItem) => {
+    if (!place.placeCacheId) return;
+    setSelectedPlaceIds((prev) =>
+      prev.includes(place.placeCacheId!)
+        ? prev.filter((id) => id !== place.placeCacheId)
+        : [...prev, place.placeCacheId!]
+    );
+  }, []);
+
+  const handlePressPlaceDetail = useCallback((place: PlaceCardItem) => {
+    router.push({
+      pathname: '/place-detail' as any,
+      params: {
+        googlePlaceId: place.googlePlaceId,
+        id: place.placeCacheId ? String(place.placeCacheId) : undefined,
+        name: place.name,
+      },
+    });
+  }, []);
+
+  const handleCreatePlanFromChat = useCallback(async () => {
     if (!conversationId) {
       Alert.alert('Thông báo', 'Hãy trò chuyện với AI một vài câu để có thông tin chuyến đi.');
       return;
@@ -144,11 +176,9 @@ export default function ChatScreen() {
 
       const draft = await aiApi.buildTripDraft(conversationId, {
         messageId: validMsg?.id,
+        selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds.map(String) : undefined,
       });
 
-      const budgetText = draft.budget
-        ? Number(draft.budget).toLocaleString('vi-VN') + ' đ'
-        : 'Linh hoạt';
       const budgetInMillions = draft.budget
         ? Math.max(1, Math.round(Number(draft.budget) / 1000000))
         : '';
@@ -176,7 +206,65 @@ export default function ChatScreen() {
     } finally {
       setBuildingTrip(false);
     }
-  };
+  }, [conversationId, messages, selectedPlaceIds]);
+
+  // Tìm tin nhắn AI gần nhất để sinh Quick Action Chips ngữ cảnh
+  const latestAiMessage = useMemo(() => {
+    return [...messages].reverse().find((m) => m.role !== 'user');
+  }, [messages]);
+
+  const quickActionChips: ActionChipItem[] = useMemo(() => {
+    if (!latestAiMessage) return [];
+
+    const chips: ActionChipItem[] = [];
+    const hasPlaces = Boolean(
+      latestAiMessage.suggestedPlaces && latestAiMessage.suggestedPlaces.length > 0
+    );
+
+    if (hasPlaces) {
+      chips.push({
+        id: 'build-trip',
+        label: 'Điền form lịch trình',
+        iconName: 'calendar-outline',
+        isPrimary: true,
+        onPress: handleCreatePlanFromChat,
+      });
+      chips.push({
+        id: 'more-places',
+        label: 'Gợi ý thêm địa điểm',
+        iconName: 'search-outline',
+        onPress: () => handleSend('Gợi ý thêm cho mình một vài địa điểm khác nhé'),
+      });
+      chips.push({
+        id: 'nearby-food',
+        label: 'Tìm quán ăn ngon gần đó',
+        iconName: 'restaurant-outline',
+        onPress: () => handleSend('Có quán ăn ngon hay cafe đẹp nào gần các địa điểm này không?'),
+      });
+    } else if (messages.length >= 2) {
+      chips.push({
+        id: 'build-trip-general',
+        label: 'Tiếp tục tạo lịch trình',
+        iconName: 'calendar-outline',
+        isPrimary: true,
+        onPress: handleCreatePlanFromChat,
+      });
+      chips.push({
+        id: 'ask-places',
+        label: 'Gợi ý địa điểm cụ thể',
+        iconName: 'location-outline',
+        onPress: () => handleSend('Gợi ý cho mình các địa điểm cụ thể và nổi bật ở đây nhé'),
+      });
+      chips.push({
+        id: 'optimize-budget',
+        label: 'Tối ưu ngân sách chuyến đi',
+        iconName: 'cash-outline',
+        onPress: () => handleSend('Làm sao để tối ưu chi phí và ngân sách cho chuyến đi này?'),
+      });
+    }
+
+    return chips;
+  }, [latestAiMessage, messages.length, handleCreatePlanFromChat, handleSend]);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -195,13 +283,13 @@ export default function ChatScreen() {
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </Pressable>
 
-        {/* 3D Illustration Avatar Bot với viền Glow nhẹ */}
+        {/* Avatar La bàn dẫn đường du lịch với viền Glow nhẹ */}
         <View style={styles.avatarGlowContainer}>
           <LinearGradient
             colors={['#38BDF8', '#0284C7', '#0369A1']}
             style={styles.avatarGradient}
           >
-            <Ionicons name="sparkles" size={18} color="#FFFFFF" />
+            <Ionicons name="compass-outline" size={20} color="#FFFFFF" />
           </LinearGradient>
         </View>
 
@@ -321,7 +409,7 @@ export default function ChatScreen() {
                   return (
                     <View key={msg.id} style={styles.userBubbleContainer}>
                       <View style={styles.userBubble}>
-                        <Text style={styles.userBubbleText}>{msg.content}</Text>
+                        <ChatBubbleContent content={msg.content} isUser />
                         {timeStr ? <Text style={styles.userTimeText}>{timeStr}</Text> : null}
                       </View>
                     </View>
@@ -329,17 +417,36 @@ export default function ChatScreen() {
                 }
 
                 return (
-                  <View key={msg.id} style={styles.aiMessageContainer}>
-                    <View style={styles.aiMessageAvatar}>
-                      <Ionicons name="sparkles" size={12} color="#FFFFFF" />
+                  <View key={msg.id} style={styles.aiMessageWrapper}>
+                    <View style={styles.aiMessageContainer}>
+                      <View style={styles.aiMessageAvatar}>
+                        <Ionicons name="compass-outline" size={14} color="#FFFFFF" />
+                      </View>
+                      <View style={styles.aiBubble}>
+                        <ChatBubbleContent content={msg.content} />
+                        {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
+                      </View>
                     </View>
-                    <View style={styles.aiBubble}>
-                      <Text style={styles.aiBubbleText}>{msg.content}</Text>
-                      {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
-                    </View>
+
+                    {/* Place Cards Carousel nếu AI gợi ý địa điểm (Phase 3) */}
+                    {msg.suggestedPlaces && msg.suggestedPlaces.length > 0 && (
+                      <View style={styles.placeCardsWrapper}>
+                        <PlaceCardList
+                          places={msg.suggestedPlaces}
+                          selectedPlaceIds={selectedPlaceIds}
+                          onToggleSelectPlace={handleToggleSelectPlace}
+                          onPressPlaceDetail={handlePressPlaceDetail}
+                        />
+                      </View>
+                    )}
                   </View>
                 );
               })
+            )}
+
+            {/* Quick Action Chips cho tin nhắn mới nhất (Phase 4) */}
+            {!sending && messages.length > 0 && quickActionChips.length > 0 && (
+              <QuickActionChips chips={quickActionChips} />
             )}
 
             {sending && (
@@ -363,12 +470,17 @@ export default function ChatScreen() {
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
                   >
-                    <Ionicons name="map-outline" size={18} color="#FFFFFF" />
-                    <Text style={styles.buildTripBtnText}>
-                      {buildingTrip
-                        ? 'Đang trích xuất kế hoạch...'
-                        : 'Lên lịch trình từ cuộc trò chuyện này'}
-                    </Text>
+                    <Ionicons name="calendar-outline" size={18} color="#FFFFFF" />
+                    <View style={styles.buildTripBtnContent}>
+                      <Text style={styles.buildTripBtnText}>
+                        {buildingTrip
+                          ? 'Đang chuẩn bị form...'
+                          : 'Tiếp tục tạo lịch trình'}
+                      </Text>
+                      <Text style={styles.buildTripBtnSubtext}>
+                        Điền sẵn form · Chưa trừ credit
+                      </Text>
+                    </View>
                   </LinearGradient>
                 </Pressable>
               </View>
@@ -391,6 +503,7 @@ export default function ChatScreen() {
               value={input}
               onChangeText={setInput}
               multiline
+              maxLength={1000}
               editable={!sending}
             />
 
@@ -792,6 +905,22 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: FontSize.xs + 1,
+  },
+  buildTripBtnContent: {
+    alignItems: 'flex-start',
+  },
+  buildTripBtnSubtext: {
+    color: '#DCFCE7',
+    fontSize: 10,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  aiMessageWrapper: {
+    marginBottom: Spacing.sm,
+  },
+  placeCardsWrapper: {
+    marginLeft: 32,
+    marginTop: 4,
   },
 
   // 3. Input Section Pill Shape

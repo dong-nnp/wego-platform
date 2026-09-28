@@ -216,7 +216,7 @@ export class GroqService {
     throw new ServiceUnavailableException(`Groq lỗi: ${errMsg}`);
   }
 
-  private parseJsonResponse(content: string): Record<string, unknown> {
+  public parseJsonResponse(content: string): Record<string, unknown> {
     try {
       return JSON.parse(content) as Record<string, unknown>;
     } catch {

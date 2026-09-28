@@ -37,8 +37,9 @@ LUÔN trả về JSON với đúng cấu trúc sau, KHÔNG thêm text nào khác
 
 QUY TẮC:
 - Chỉ trích xuất thông tin người dùng ĐÃ NÓI RÕ, KHÔNG suy đoán.
+- QUAN TRỌNG: Nếu người dùng thay đổi ý định (ví dụ: ban đầu hỏi đi Đà Lạt nhưng sau đó nói 'đổi sang đi Nha Trang' hoặc 'thôi đi Sa Pa'), HÃY LẤY ĐIỂM ĐẾN MỚI NHẤT và KHÔNG giữ lại các địa điểm của điểm đến cũ.
 - Nếu thông tin không được đề cập → trả null.
-- "suggestedPlaceNames" chỉ bao gồm tên địa điểm CỤ THỂ (quán ăn, khách sạn, điểm tham quan).
+- "suggestedPlaceNames" chỉ bao gồm tên địa điểm CỤ THỂ của ĐIỂM ĐẾN MỚI NHẤT.
 - Nếu người dùng nói "budget tầm 5 triệu" → budget = 5000000.
 - travelCompanion: "SOLO"|"COUPLE"|"FRIENDS"|"FAMILY_WITH_KIDS"|"FAMILY_WITH_ELDERLY"
 - startDate: ngày bắt đầu đi định dạng "YYYY-MM-DD" nếu người dùng có nói rõ ngày khởi hành (ví dụ: "đi ngày 20/10/2026", "2026-11-01"). Nếu không đề cập → null.
@@ -269,92 +270,39 @@ export class AiTripPlannerService {
       },
     });
 
-    // 1. Lấy targetMessage để collect suggestedPlaces
-    const targetMessage = dto.messageId
-      ? conversation.messages.find((m) => m.id === dto.messageId)
-      : null;
+    // 1. Gọi Groq trích xuất context mới nhất từ lịch sử chat
+    this.logger.debug(`[build-trip-draft] Trích xuất context cho conversation #${conversationId}`);
+    const prompt = buildExtractContextPrompt(conversation.messages);
+    const raw = await this.groqService.jsonCompletion(prompt, 0.2);
 
-    // 2. Cache hit → skip Groq
-    let extracted: {
-      destination: string | null;
-      budget: number | null;
-      interests: string[] | null;
-      numberOfDays: number | null;
-      numberOfPeople: number | null;
-      travelCompanion: string | null;
-      startDate?: string | null;
-      arrivalTime: string | null;
-      returnDepartureTime: string | null;
-      suggestedPlaceNames: string[];
+    const extracted = {
+      destination: (raw['destination'] as string | null) ?? null,
+      budget: (raw['budget'] as number | null) ?? null,
+      interests: (raw['interests'] as string[] | null) ?? null,
+      numberOfDays: (raw['numberOfDays'] as number | null) ?? null,
+      numberOfPeople: (raw['numberOfPeople'] as number | null) ?? null,
+      travelCompanion: (raw['travelCompanion'] as string | null) ?? null,
+      startDate: (raw['startDate'] as string | null) ?? null,
+      arrivalTime: (raw['arrivalTime'] as string | null) ?? null,
+      returnDepartureTime: (raw['returnDepartureTime'] as string | null) ?? null,
+      suggestedPlaceNames: (raw['suggestedPlaceNames'] as string[]) ?? [],
     };
 
-    if (conversation.extractedDestination) {
-      this.logger.debug(`[build-trip-draft] Cache hit for conversation #${conversationId}`);
-      extracted = {
-        destination: conversation.extractedDestination,
-        budget: conversation.extractedBudget,
-        interests: null,
-        numberOfDays: null,
-        numberOfPeople: null,
-        travelCompanion: null,
-        startDate: null,
-        arrivalTime: null,
-        returnDepartureTime: null,
-        suggestedPlaceNames: [],
-      };
-    } else {
-      // 3. Gọi Groq Prompt A
-      this.logger.debug(`[build-trip-draft] Cache miss — calling Groq for conversation #${conversationId}`);
-      const prompt = buildExtractContextPrompt(conversation.messages);
-      const raw = await this.groqService.jsonCompletion(prompt, 0.2);
+    // Cập nhật context vào Conversation
+    await this.prisma.conversation.update({
+      where: { id: conversationId },
+      data: {
+        extractedDestination: extracted.destination,
+        extractedBudget: extracted.budget,
+        extractedCategory: extracted.interests?.join(', ') ?? null,
+      },
+    });
 
-      extracted = {
-        destination: (raw['destination'] as string | null) ?? null,
-        budget: (raw['budget'] as number | null) ?? null,
-        interests: (raw['interests'] as string[] | null) ?? null,
-        numberOfDays: (raw['numberOfDays'] as number | null) ?? null,
-        numberOfPeople: (raw['numberOfPeople'] as number | null) ?? null,
-        travelCompanion: (raw['travelCompanion'] as string | null) ?? null,
-        startDate: (raw['startDate'] as string | null) ?? null,
-        arrivalTime: (raw['arrivalTime'] as string | null) ?? null,
-        returnDepartureTime: (raw['returnDepartureTime'] as string | null) ?? null,
-        suggestedPlaceNames: (raw['suggestedPlaceNames'] as string[]) ?? [],
-      };
-
-      // Lưu cache vào Conversation
-      await this.prisma.conversation.update({
-        where: { id: conversationId },
-        data: {
-          extractedDestination: extracted.destination,
-          extractedBudget: extracted.budget,
-          extractedCategory: extracted.interests?.join(', ') ?? null,
-        },
-      });
-    }
-
-    // 4. Merge selectedPlaceIds từ DTO + suggestedPlaces từ messages
-    const dtoPlaceIds: string[] = dto.selectedPlaceIds ?? [];
-    const messagePlaceIds: string[] = [];
-
-    const candidateMessages = targetMessage?.suggestedPlaces
-      ? [targetMessage]
-      : conversation.messages.filter((m) => m.suggestedPlaces);
-
-    for (const msg of candidateMessages) {
-      if (msg.suggestedPlaces) {
-        const suggestedArr = msg.suggestedPlaces as Array<{
-          placeCacheId?: number;
-          googlePlaceId?: string;
-          name?: string;
-        }>;
-        for (const sp of suggestedArr) {
-          if (sp.googlePlaceId) messagePlaceIds.push(sp.googlePlaceId);
-        }
-      }
-    }
-
-    // Dedup
-    const mergedPlaceIds = [...new Set([...dtoPlaceIds, ...messagePlaceIds])];
+    // 4. Phân định rõ: selectedPlaceIds CHỈ lấy đúng địa điểm user thực sự chọn trong DTO
+    // Tuyệt đối không tự ý nhồi các địa điểm gợi ý chưa chọn vào selectedPlaceIds
+    const selectedPlaceIds: string[] = dto.selectedPlaceIds
+      ? [...new Set(dto.selectedPlaceIds.filter(Boolean))]
+      : [];
 
     return {
       destination: extracted.destination,
@@ -367,7 +315,7 @@ export class AiTripPlannerService {
       arrivalTime: extracted.arrivalTime,
       returnDepartureTime: extracted.returnDepartureTime,
       suggestedPlaceNames: extracted.suggestedPlaceNames,
-      selectedPlaceIds: mergedPlaceIds,
+      selectedPlaceIds,
     };
   }
 

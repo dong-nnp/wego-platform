@@ -382,6 +382,8 @@ export interface ConversationMessageItem {
     googlePlaceId: string;
     name: string;
     rating?: number;
+    wegoRating?: number | null;
+    wegoReviewCount?: number;
     photoUrl?: string;
     formattedAddress?: string;
   }> | null;

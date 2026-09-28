@@ -7,6 +7,7 @@ import {
   UseGuards,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
   Patch,
   NotFoundException,
   Get,
@@ -22,7 +23,9 @@ import { AiConversationService } from './ai-conversation.service';
 import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-suggestion.dto';
 import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
+import { SendMessageDto } from './dto/send-message.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
+import { AiRateLimiterService } from './ai-rate-limiter.service';
 import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
 import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
@@ -95,6 +98,22 @@ export class AiTripsController {
   ) {
     const userId = user.id;
     const logger = new Logger('GenerateTrip');
+
+    // 0. In-flight concurrency check: Chống bấm dồn trừ trùng credit
+    const existingGeneratingTrip = await this.prisma.trip.findFirst({
+      where: {
+        userId,
+        status: 'GENERATING',
+        createdAt: { gte: new Date(Date.now() - 45_000) },
+      },
+    });
+    if (existingGeneratingTrip) {
+      throw new ConflictException({
+        statusCode: HttpStatus.CONFLICT,
+        code: 'TRIP_GENERATION_IN_PROGRESS',
+        message: 'Bạn đang có một lịch trình đang được tạo. Vui lòng chờ hoàn tất trong giây lát!',
+      });
+    }
 
     // 1. Trừ credit
     const hasCredit = await this.aiTripPlannerService.holdCredit(userId, 'GENERATE_TRIP');
@@ -979,6 +998,7 @@ export class AiConversationsController {
     private readonly prisma: PrismaService,
     private readonly aiTripPlannerService: AiTripPlannerService,
     private readonly aiConversationService: AiConversationService,
+    private readonly aiRateLimiterService: AiRateLimiterService,
   ) {}
 
   // ─── create conversation ───────────────────────────────────────────────────
@@ -1080,7 +1100,11 @@ export class AiConversationsController {
       throw new ForbiddenException('Không có quyền truy cập hội thoại này');
     }
 
-    return this.aiTripPlannerService.buildTripDraft(conversationId, dto);
+    return this.aiRateLimiterService.executeWithRateLimitAndLock(
+      userId,
+      conversationId,
+      () => this.aiTripPlannerService.buildTripDraft(conversationId, dto),
+    );
   }
 
   // ─── send message ───────────────────────────────────────────────────────────
@@ -1094,10 +1118,14 @@ export class AiConversationsController {
   async sendMessage(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseIntPipe) conversationId: number,
-    @Body('content') content: string,
+    @Body() dto: SendMessageDto,
   ) {
     const userId = user.id;
-    return this.aiConversationService.sendMessage(conversationId, userId, content);
+    return this.aiRateLimiterService.executeWithRateLimitAndLock(
+      userId,
+      conversationId,
+      () => this.aiConversationService.sendMessage(conversationId, userId, dto.content),
+    );
   }
 
   // ─── delete conversation ───────────────────────────────────────────────────

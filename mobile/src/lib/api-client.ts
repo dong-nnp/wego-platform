@@ -35,6 +35,15 @@ export function getFriendlyErrorMessage(err: unknown): string {
     if (msg.includes('OTP không hợp lệ') || msg.includes('Invalid or expired OTP')) return 'Mã OTP không hợp lệ hoặc đã hết hạn.';
     if (msg.includes('Reset token không hợp lệ') || msg.includes('Reset token is invalid')) return 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.';
     if (msg.includes('At least one profile field')) return 'Vui lòng cung cấp ít nhất một thông tin cần cập nhật.';
+    if (msg.includes('AI_REQUEST_IN_FLIGHT') || msg.includes('Tin nhắn trước đang được xử lý')) {
+      return 'Tin nhắn trước đang được xử lý, vui lòng chờ trong giây lát.';
+    }
+    if (msg.includes('AI_RATE_LIMIT_BURST') || msg.includes('gửi tin nhắn quá nhanh')) {
+      return 'Bạn đang gửi tin nhắn quá nhanh, vui lòng chờ vài giây.';
+    }
+    if (msg.includes('AI_RATE_LIMIT_DAILY') || msg.includes('hạn mức trò chuyện hôm nay')) {
+      return 'Bạn đã dùng hết hạn mức trò chuyện hôm nay. Hẹn gặp lại bạn vào ngày mai nhé!';
+    }
     return msg;
   }
   if (err instanceof Error) {
