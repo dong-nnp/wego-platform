@@ -258,6 +258,7 @@ model User {
   tripInvitesSent      TripInvite[]          @relation("Inviter")
   tripInvitesReceived  TripInvite[]          @relation("InvitedUser")
   tripSuggestions      TripSuggestion[]
+  paidExpenses         TripExpense[]         @relation("PayerExpenses")
   conversations        Conversation[]
   aiRecommendationLogs AIRecommendationLog[]
   communityPosts       CommunityPost[]
@@ -498,6 +499,7 @@ model Trip {
   members        TripMember[]
   invites        TripInvite[]
   suggestions    TripSuggestion[]
+  expenses       TripExpense[]
   conversations  Conversation[]
   communityPosts CommunityPost[]
   aiLogs         AIRecommendationLog[]
@@ -601,6 +603,27 @@ model TripSuggestion {
 
   @@index([tripId, status])
   @@index([userId, tripId])
+}
+
+model TripExpense {
+  id        Int       @id @default(autoincrement())
+  tripId    Int
+  payerId   Int?
+  payerName String?   @db.VarChar(100)
+  title     String    @db.VarChar(255)
+  amount    Decimal   @db.Decimal(12, 2)
+  category  String    @db.VarChar(50) // FOOD, TRANSPORT, LODGING, ACTIVITY, SHOPPING, OTHER
+  date      DateTime?
+  dayNumber Int?
+  note      String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  trip  Trip  @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  payer User? @relation("PayerExpenses", fields: [payerId], references: [id], onDelete: SetNull)
+
+  @@index([tripId, date])
+  @@index([tripId, category])
 }
 
 // =====================================================

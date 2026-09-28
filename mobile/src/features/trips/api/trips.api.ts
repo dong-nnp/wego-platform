@@ -6,6 +6,10 @@ import type {
   TripDetailResponse,
   TripListResponse,
   TripMemberItem,
+  TripExpensesResponse,
+  TripExpenseItem,
+  CreateExpensePayload,
+  UpdateExpensePayload,
 } from '@/lib/types/api.types';
 
 export interface GetMyTripsQuery {
@@ -183,6 +187,30 @@ export const tripsApi = {
   leaveTrip(tripId: number): Promise<void> {
     return apiFetch<void>(`/api/v1/trips/${tripId}/leave`, {
       method: 'POST',
+    });
+  },
+
+  getExpenses(tripId: number): Promise<TripExpensesResponse> {
+    return apiFetch<TripExpensesResponse>(`/api/v1/trips/${tripId}/expenses`);
+  },
+
+  createExpense(tripId: number, payload: CreateExpensePayload): Promise<TripExpenseItem> {
+    return apiFetch<TripExpenseItem>(`/api/v1/trips/${tripId}/expenses`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateExpense(tripId: number, expenseId: number, payload: UpdateExpensePayload): Promise<TripExpenseItem> {
+    return apiFetch<TripExpenseItem>(`/api/v1/trips/${tripId}/expenses/${expenseId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteExpense(tripId: number, expenseId: number): Promise<{ success: boolean; message: string }> {
+    return apiFetch<{ success: boolean; message: string }>(`/api/v1/trips/${tripId}/expenses/${expenseId}`, {
+      method: 'DELETE',
     });
   },
 };

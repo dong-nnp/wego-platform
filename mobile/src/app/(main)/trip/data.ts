@@ -27,14 +27,17 @@ export const INITIAL_SELECTED_PLACES: SelectedPlace[] = [
 export interface TravelNeed {
   id: string;
   label: string;
+  sublabel?: string;
   icon: keyof typeof Ionicons.glyphMap;
 }
 
 export const TRAVEL_NEEDS: TravelNeed[] = [
-  { id: 'sightseeing', label: 'Tham quan', icon: 'eye-outline' },
-  { id: 'accommodation', label: 'Chỗ ở', icon: 'bed-outline' },
-  { id: 'dining', label: 'Ăn uống', icon: 'restaurant-outline' },
-  { id: 'experience', label: 'Trải nghiệm', icon: 'compass-outline' },
+  { id: 'sightseeing', label: 'Tham quan', sublabel: 'Danh thắng, điểm nổi bật', icon: 'eye-outline' },
+  { id: 'dining', label: 'Ẩm thực', sublabel: 'Đặc sản, quán địa phương', icon: 'restaurant-outline' },
+  { id: 'photography', label: 'Chụp ảnh', sublabel: 'View đẹp, điểm check-in', icon: 'camera-outline' },
+  { id: 'relaxation', label: 'Thư giãn', sublabel: 'Cafe yên tĩnh, ngắm cảnh', icon: 'cafe-outline' },
+  { id: 'experience', label: 'Trải nghiệm', sublabel: 'Vui chơi, workshop, khám phá', icon: 'sparkles-outline' },
+  { id: 'culture', label: 'Văn hóa', sublabel: 'Bảo tàng, di tích, làng nghề', icon: 'business-outline' },
 ];
 
 export interface TravelCompanion {

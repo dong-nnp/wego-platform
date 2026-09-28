@@ -222,18 +222,31 @@ export class AiTripsController {
     const transformedTrip = {
       ...trip,
       isOwner: trip.userId === userId,
-      days: trip.days.map((day) => ({
-        ...day,
-        places: day.places.map((place) => ({
-          ...place,
-          placeCache: place.placeCache
-            ? {
-                ...place.placeCache,
-                photos: AiTripsController.mapPhotos(place.placeCache.photos),
-              }
-            : null,
-        })),
-      })),
+      days: trip.days.map((day) => {
+        const placesCostSum = day.places.reduce(
+          (sum, p) => sum + (p.estimatedCost ? Number(p.estimatedCost) : 0),
+          0,
+        );
+        const dayCost =
+          day.estimatedCost != null && Number(day.estimatedCost) > 0
+            ? Number(day.estimatedCost)
+            : placesCostSum;
+
+        return {
+          ...day,
+          estimatedCost: dayCost,
+          places: day.places.map((place) => ({
+            ...place,
+            estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : 0,
+            placeCache: place.placeCache
+              ? {
+                  ...place.placeCache,
+                  photos: AiTripsController.mapPhotos(place.placeCache.photos),
+                }
+              : null,
+          })),
+        };
+      }),
     };
 
     return transformedTrip;

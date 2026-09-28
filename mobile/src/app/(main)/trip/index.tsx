@@ -133,7 +133,7 @@ export default function TripScreen() {
   const [peopleCount, setPeopleCount] = useState(2);
   const [budget, setBudget] = useState(10); // 10 Million VNĐ
   const [selectedPlaces, setSelectedPlaces] = useState<SelectedTripPlace[]>([]);
-  const [selectedNeeds, setSelectedNeeds] = useState<string[]>(['sightseeing', 'dining']);
+  const [selectedNeeds, setSelectedNeeds] = useState<string[]>([]);
   const [selectedCompanion, setSelectedCompanion] = useState<string>('COUPLE');
   const [selectedTransports, setSelectedTransports] = useState<string[]>(['PLANE']);
   const [arrivalTime, setArrivalTime] = useState('');
@@ -214,9 +214,7 @@ export default function TripScreen() {
             inter.includes('ẩm thực') ||
             inter.includes('food') ||
             inter.includes('dining') ||
-            inter.includes('quán') ||
-            inter.includes('cafe') ||
-            inter.includes('cà phê')
+            inter.includes('quán')
           ) {
             mappedNeeds.push('dining');
           }
@@ -224,26 +222,29 @@ export default function TripScreen() {
             inter.includes('tham quan') ||
             inter.includes('ngắm') ||
             inter.includes('sight') ||
-            inter.includes('check-in') ||
-            inter.includes('chụp ảnh') ||
-            inter.includes('cảnh') ||
-            inter.includes('biển') ||
-            inter.includes('núi') ||
-            inter.includes('di tích') ||
-            inter.includes('lịch sử') ||
-            inter.includes('văn hóa')
+            inter.includes('danh lam') ||
+            inter.includes('thắng cảnh')
           ) {
             mappedNeeds.push('sightseeing');
           }
           if (
-            inter.includes('chỗ ở') ||
-            inter.includes('khách sạn') ||
-            inter.includes('hotel') ||
-            inter.includes('resort') ||
-            inter.includes('homestay') ||
-            inter.includes('nghỉ')
+            inter.includes('chụp ảnh') ||
+            inter.includes('chụp hình') ||
+            inter.includes('photo') ||
+            inter.includes('check-in') ||
+            inter.includes('sống ảo') ||
+            inter.includes('view đẹp')
           ) {
-            mappedNeeds.push('accommodation');
+            mappedNeeds.push('photography');
+          }
+          if (
+            inter.includes('thư giãn') ||
+            inter.includes('nghỉ ngơi') ||
+            inter.includes('relax') ||
+            inter.includes('chill') ||
+            inter.includes('yên tĩnh')
+          ) {
+            mappedNeeds.push('relaxation');
           }
           if (
             inter.includes('trải nghiệm') ||
@@ -252,10 +253,21 @@ export default function TripScreen() {
             inter.includes('hoạt động') ||
             inter.includes('phượt') ||
             inter.includes('khám phá') ||
+            inter.includes('workshop') ||
             inter.includes('tour') ||
             inter.includes('giải trí')
           ) {
             mappedNeeds.push('experience');
+          }
+          if (
+            inter.includes('văn hóa') ||
+            inter.includes('lịch sử') ||
+            inter.includes('bảo tàng') ||
+            inter.includes('di tích') ||
+            inter.includes('làng nghề') ||
+            inter.includes('culture')
+          ) {
+            mappedNeeds.push('culture');
           }
         }
         if (mappedNeeds.length > 0) {
@@ -547,7 +559,7 @@ export default function TripScreen() {
         transportations: selectedTransports.length > 0 ? selectedTransports : undefined,
         arrivalTime: arrivalTime.trim() || undefined,
         returnDepartureTime: returnDepartureTime.trim() || undefined,
-        interests: selectedInterests,
+        interests: selectedInterests.length > 0 ? selectedInterests : undefined,
         selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds : undefined,
       });
 
@@ -560,7 +572,7 @@ export default function TripScreen() {
           days: numberOfDays.toString(),
           budget: `${budget} triệu VNĐ`,
           companion,
-          interests: selectedInterests.join(', '),
+          interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : 'Lịch trình cân bằng',
         },
       });
     } catch (err) {
@@ -1084,9 +1096,14 @@ export default function TripScreen() {
             )}
           </View>
 
-          {/* 1. Nhu cầu du lịch */}
+          {/* 1. Bạn muốn ưu tiên điều gì? */}
           <View style={styles.cardSection}>
-            <Text style={styles.cardSectionTitle}>Nhu cầu du lịch</Text>
+            <View style={{ marginBottom: Spacing.sm }}>
+              <Text style={styles.cardSectionTitle}>Bạn muốn ưu tiên điều gì?</Text>
+              <Text style={styles.cardSectionSubtitle}>
+                Chọn một hoặc nhiều mục (để trống nếu muốn lịch trình cân bằng)
+              </Text>
+            </View>
             <View style={styles.needsGrid}>
               {TRAVEL_NEEDS.map((need) => {
                 const checked = selectedNeeds.includes(need.id);
@@ -1100,12 +1117,40 @@ export default function TripScreen() {
                     onPress={() => toggleNeed(need.id)}
                   >
                     <View style={styles.needCardLeft}>
-                      <Ionicons
-                        name={need.icon}
-                        size={20}
-                        color="#0066CC"
-                      />
-                      <Text style={styles.needCardText}>{need.label}</Text>
+                      <View
+                        style={[
+                          styles.needIconWrap,
+                          checked && styles.needIconWrapChecked,
+                        ]}
+                      >
+                        <Ionicons
+                          name={need.icon}
+                          size={17}
+                          color={checked ? '#0066CC' : '#64748B'}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.needCardText,
+                            checked && styles.needCardTextChecked,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {need.label}
+                        </Text>
+                        {need.sublabel ? (
+                          <Text
+                            style={[
+                              styles.needCardSubtext,
+                              checked && styles.needCardSubtextChecked,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {need.sublabel}
+                          </Text>
+                        ) : null}
+                      </View>
                     </View>
 
                     <View
@@ -1115,7 +1160,7 @@ export default function TripScreen() {
                       ]}
                     >
                       {checked && (
-                        <Ionicons name="checkmark" size={13} color="#FFFFFF" />
+                        <Ionicons name="checkmark" size={12} color="#FFFFFF" />
                       )}
                     </View>
                   </Pressable>
@@ -1851,7 +1896,11 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm,
     fontWeight: '700',
     color: Colors.textPrimary,
-    marginBottom: Spacing.sm,
+  },
+  cardSectionSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
   },
   needsGrid: {
     flexDirection: 'row',
@@ -1860,28 +1909,54 @@ const styles = StyleSheet.create({
   },
   needCard: {
     width: '48%',
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    padding: Spacing.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
     borderWidth: 1.5,
-    borderColor: Colors.inputBorder,
+    borderColor: '#E2E8F0',
     borderRadius: BorderRadius.md,
     backgroundColor: Colors.white,
   },
   needCardChecked: {
     borderColor: Colors.blue500,
-    backgroundColor: Colors.blue50,
+    backgroundColor: '#F0F7FF',
   },
   needCardLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    gap: 8,
+    flex: 1,
+  },
+  needIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  needIconWrapChecked: {
+    backgroundColor: '#E0F2FE',
   },
   needCardText: {
-    fontSize: FontSize.xs,
+    fontSize: 13,
     fontWeight: '600',
-    color: Colors.textPrimary,
+    color: '#1E293B',
+  },
+  needCardTextChecked: {
+    color: '#0052B4',
+    fontWeight: '700',
+  },
+  needCardSubtext: {
+    fontSize: 10,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  needCardSubtextChecked: {
+    color: '#0284C7',
   },
   checkbox: {
     width: 18,
@@ -1892,6 +1967,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: Colors.white,
+    marginLeft: 4,
   },
   checkboxChecked: {
     backgroundColor: Colors.blue500,

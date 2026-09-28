@@ -7,7 +7,9 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -23,11 +25,25 @@ import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
 import type {
+  ExpenseCategory,
   TripDayItem,
   TripDetailResponse,
+  TripExpenseItem,
   TripPlaceItem,
 } from '@/lib/types/api.types';
 import { PLAN_ACTIONS, PLAN_TABS } from './data';
+
+const EXPENSE_CATEGORY_CONFIG: Record<
+  ExpenseCategory,
+  { label: string; icon: keyof typeof Ionicons.glyphMap; color: string; bg: string }
+> = {
+  FOOD: { label: 'Ẩm thực', icon: 'restaurant-outline', color: '#D97706', bg: '#FEF3C7' },
+  TRANSPORT: { label: 'Di chuyển', icon: 'car-outline', color: '#0284C7', bg: '#E0F2FE' },
+  LODGING: { label: 'Lưu trú', icon: 'bed-outline', color: '#7C3AED', bg: '#EDE9FE' },
+  ACTIVITY: { label: 'Vé / Hoạt động', icon: 'ticket-outline', color: '#059669', bg: '#D1FAE5' },
+  SHOPPING: { label: 'Mua sắm', icon: 'cart-outline', color: '#DB2777', bg: '#FCE7F3' },
+  OTHER: { label: 'Khác', icon: 'receipt-outline', color: '#4B5563', bg: '#F3F4F6' },
+};
 
 function formatDateVN(dateStr?: string | null): string {
   if (!dateStr) return '';
@@ -180,11 +196,127 @@ export default function TripPlanDetailScreen() {
     }
   }, [tripId]);
 
+  // --- EXPENSE STATES & HANDLERS ---
+  const [expenses, setExpenses] = useState<TripExpenseItem[]>([]);
+  const [loadingExpenses, setLoadingExpenses] = useState(false);
+  const [expenseModalVisible, setExpenseModalVisible] = useState(false);
+  const [editingExpense, setEditingExpense] = useState<TripExpenseItem | null>(null);
+  const [expenseFormTitle, setExpenseFormTitle] = useState('');
+  const [expenseFormAmount, setExpenseFormAmount] = useState('');
+  const [expenseFormCategory, setExpenseFormCategory] = useState<ExpenseCategory>('FOOD');
+  const [expenseFormDayNumber, setExpenseFormDayNumber] = useState<number | null>(1);
+  const [expenseFormNote, setExpenseFormNote] = useState('');
+  const [expenseFormPayer, setExpenseFormPayer] = useState('');
+  const [submittingExpense, setSubmittingExpense] = useState(false);
+
+  const fetchExpenses = useCallback(async () => {
+    if (!tripId) return;
+    try {
+      setLoadingExpenses(true);
+      const res = await tripsApi.getExpenses(tripId);
+      setExpenses(res.expenses || []);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingExpenses(false);
+    }
+  }, [tripId]);
+
   useFocusEffect(
     useCallback(() => {
       fetchTripDetail();
-    }, [fetchTripDetail])
+      fetchExpenses();
+    }, [fetchTripDetail, fetchExpenses])
   );
+
+  const handleOpenAddExpense = () => {
+    setEditingExpense(null);
+    setExpenseFormTitle('');
+    setExpenseFormAmount('');
+    setExpenseFormCategory('FOOD');
+    setExpenseFormDayNumber(1);
+    setExpenseFormNote('');
+    setExpenseFormPayer('');
+    setExpenseModalVisible(true);
+  };
+
+  const handleOpenEditExpense = (item: TripExpenseItem) => {
+    setEditingExpense(item);
+    setExpenseFormTitle(item.title);
+    setExpenseFormAmount(String(item.amount));
+    setExpenseFormCategory(item.category);
+    setExpenseFormDayNumber(item.dayNumber ?? null);
+    setExpenseFormNote(item.note || '');
+    setExpenseFormPayer(item.payerName || '');
+    setExpenseModalVisible(true);
+  };
+
+  const handleSaveExpense = async () => {
+    if (!tripId) return;
+    const title = expenseFormTitle.trim();
+    if (!title) {
+      Alert.alert('Thiếu thông tin', 'Vui lòng nhập tên khoản chi.');
+      return;
+    }
+    const amount = Number(expenseFormAmount);
+    if (isNaN(amount) || amount <= 0) {
+      Alert.alert('Số tiền không hợp lệ', 'Vui lòng nhập số tiền chi lớn hơn 0.');
+      return;
+    }
+
+    try {
+      setSubmittingExpense(true);
+      if (editingExpense) {
+        const updated = await tripsApi.updateExpense(tripId, editingExpense.id, {
+          title,
+          amount,
+          category: expenseFormCategory,
+          dayNumber: expenseFormDayNumber ?? undefined,
+          note: expenseFormNote.trim() || undefined,
+          payerName: expenseFormPayer.trim() || undefined,
+        });
+        setExpenses((prev) =>
+          prev.map((e) => (e.id === updated.id ? updated : e))
+        );
+        Alert.alert('Thành công', 'Đã cập nhật khoản chi.');
+      } else {
+        const created = await tripsApi.createExpense(tripId, {
+          title,
+          amount,
+          category: expenseFormCategory,
+          dayNumber: expenseFormDayNumber ?? undefined,
+          note: expenseFormNote.trim() || undefined,
+          payerName: expenseFormPayer.trim() || undefined,
+        });
+        setExpenses((prev) => [created, ...prev]);
+        Alert.alert('Thành công', 'Đã thêm khoản chi thực tế.');
+      }
+      setExpenseModalVisible(false);
+    } catch (err: any) {
+      Alert.alert('Lỗi', err?.response?.data?.message || err?.message || 'Không thể lưu khoản chi.');
+    } finally {
+      setSubmittingExpense(false);
+    }
+  };
+
+  const handleDeleteExpense = (expenseId: number, title: string) => {
+    if (!tripId) return;
+    Alert.alert('Xóa khoản chi', `Bạn có chắc muốn xóa "${title}"?`, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await tripsApi.deleteExpense(tripId, expenseId);
+            setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+          } catch (err: any) {
+            Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa khoản chi.');
+          }
+        },
+      },
+    ]);
+  };
 
   const handleCompleteTrip = () => {
     if (!trip) return;
@@ -494,10 +626,17 @@ export default function TripPlanDetailScreen() {
     return null;
   };
 
-  const totalEstimatedCost = (trip.days || []).reduce(
-    (acc: number, d: TripDayItem) => acc + (d.estimatedCost || 0),
-    0
-  );
+  const totalEstimatedCost = (trip?.days || []).reduce((acc: number, d: TripDayItem) => {
+    const dayCost =
+      d.estimatedCost != null && Number(d.estimatedCost) > 0
+        ? Number(d.estimatedCost)
+        : (d.places || []).reduce((sum, p) => sum + (Number(p.estimatedCost) || 0), 0);
+    return acc + dayCost;
+  }, 0);
+
+  const estimatedBudget = trip?.estimatedBudget ? Number(trip.estimatedBudget) : 0;
+  const totalActualSpent = expenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  const remainingBudget = estimatedBudget > 0 ? estimatedBudget - totalActualSpent : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -907,32 +1046,250 @@ export default function TripPlanDetailScreen() {
           </View>
         )}
 
-        {/* TAB 2: CHI PHÍ */}
+        {/* TAB 2: CHI PHÍ & GHI CHÉP THỰC TẾ */}
         {activeTab === 'Chi phí' && (
           <View style={styles.tabContentContainer}>
-            <View style={styles.costSummaryCard}>
-              <Text style={styles.costSummaryLabel}>Dự toán chi phí</Text>
-              <Text style={styles.costSummaryAmount}>
-                {trip.estimatedBudget
-                  ? `${Number(trip.estimatedBudget).toLocaleString('vi-VN')} đ`
-                  : totalEstimatedCost > 0
-                  ? `${totalEstimatedCost.toLocaleString('vi-VN')} đ`
-                  : 'Chưa có dự toán'}
-              </Text>
-            </View>
-
-            <View style={styles.costBreakdownList}>
-              <Text style={styles.costListTitle}>Chi phí theo ngày</Text>
-              {(trip.days || []).map((day: TripDayItem) => (
-                <View key={day.id} style={styles.dayCostRow}>
-                  <Text style={styles.dayCostTitle}>Ngày {day.dayNumber}</Text>
-                  <Text style={styles.dayCostValue}>
-                    {day.estimatedCost
-                      ? `${day.estimatedCost.toLocaleString('vi-VN')} đ`
-                      : '0 đ'}
+            {/* 1. Tổng quan ngân sách & Thực chi */}
+            <View style={styles.expenseOverviewCard}>
+              <View style={styles.budgetHeaderRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.budgetTitle}>Ngân sách dự kiến</Text>
+                  <Text style={styles.budgetSubtitle}>
+                    {trip.numberOfPeople ? `Dành cho cả đoàn (${trip.numberOfPeople} người)` : 'Cả chuyến đi'}
                   </Text>
                 </View>
-              ))}
+                <Text style={styles.budgetPrimaryAmount}>
+                  {estimatedBudget > 0
+                    ? `${estimatedBudget.toLocaleString('vi-VN')} đ`
+                    : 'Chưa đặt ngân sách'}
+                </Text>
+              </View>
+
+              {/* Progress bar so sánh Đã chi / Ngân sách */}
+              {estimatedBudget > 0 && (
+                <View style={styles.budgetProgressSection}>
+                  <View style={styles.budgetProgressBarBg}>
+                    <View
+                      style={[
+                        styles.budgetProgressBarFill,
+                        {
+                          width: `${Math.min(100, (totalActualSpent / estimatedBudget) * 100)}%`,
+                          backgroundColor:
+                            totalActualSpent > estimatedBudget
+                              ? '#EF4444'
+                              : (totalActualSpent / estimatedBudget) > 0.8
+                              ? '#F59E0B'
+                              : '#10B981',
+                        },
+                      ]}
+                    />
+                  </View>
+                  <View style={styles.budgetProgressLabels}>
+                    <Text style={styles.budgetProgressSub}>
+                      Đã chi {((totalActualSpent / estimatedBudget) * 100).toFixed(0)}% ngân sách
+                    </Text>
+                    {remainingBudget !== null && (
+                      <Text
+                        style={[
+                          styles.budgetRemainingText,
+                          remainingBudget < 0 && styles.budgetOverspentText,
+                        ]}
+                      >
+                        {remainingBudget >= 0
+                          ? `Còn lại: ${remainingBudget.toLocaleString('vi-VN')} đ`
+                          : `Vượt: ${Math.abs(remainingBudget).toLocaleString('vi-VN')} đ`}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              )}
+
+              {/* 2 Thẻ tóm tắt nhanh: Ước tính lịch trình AI - Đã chi thực tế */}
+              <View style={styles.statTriplets}>
+                <View style={styles.statTripletItem}>
+                  <Text style={styles.statTripletLabel}>Ước tính lịch trình AI</Text>
+                  <Text style={styles.statTripletValue}>
+                    {totalEstimatedCost > 0
+                      ? `${totalEstimatedCost.toLocaleString('vi-VN')} đ`
+                      : '0 đ'}
+                  </Text>
+                  <Text style={styles.statTripletHint}>Các điểm ăn uống / vui chơi</Text>
+                </View>
+
+                <View style={styles.statTripletDivider} />
+
+                <View style={styles.statTripletItem}>
+                  <Text style={styles.statTripletLabel}>Đã chi thực tế</Text>
+                  <Text
+                    style={[
+                      styles.statTripletValue,
+                      { color: totalActualSpent > 0 ? '#0066CC' : '#64748B' },
+                    ]}
+                  >
+                    {totalActualSpent > 0
+                      ? `${totalActualSpent.toLocaleString('vi-VN')} đ`
+                      : '0 đ'}
+                  </Text>
+                  <Text style={styles.statTripletHint}>
+                    {expenses.length} khoản đã ghi
+                  </Text>
+                </View>
+              </View>
+
+              {/* Nút "+ Thêm khoản chi" */}
+              <Pressable
+                style={styles.addExpenseBtn}
+                onPress={handleOpenAddExpense}
+                hitSlop={6}
+              >
+                <Ionicons name="add-circle" size={18} color="#FFFFFF" />
+                <Text style={styles.addExpenseBtnText}>+ Thêm khoản chi thực tế</Text>
+              </Pressable>
+            </View>
+
+            {/* 2. Danh sách các khoản chi thực tế */}
+            <View style={styles.expensesListSection}>
+              <View style={styles.expensesSectionHeader}>
+                <Text style={styles.expensesSectionTitle}>
+                  Khoản chi thực tế ({expenses.length})
+                </Text>
+                {expenses.length > 0 && (
+                  <Pressable onPress={handleOpenAddExpense} hitSlop={6}>
+                    <Text style={styles.addMoreExpenseText}>+ Thêm mới</Text>
+                  </Pressable>
+                )}
+              </View>
+
+              {loadingExpenses ? (
+                <View style={styles.expensesLoading}>
+                  <ActivityIndicator size="small" color="#0058A8" />
+                  <Text style={styles.expensesLoadingText}>Đang tải chi tiêu...</Text>
+                </View>
+              ) : expenses.length === 0 ? (
+                <View style={styles.emptyExpensesCard}>
+                  <View style={styles.emptyExpensesIconWrap}>
+                    <Ionicons name="receipt-outline" size={26} color="#94A3B8" />
+                  </View>
+                  <Text style={styles.emptyExpensesTitle}>Chưa có khoản chi thực tế</Text>
+                  <Text style={styles.emptyExpensesSubtitle}>
+                    Ghi lại các khoản phát sinh (ăn uống, xăng xe, khách sạn...) để quản lý chi tiêu thuận tiện hơn.
+                  </Text>
+                  <Pressable
+                    style={styles.emptyAddBtn}
+                    onPress={handleOpenAddExpense}
+                  >
+                    <Ionicons name="add" size={16} color="#0058A8" />
+                    <Text style={styles.emptyAddBtnText}>Ghi khoản chi đầu tiên</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.expensesListCard}>
+                  {expenses.map((item, index) => {
+                    const cfg = EXPENSE_CATEGORY_CONFIG[item.category] || EXPENSE_CATEGORY_CONFIG.OTHER;
+                    return (
+                      <View
+                        key={item.id}
+                        style={[
+                          styles.expenseItemRow,
+                          index < expenses.length - 1 && styles.expenseItemBorder,
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.expenseIconWrap,
+                            { backgroundColor: cfg.bg },
+                          ]}
+                        >
+                          <Ionicons name={cfg.icon} size={18} color={cfg.color} />
+                        </View>
+
+                        <View style={styles.expenseInfo}>
+                          <Text style={styles.expenseTitle} numberOfLines={1}>
+                            {item.title}
+                          </Text>
+                          <View style={styles.expenseMetaRow}>
+                            <Text style={styles.expenseCategoryBadge}>
+                              {cfg.label}
+                            </Text>
+                            {item.dayNumber ? (
+                              <Text style={styles.expenseDayBadge}>
+                                Ngày {item.dayNumber}
+                              </Text>
+                            ) : null}
+                            {item.payerName ? (
+                              <Text style={styles.expensePayerText} numberOfLines={1}>
+                                • {item.payerName}
+                              </Text>
+                            ) : null}
+                          </View>
+                          {item.note ? (
+                            <Text style={styles.expenseNoteText} numberOfLines={1}>
+                              {item.note}
+                            </Text>
+                          ) : null}
+                        </View>
+
+                        <View style={styles.expenseRightCol}>
+                          <Text style={styles.expenseAmountText}>
+                            {Number(item.amount).toLocaleString('vi-VN')} đ
+                          </Text>
+                          <View style={styles.expenseActionsRow}>
+                            <Pressable
+                              style={styles.expenseActionBtn}
+                              onPress={() => handleOpenEditExpense(item)}
+                              hitSlop={6}
+                            >
+                              <Ionicons name="pencil" size={14} color="#0284C7" />
+                            </Pressable>
+                            <Pressable
+                              style={styles.expenseActionBtn}
+                              onPress={() => handleDeleteExpense(item.id, item.title)}
+                              hitSlop={6}
+                            >
+                              <Ionicons name="trash-outline" size={14} color="#EF4444" />
+                            </Pressable>
+                          </View>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+
+            {/* 3. Dự toán theo lịch trình AI (Chi phí ước tính các điểm) */}
+            <View style={styles.costBreakdownList}>
+              <View style={styles.itineraryCostHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.costListTitle}>Dự toán lịch trình AI</Text>
+                  <Text style={styles.itineraryCostHint}>
+                    Ước tính các điểm ăn uống, vé tham quan trong kế hoạch
+                  </Text>
+                </View>
+                <Text style={styles.itineraryCostTotal}>
+                  {totalEstimatedCost > 0
+                    ? `${totalEstimatedCost.toLocaleString('vi-VN')} đ`
+                    : '0 đ'}
+                </Text>
+              </View>
+
+              {(trip.days || []).map((day: TripDayItem) => {
+                const dayCost =
+                  day.estimatedCost != null && Number(day.estimatedCost) > 0
+                    ? Number(day.estimatedCost)
+                    : (day.places || []).reduce(
+                        (sum, p) => sum + (Number(p.estimatedCost) || 0),
+                        0
+                      );
+                return (
+                  <View key={day.id} style={styles.dayCostRow}>
+                    <Text style={styles.dayCostTitle}>Ngày {day.dayNumber}</Text>
+                    <Text style={styles.dayCostValue}>
+                      {dayCost > 0 ? `${dayCost.toLocaleString('vi-VN')} đ` : '0 đ'}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
           </View>
         )}
@@ -1284,6 +1641,204 @@ export default function TripPlanDetailScreen() {
             </View>
           </View>
         </View>
+      </Modal>
+
+      {/* --- MODAL THÊM / SỬA KHOẢN CHI THỰC TẾ --- */}
+      <Modal
+        visible={expenseModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setExpenseModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View style={styles.expenseModalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={styles.expenseHeaderIconCircle}>
+                  <Ionicons name="wallet" size={18} color="#0058A8" />
+                </View>
+                <Text style={styles.modalTitleText}>
+                  {editingExpense ? 'Sửa khoản chi' : 'Thêm khoản chi thực tế'}
+                </Text>
+              </View>
+              <Pressable onPress={() => setExpenseModalVisible(false)} hitSlop={10}>
+                <Ionicons name="close" size={22} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <ScrollView style={styles.expenseModalScroll} showsVerticalScrollIndicator={false}>
+              {/* Tên khoản chi */}
+              <View style={styles.shareInputGroup}>
+                <Text style={styles.shareInputLabel}>
+                  Tên khoản chi <Text style={{ color: '#EF4444' }}>*</Text>
+                </Text>
+                <TextInput
+                  style={styles.shareTextInput}
+                  value={expenseFormTitle}
+                  onChangeText={setExpenseFormTitle}
+                  placeholder="Ví dụ: Ăn trưa hải sản, Thuê xe máy..."
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+
+              {/* Số tiền */}
+              <View style={styles.shareInputGroup}>
+                <Text style={styles.shareInputLabel}>
+                  Số tiền (VNĐ) <Text style={{ color: '#EF4444' }}>*</Text>
+                </Text>
+                <TextInput
+                  style={[styles.shareTextInput, { fontSize: 18, fontWeight: '700', color: '#0F172A' }]}
+                  value={expenseFormAmount}
+                  onChangeText={(text) => {
+                    const clean = text.replace(/[^0-9]/g, '');
+                    setExpenseFormAmount(clean);
+                  }}
+                  keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor="#94A3B8"
+                />
+                {expenseFormAmount ? (
+                  <Text style={styles.expenseAmountHelper}>
+                    = {Number(expenseFormAmount).toLocaleString('vi-VN')} đ
+                  </Text>
+                ) : null}
+              </View>
+
+              {/* Danh mục */}
+              <View style={styles.shareInputGroup}>
+                <Text style={styles.shareInputLabel}>Danh mục chi tiêu</Text>
+                <View style={styles.categoryChipsWrap}>
+                  {(Object.keys(EXPENSE_CATEGORY_CONFIG) as ExpenseCategory[]).map((cat) => {
+                    const cfg = EXPENSE_CATEGORY_CONFIG[cat];
+                    const selected = expenseFormCategory === cat;
+                    return (
+                      <Pressable
+                        key={cat}
+                        style={[
+                          styles.categoryChip,
+                          selected && { backgroundColor: cfg.color, borderColor: cfg.color },
+                        ]}
+                        onPress={() => setExpenseFormCategory(cat)}
+                      >
+                        <Ionicons
+                          name={cfg.icon}
+                          size={14}
+                          color={selected ? '#FFFFFF' : cfg.color}
+                        />
+                        <Text
+                          style={[
+                            styles.categoryChipText,
+                            selected && { color: '#FFFFFF', fontWeight: '700' },
+                          ]}
+                        >
+                          {cfg.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {/* Thuộc ngày mấy */}
+              {trip?.days && trip.days.length > 0 && (
+                <View style={styles.shareInputGroup}>
+                  <Text style={styles.shareInputLabel}>Thuộc ngày</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row' }}>
+                    <Pressable
+                      style={[
+                        styles.dayChip,
+                        expenseFormDayNumber === null && styles.dayChipSelected,
+                      ]}
+                      onPress={() => setExpenseFormDayNumber(null)}
+                    >
+                      <Text
+                        style={[
+                          styles.dayChipText,
+                          expenseFormDayNumber === null && styles.dayChipTextSelected,
+                        ]}
+                      >
+                        Chung
+                      </Text>
+                    </Pressable>
+                    {trip.days.map((d) => (
+                      <Pressable
+                        key={d.id}
+                        style={[
+                          styles.dayChip,
+                          expenseFormDayNumber === d.dayNumber && styles.dayChipSelected,
+                        ]}
+                        onPress={() => setExpenseFormDayNumber(d.dayNumber)}
+                      >
+                        <Text
+                          style={[
+                            styles.dayChipText,
+                            expenseFormDayNumber === d.dayNumber && styles.dayChipTextSelected,
+                          ]}
+                        >
+                          Ngày {d.dayNumber}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                </View>
+              )}
+
+              {/* Ghi chú */}
+              <View style={styles.shareInputGroup}>
+                <Text style={styles.shareInputLabel}>Ghi chú (tùy chọn)</Text>
+                <TextInput
+                  style={[styles.shareTextInput, { height: 60, textAlignVertical: 'top' }]}
+                  value={expenseFormNote}
+                  onChangeText={setExpenseFormNote}
+                  placeholder="Ví dụ: Tên quán, chia đôi với bạn..."
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                />
+              </View>
+
+              {/* Người thanh toán (tùy chọn) */}
+              <View style={styles.shareInputGroup}>
+                <Text style={styles.shareInputLabel}>Người chi trả (tùy chọn)</Text>
+                <TextInput
+                  style={styles.shareTextInput}
+                  value={expenseFormPayer}
+                  onChangeText={setExpenseFormPayer}
+                  placeholder="Tên người trả tiền (mặc định là bạn)"
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+            </ScrollView>
+
+            {/* Bottom Actions */}
+            <View style={styles.shareModalActionsRow}>
+              <Pressable
+                style={styles.shareCancelBtn}
+                onPress={() => setExpenseModalVisible(false)}
+                disabled={submittingExpense}
+              >
+                <Text style={styles.shareCancelBtnText}>Hủy</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.shareSubmitBtn, submittingExpense && styles.shareSubmitBtnDisabled]}
+                onPress={handleSaveExpense}
+                disabled={submittingExpense}
+              >
+                {submittingExpense ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                    <Text style={styles.shareSubmitBtnText}>Lưu khoản chi</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Bottom Navigation Bar */}
@@ -2335,5 +2890,374 @@ const styles = StyleSheet.create({
     fontSize: FontSize.sm + 1,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+
+  // --- Chi phí & Khoản chi thực tế ---
+  expenseOverviewCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: Spacing.md,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+    marginBottom: Spacing.md,
+  },
+  budgetHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: Spacing.sm,
+  },
+  budgetTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  budgetSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  budgetPrimaryAmount: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#0058A8',
+  },
+  budgetProgressSection: {
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  budgetProgressBarBg: {
+    height: 8,
+    backgroundColor: '#E2E8F0',
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  budgetProgressBarFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  budgetProgressLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  budgetProgressSub: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+  },
+  budgetRemainingText: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: '#059669',
+  },
+  budgetOverspentText: {
+    color: '#DC2626',
+  },
+  statTriplets: {
+    flexDirection: 'row',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  statTripletItem: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statTripletLabel: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  statTripletValue: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginTop: 2,
+  },
+  statTripletHint: {
+    fontSize: 10,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  statTripletDivider: {
+    width: 1,
+    height: 36,
+    backgroundColor: '#E2E8F0',
+    marginHorizontal: 8,
+  },
+  addExpenseBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0058A8',
+    borderRadius: 12,
+    paddingVertical: 11,
+    gap: 8,
+  },
+  addExpenseBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  expensesListSection: {
+    marginTop: 8,
+  },
+  expensesSectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  expensesSectionTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  addMoreExpenseText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#0058A8',
+  },
+  expensesLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 20,
+    gap: 8,
+  },
+  expensesLoadingText: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+  },
+  emptyExpensesCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 20,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  emptyExpensesIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  emptyExpensesTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  emptyExpensesSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: 12,
+    lineHeight: 18,
+  },
+  emptyAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+  },
+  emptyAddBtnText: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+    color: '#0058A8',
+  },
+  expensesListCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  expenseItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+  },
+  expenseItemBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  expenseIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  expenseInfo: {
+    flex: 1,
+    marginRight: 8,
+  },
+  expenseTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  expenseMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 3,
+  },
+  expenseCategoryBadge: {
+    fontSize: 11,
+    color: '#475569',
+    fontWeight: '500',
+  },
+  expenseDayBadge: {
+    fontSize: 11,
+    color: '#0284C7',
+    backgroundColor: '#E0F2FE',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+    fontWeight: '600',
+  },
+  expensePayerText: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  expenseNoteText: {
+    fontSize: 11,
+    color: '#94A3B8',
+    marginTop: 2,
+    fontStyle: 'italic',
+  },
+  expenseRightCol: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  expenseAmountText: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  expenseActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  expenseActionBtn: {
+    padding: 4,
+  },
+  itineraryCostHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  itineraryCostHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  itineraryCostTotal: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0058A8',
+  },
+
+  // Modal thêm / sửa khoản chi
+  expenseModalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '85%',
+    padding: Spacing.lg,
+    width: '100%',
+  },
+  expenseHeaderIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#E0F2FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitleText: {
+    fontSize: FontSize.md,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  expenseModalScroll: {
+    maxHeight: 420,
+  },
+  expenseAmountHelper: {
+    fontSize: FontSize.xs,
+    color: '#059669',
+    fontWeight: '600',
+    marginTop: 4,
+  },
+  categoryChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 4,
+  },
+  categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+  },
+  categoryChipText: {
+    fontSize: 12,
+    color: '#475569',
+    fontWeight: '500',
+  },
+  dayChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    marginRight: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  dayChipSelected: {
+    backgroundColor: '#0058A8',
+    borderColor: '#0058A8',
+  },
+  dayChipText: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  dayChipTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
 });

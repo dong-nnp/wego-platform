@@ -23,6 +23,7 @@ import {
   UpdateTripDto,
 } from './dto/trip-crud.dto';
 import { CreateTripDayDto } from './dto/trip-day.dto';
+import { CreateExpenseDto, UpdateExpenseDto } from './dto/trip-expense.dto';
 
 @Injectable()
 export class TripsService {
@@ -895,6 +896,165 @@ export class TripsService {
 
       return { success: true, message: `Đã xóa ngày ${dayToDelete.dayNumber} thành công` };
     });
+  }
+
+  // ─── EXPENSES (Ghi chép chi tiêu thực tế) ─────────────────────────────────
+
+  private async verifyTripAccess(tripId: number, userId: number) {
+    const trip = await this.prisma.trip.findUnique({
+      where: { id: tripId },
+      select: {
+        id: true,
+        userId: true,
+        members: {
+          where: { userId, status: TripMemberStatus.ACTIVE },
+          select: { id: true },
+        },
+      },
+    });
+
+    if (!trip) {
+      throw new NotFoundException('Chuyến đi không tồn tại');
+    }
+
+    const isOwner = trip.userId === userId;
+    const isMember = trip.members.length > 0;
+
+    if (!isOwner && !isMember) {
+      throw new ForbiddenException('Bạn không có quyền truy cập hoặc ghi chi tiêu cho chuyến đi này');
+    }
+
+    return trip;
+  }
+
+  async getExpenses(tripId: number, userId: number) {
+    await this.verifyTripAccess(tripId, userId);
+
+    const expenses = await this.prisma.tripExpense.findMany({
+      where: { tripId },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+      include: {
+        payer: {
+          select: { id: true, fullName: true, avatarUrl: true },
+        },
+      },
+    });
+
+    const categoryBreakdown: Record<string, number> = {
+      FOOD: 0,
+      TRANSPORT: 0,
+      LODGING: 0,
+      ACTIVITY: 0,
+      SHOPPING: 0,
+      OTHER: 0,
+    };
+
+    let totalSpent = 0;
+    const formattedExpenses = expenses.map((e) => {
+      const numAmount = Number(e.amount);
+      totalSpent += numAmount;
+      if (categoryBreakdown[e.category] !== undefined) {
+        categoryBreakdown[e.category] += numAmount;
+      } else {
+        categoryBreakdown[e.category] = numAmount;
+      }
+      return {
+        ...e,
+        amount: numAmount,
+      };
+    });
+
+    return {
+      expenses: formattedExpenses,
+      totalSpent,
+      categoryBreakdown,
+    };
+  }
+
+  async createExpense(tripId: number, userId: number, dto: CreateExpenseDto) {
+    await this.verifyTripAccess(tripId, userId);
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { fullName: true },
+    });
+
+    const expense = await this.prisma.tripExpense.create({
+      data: {
+        tripId,
+        payerId: userId,
+        payerName: dto.payerName?.trim() || user?.fullName || 'Người tham gia',
+        title: dto.title.trim(),
+        amount: dto.amount,
+        category: dto.category,
+        date: dto.date ? new Date(dto.date) : new Date(),
+        dayNumber: dto.dayNumber ?? null,
+        note: dto.note?.trim() || null,
+      },
+      include: {
+        payer: {
+          select: { id: true, fullName: true, avatarUrl: true },
+        },
+      },
+    });
+
+    return {
+      ...expense,
+      amount: Number(expense.amount),
+    };
+  }
+
+  async updateExpense(tripId: number, expenseId: number, userId: number, dto: UpdateExpenseDto) {
+    await this.verifyTripAccess(tripId, userId);
+
+    const expense = await this.prisma.tripExpense.findUnique({
+      where: { id: expenseId },
+    });
+
+    if (!expense || expense.tripId !== tripId) {
+      throw new NotFoundException('Khoản chi không tồn tại trong chuyến đi này');
+    }
+
+    const updated = await this.prisma.tripExpense.update({
+      where: { id: expenseId },
+      data: {
+        title: dto.title !== undefined ? dto.title.trim() : undefined,
+        amount: dto.amount !== undefined ? dto.amount : undefined,
+        category: dto.category !== undefined ? dto.category : undefined,
+        date: dto.date !== undefined ? (dto.date ? new Date(dto.date) : null) : undefined,
+        dayNumber: dto.dayNumber !== undefined ? dto.dayNumber : undefined,
+        note: dto.note !== undefined ? (dto.note?.trim() || null) : undefined,
+        payerName: dto.payerName !== undefined ? (dto.payerName?.trim() || null) : undefined,
+      },
+      include: {
+        payer: {
+          select: { id: true, fullName: true, avatarUrl: true },
+        },
+      },
+    });
+
+    return {
+      ...updated,
+      amount: Number(updated.amount),
+    };
+  }
+
+  async deleteExpense(tripId: number, expenseId: number, userId: number) {
+    await this.verifyTripAccess(tripId, userId);
+
+    const expense = await this.prisma.tripExpense.findUnique({
+      where: { id: expenseId },
+    });
+
+    if (!expense || expense.tripId !== tripId) {
+      throw new NotFoundException('Khoản chi không tồn tại trong chuyến đi này');
+    }
+
+    await this.prisma.tripExpense.delete({
+      where: { id: expenseId },
+    });
+
+    return { success: true, message: 'Đã xóa khoản chi thành công' };
   }
 }
 

@@ -284,6 +284,7 @@ export interface TripPlaceItem {
   note: string | null;
   aiPlaceName?: string | null;
   aiDescription?: string | null;
+  estimatedCost?: number | null;
   placeCache: PlaceCacheItem | null;
 }
 
@@ -634,5 +635,55 @@ export interface DiscoveryResponse {
   isStale: boolean;
   expiresAt: string | null;
 }
+
+// --- TRIP EXPENSES (Chi tiêu thực tế) ---
+export type ExpenseCategory = 'FOOD' | 'TRANSPORT' | 'LODGING' | 'ACTIVITY' | 'SHOPPING' | 'OTHER';
+
+export interface TripExpenseItem {
+  id: number;
+  tripId: number;
+  payerId?: number | null;
+  payerName?: string | null;
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  date?: string | null;
+  dayNumber?: number | null;
+  note?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  payer?: {
+    id: number;
+    fullName: string;
+    avatarUrl?: string | null;
+  } | null;
+}
+
+export interface TripExpensesResponse {
+  expenses: TripExpenseItem[];
+  totalSpent: number;
+  categoryBreakdown: Record<string, number>;
+}
+
+export interface CreateExpensePayload {
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  date?: string;
+  dayNumber?: number;
+  note?: string;
+  payerName?: string;
+}
+
+export interface UpdateExpensePayload {
+  title?: string;
+  amount?: number;
+  category?: ExpenseCategory;
+  date?: string;
+  dayNumber?: number;
+  note?: string;
+  payerName?: string;
+}
+
 
 

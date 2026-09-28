@@ -40,7 +40,7 @@ QUY TẮC:
 - QUAN TRỌNG: Nếu người dùng thay đổi ý định (ví dụ: ban đầu hỏi đi Đà Lạt nhưng sau đó nói 'đổi sang đi Nha Trang' hoặc 'thôi đi Sa Pa'), HÃY LẤY ĐIỂM ĐẾN MỚI NHẤT và KHÔNG giữ lại các địa điểm của điểm đến cũ.
 - Nếu thông tin không được đề cập → trả null.
 - "suggestedPlaceNames" chỉ bao gồm tên địa điểm CỤ THỂ của ĐIỂM ĐẾN MỚI NHẤT.
-- Nếu người dùng nói "budget tầm 5 triệu" → budget = 5000000.
+- interests: mảng các sở thích/ưu tiên, chỉ chọn từ: "sightseeing"|"dining"|"photography"|"relaxation"|"experience"|"culture". Nếu không rõ → null.
 - travelCompanion: "SOLO"|"COUPLE"|"FRIENDS"|"FAMILY_WITH_KIDS"|"FAMILY_WITH_ELDERLY"
 - startDate: ngày bắt đầu đi định dạng "YYYY-MM-DD" nếu người dùng có nói rõ ngày khởi hành (ví dụ: "đi ngày 20/10/2026", "2026-11-01"). Nếu không đề cập → null.
 - transportations: mảng các phương tiện, chỉ dùng: "PLANE"|"CAR"|"TRAIN"|"MOTORBIKE"|"BUS"|"WALK"
@@ -52,6 +52,99 @@ QUY TẮC:
       content: `Đây là lịch sử chat giữa người dùng và AI trợ lý du lịch:\n\n${chatHistory}\n\nHãy trích xuất thông tin du lịch từ cuộc hội thoại trên.`,
     },
   ];
+}
+
+// ─── Priority Parsing ────────────────────────────────────────────────────────
+
+export interface ParsedPriorities {
+  hasSightseeing: boolean;
+  hasDining: boolean;
+  hasPhotography: boolean;
+  hasRelaxation: boolean;
+  hasExperience: boolean;
+  hasCulture: boolean;
+  isBalanced: boolean;
+  labels: string[];
+}
+
+export function parsePriorities(interests?: string[]): ParsedPriorities {
+  const list = (interests || []).map((s) => s.toLowerCase().trim());
+  const hasSightseeing = list.some(
+    (s) =>
+      s === 'sightseeing' ||
+      s.includes('tham quan') ||
+      s.includes('danh lam') ||
+      s.includes('thắng cảnh') ||
+      s.includes('ngắm'),
+  );
+  const hasDining = list.some(
+    (s) =>
+      s === 'dining' ||
+      s.includes('ẩm thực') ||
+      s.includes('ăn uống') ||
+      s.includes('đặc sản') ||
+      s.includes('quán') ||
+      s.includes('food'),
+  );
+  const hasPhotography = list.some(
+    (s) =>
+      s === 'photography' ||
+      s === 'photo' ||
+      s.includes('chụp ảnh') ||
+      s.includes('chụp hình') ||
+      s.includes('check-in') ||
+      s.includes('sống ảo') ||
+      s.includes('view đẹp'),
+  );
+  const hasRelaxation = list.some(
+    (s) =>
+      s === 'relaxation' ||
+      s === 'relax' ||
+      s.includes('thư giãn') ||
+      s.includes('nghỉ ngơi') ||
+      s.includes('chill') ||
+      s.includes('yên tĩnh') ||
+      s.includes('nghỉ dưỡng'),
+  );
+  const hasExperience = list.some(
+    (s) =>
+      s === 'experience' ||
+      s.includes('trải nghiệm') ||
+      s.includes('khám phá') ||
+      s.includes('workshop') ||
+      s.includes('vui chơi') ||
+      s.includes('hoạt động'),
+  );
+  const hasCulture = list.some(
+    (s) =>
+      s === 'culture' ||
+      s.includes('văn hóa') ||
+      s.includes('lịch sử') ||
+      s.includes('bảo tàng') ||
+      s.includes('di tích') ||
+      s.includes('làng nghề'),
+  );
+
+  const labels: string[] = [];
+  if (hasSightseeing) labels.push('Tham quan (danh thắng, điểm nổi bật)');
+  if (hasDining) labels.push('Ẩm thực (đặc sản, quán địa phương)');
+  if (hasPhotography) labels.push('Chụp ảnh (view đẹp, điểm check-in)');
+  if (hasRelaxation) labels.push('Thư giãn (cafe yên tĩnh, ngắm cảnh, nhịp độ thảnh thơi)');
+  if (hasExperience) labels.push('Trải nghiệm (vui chơi, workshop, khám phá)');
+  if (hasCulture) labels.push('Văn hóa (bảo tàng, di tích, làng nghề)');
+
+  const isBalanced = labels.length === 0;
+
+  return {
+    hasSightseeing,
+    hasDining,
+    hasPhotography,
+    hasRelaxation,
+    hasExperience,
+    hasCulture,
+    isBalanced,
+    labels: isBalanced ? ['Lịch trình cân bằng (hài hòa các thể loại)'] : labels,
+  };
 }
 
 // ─── Prompt B — Generate Trip Itinerary ──────────────────────────────────────
@@ -76,7 +169,24 @@ function buildGenerateTripPrompt(
   const companionText = dto.travelCompanion ? companion[dto.travelCompanion] ?? dto.travelCompanion : 'Không xác định';
   const transportText = dto.transportations?.map(t => transport[t] ?? t).join(', ') ?? 'Không xác định';
   const budgetText = dto.budget ? `${(dto.budget / 1000000).toFixed(1)} triệu VNĐ` : 'Không giới hạn';
-  const interestsText = dto.interests?.join(', ') ?? 'Đa dạng';
+  
+  let budgetTierGuidance = '';
+  if (dto.budget && (dto.numberOfDays ?? 3) && (dto.numberOfPeople ?? 2)) {
+    const days = dto.numberOfDays ?? 3;
+    const people = dto.numberOfPeople ?? 2;
+    const dailyBudgetPerPerson = Math.round(dto.budget / (days * people));
+    const dailyFormatted = Math.round(dailyBudgetPerPerson / 1000).toLocaleString('vi-VN');
+    if (dailyBudgetPerPerson < 600000) {
+      budgetTierGuidance = `Phân khúc TIẾT KIỆM (~${dailyFormatted}k/người/ngày): Ưu tiên các quán ăn bình dân ngon, đặc sản vỉa hè/chợ đêm, điểm tham quan vé rẻ hoặc miễn phí.`;
+    } else if (dailyBudgetPerPerson <= 1500000) {
+      budgetTierGuidance = `Phân khúc TIÊU CHUẨN (~${dailyFormatted}k/người/ngày): Cân đối hài hòa giữa nhà hàng tầm trung, quán đặc sản có thương hiệu và các khu vui chơi/thắng cảnh có thu phí phổ biến.`;
+    } else {
+      budgetTierGuidance = `Phân khúc CAO CẤP / THOẢI MÁI (~${dailyFormatted}k/người/ngày): Ưu tiên nhà hàng sang trọng, hải sản tươi sống cao cấp, trải nghiệm dịch vụ chất lượng cao.`;
+    }
+  }
+
+  const priorities = parsePriorities(dto.interests);
+  const interestsText = priorities.labels.join('; ');
   const startDateText = dto.startDate ?? 'Chưa xác định';
 
   // ── Dynamic first-day / last-day scheduling rules ──
@@ -180,7 +290,11 @@ LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác
 }
 
 QUY TẮC BẮT BUỘC:
-1. Mỗi ngày có 4-6 địa điểm, xen kẽ hợp lý giữa ĂN UỐNG và THAM QUAN.
+1. ${
+  priorities.hasRelaxation
+    ? 'NHỊP ĐỘ THƯ THÁI (ƯU TIÊN THƯ GIÃN): Mỗi ngày chỉ xếp 3-4 địa điểm. Tăng thời lượng dừng chân mỗi điểm (90-120 phút), có nhiều khoảng đệm nghỉ ngơi, cafe chill ngắm cảnh, tuyệt đối tránh lịch trình dồn dập.'
+    : 'Mỗi ngày có 4-6 địa điểm, xen kẽ hợp lý giữa ĂN UỐNG và THAM QUAN / HOẠT ĐỘNG.'
+}
 2. KHUNG GIỜ BẮT BUỘC (QUAN TRỌNG NHẤT):
    - Bữa sáng: 07:00 – 08:30 (ăn sáng PHẢI bắt đầu trong khoảng này)
    - Tham quan sáng: 09:00 – 11:30
@@ -197,8 +311,19 @@ QUY TẮC BẮT BUỘC:
 4. QUY TẮC CHI PHÍ & NGÂN SÁCH:
    - Trường "estimatedCost" chỉ cần ước lượng thô tượng trưng, hệ thống phía máy chủ sẽ tự động chuẩn hóa và tính lại chính xác chi phí thực tế cho cả đoàn ${dto.numberOfPeople ?? 2} người dựa trên loại hình địa điểm.
    - Phân bổ ngân sách tổng thể: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10% (trong khoảng ngân sách dự kiến ${budgetText}).
+   ${budgetTierGuidance ? `- Định hướng lựa chọn địa điểm theo mức chi tiêu: ${budgetTierGuidance}` : ''}
 5. ${firstDayRule}
 6. ${lastDayRule}
+
+QUY TẮC ƯU TIÊN DU LỊCH CỦA NGƯỜI DÙNG:
+- NGUYÊN TẮC: Các mục người dùng chọn là ƯU TIÊN TRỌNG TÂM, KHÔNG PHẢI bộ lọc loại trừ. Bắt buộc vẫn phải bố trí đầy đủ các bữa ăn chính (sáng - trưa - tối) theo đúng khung giờ sinh học bất kể sở thích nào được chọn.
+${priorities.hasRelaxation ? `- ƯU TIÊN THƯ GIÃN: Lên lịch trình thảnh thơi, ít điểm (3-4 điểm/ngày), nghỉ trưa dài hơn, ưu tiên các quán cafe yên tĩnh view thiên nhiên thanh bình, không gian mở, ngắm hoàng hôn chậm rãi, không hối hả.` : ''}
+${priorities.hasPhotography ? `- ƯU TIÊN CHỤP ẢNH: Tuyển chọn các địa điểm có visual đẹp, góc check-in nổi bật, cảnh quan ngoạn mục, quán cafe decor đẹp, điểm săn mây/ngắm hoàng hôn đúng khung giờ đẹp nhất (golden hour). Bố trí thời gian dừng chân rộng rãi (75-90 phút) để du khách chụp ảnh thoải mái.` : ''}
+${priorities.hasDining ? `- ƯU TIÊN ẨM THỰC: Đưa vào các quán ăn đặc sản bản địa trứ danh, quán ăn nổi tiếng lâu năm của ${dto.destination ?? 'địa phương'}, có thể bổ sung food tour hoặc các món ăn vặt đường phố nổi tiếng.` : ''}
+${priorities.hasCulture ? `- ƯU TIÊN VĂN HÓA: Ưu tiên đưa vào các bảo tàng, di tích lịch sử, làng nghề truyền thống, chùa/nhà thờ cổ kính, di sản văn hóa đặc sắc.` : ''}
+${priorities.hasExperience ? `- ƯU TIÊN TRẢI NGHIỆM: Đưa vào các hoạt động tương tác, vui chơi giải trí, workshop làm đồ thủ công, thể thao ngoài trời hoặc tour khám phá thực tế.` : ''}
+${priorities.hasSightseeing ? `- ƯU TIÊN THAM QUAN: Tập trung vào các danh lam thắng cảnh biểu tượng và các điểm đến nổi tiếng không thể bỏ lỡ tại ${dto.destination ?? 'địa phương'}.` : ''}
+${priorities.isBalanced ? `- LỊCH TRÌNH CÂN BẰNG: Phân bổ hài hòa, vừa phải giữa danh lam thắng cảnh, ẩm thực bản địa, cafe thư giãn và trải nghiệm nhẹ nhàng.` : ''}
 
 QUY TẮC THEO ĐỐI TƯỢNG:
 - FAMILY_WITH_KIDS: Tránh bar/pub/nightlife. Ưu tiên công viên, bảo tàng, khu vui chơi. Thêm thời gian nghỉ ngơi.
@@ -371,20 +496,40 @@ export class AiTripPlannerService {
       const dest = dto.destination?.trim();
       if (dest) {
         try {
-          const searchQueries = [
-            `địa điểm du lịch tham quan ${dest}`,
+          const priorities = parsePriorities(dto.interests);
+          const searchQueries: string[] = [
+            `địa điểm du lịch nổi tiếng ${dest}`,
             `quán ăn ngon đặc sản ${dest}`,
-            `nhà hàng hải sản ${dest}`,
-            `quán cafe view đẹp ${dest}`,
           ];
 
-          // Thêm query theo sở thích nếu có
-          if (dto.interests && dto.interests.length > 0) {
-            const interestTag = dto.interests.slice(0, 2).join(' ');
-            searchQueries.push(`${interestTag} ${dest}`);
+          if (priorities.hasDining) {
+            searchQueries.push(`quán ăn ngon đặc sản địa phương nổi tiếng ${dest}`);
+            searchQueries.push(`nhà hàng ẩm thực chợ đêm ${dest}`);
+          }
+          if (priorities.hasPhotography) {
+            searchQueries.push(`địa điểm check-in chụp ảnh sống ảo view đẹp ${dest}`);
+            searchQueries.push(`quán cafe view đẹp chụp hình ngắm hoàng hôn ${dest}`);
+          }
+          if (priorities.hasRelaxation) {
+            searchQueries.push(`quán cafe yên tĩnh view chill ngắm cảnh ${dest}`);
+            searchQueries.push(`địa điểm thư giãn ngắm cảnh dạo mát ${dest}`);
+          }
+          if (priorities.hasCulture) {
+            searchQueries.push(`bảo tàng di tích lịch sử văn hóa làng nghề ${dest}`);
+            searchQueries.push(`đền chùa công trình kiến trúc di sản ${dest}`);
+          }
+          if (priorities.hasExperience) {
+            searchQueries.push(`khu vui chơi giải trí hoạt động trải nghiệm ${dest}`);
+            searchQueries.push(`tour trải nghiệm hoạt động ngoài trời ${dest}`);
+          }
+          if (priorities.hasSightseeing || priorities.isBalanced) {
+            searchQueries.push(`danh lam thắng cảnh thiên nhiên đẹp ${dest}`);
+          }
+          if (priorities.isBalanced) {
+            searchQueries.push(`quán cafe view đẹp ${dest}`);
           }
 
-          this.logger.log(`[generate] Pre-fetching real Google Places for destination: "${dest}" with ${searchQueries.length} queries...`);
+          this.logger.log(`[generate] Pre-fetching real Google Places for destination: "${dest}" with ${searchQueries.length} tailored priority queries...`);
 
           const searchResults = await Promise.allSettled(
             searchQueries.map((query) => this.placesService.search(query, 8)),
@@ -467,6 +612,7 @@ export class AiTripPlannerService {
             },
           });
 
+          let dayEstimatedCost = 0;
           if (day.places && Array.isArray(day.places)) {
             for (const place of day.places) {
               const aiRawName = (place.aiPlaceName ?? '').trim();
@@ -529,6 +675,7 @@ export class AiTripPlannerService {
                 dto.numberOfPeople ?? 2,
                 place.aiPlaceName ?? '',
               );
+              dayEstimatedCost += finalEstimatedCost;
 
               await tx.tripPlace.create({
                 data: {
@@ -546,6 +693,14 @@ export class AiTripPlannerService {
                 },
               });
             }
+          }
+
+          // Cập nhật tổng chi phí ước tính của ngày vào TripDay
+          if (dayEstimatedCost > 0) {
+            await tx.tripDay.update({
+              where: { id: tripDay.id },
+              data: { estimatedCost: dayEstimatedCost },
+            });
           }
         }
 

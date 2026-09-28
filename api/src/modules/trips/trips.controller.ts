@@ -36,6 +36,7 @@ import {
   TripSummaryResponseDto,
 } from './dto/trip-crud.dto';
 import { CreateTripDayDto } from './dto/trip-day.dto';
+import { CreateExpenseDto, UpdateExpenseDto } from './dto/trip-expense.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
@@ -335,6 +336,71 @@ export class TripsController {
   ) {
     return this.tripsService.deleteDay(tripId, dayId, user.id);
   }
+
+  // ─── EXPENSE ENDPOINTS (Chi tiêu thực tế) ──────────────────────────────────
+
+  @Get(':tripId/expenses')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Lấy danh sách các khoản chi thực tế và thống kê chi tiêu của chuyến đi',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  getExpenses(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.tripsService.getExpenses(tripId, user.id);
+  }
+
+  @Post(':tripId/expenses')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Ghi nhận một khoản chi tiêu thực tế mới cho chuyến đi',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  createExpense(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateExpenseDto,
+  ) {
+    return this.tripsService.createExpense(tripId, user.id, dto);
+  }
+
+  @Patch(':tripId/expenses/:expenseId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Cập nhật một khoản chi tiêu thực tế',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  @ApiParam({ name: 'expenseId', description: 'ID khoản chi', example: 1 })
+  updateExpense(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('expenseId', ParseIntPipe) expenseId: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateExpenseDto,
+  ) {
+    return this.tripsService.updateExpense(tripId, expenseId, user.id, dto);
+  }
+
+  @Delete(':tripId/expenses/:expenseId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Xóa một khoản chi tiêu thực tế',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  @ApiParam({ name: 'expenseId', description: 'ID khoản chi', example: 1 })
+  deleteExpense(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('expenseId', ParseIntPipe) expenseId: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.tripsService.deleteExpense(tripId, expenseId, user.id);
+  }
 }
+
 
 
