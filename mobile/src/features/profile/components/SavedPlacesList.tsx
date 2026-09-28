@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,12 +11,10 @@ import {
   View,
 } from 'react-native';
 import { placesApi } from '@/features/places/api/places.api';
+import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { Colors, FontSize, Spacing } from '@/lib/theme';
 import type { FavoritePlaceItem } from '@/lib/types/api.types';
-
-const DEFAULT_PLACE_IMAGE =
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop';
 
 export function SavedPlacesList() {
   const [favorites, setFavorites] = useState<FavoritePlaceItem[]>([]);
@@ -136,10 +133,10 @@ export function SavedPlacesList() {
         ) : (
           <View style={styles.placeList}>
             {filteredPlaces.map((fav) => {
-              const photoUrl =
+              const rawPhotoUrl =
                 fav.placeCache.photos && fav.placeCache.photos.length > 0
                   ? fav.placeCache.photos[0].photoUrl
-                  : DEFAULT_PLACE_IMAGE;
+                  : null;
 
               return (
                 <Pressable
@@ -155,7 +152,17 @@ export function SavedPlacesList() {
                     })
                   }
                 >
-                  <Image source={{ uri: photoUrl }} style={styles.placeImage} />
+                  <SmartImage
+                    source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
+                    categoryInfo={{
+                      name: fav.placeCache.name,
+                      primaryType: fav.placeCache.primaryType,
+                    }}
+                    style={styles.placeImage}
+                    resizeMode="cover"
+                    showIllustrationBadge={true}
+                    badgePosition="top-left"
+                  />
                   <View style={styles.placeBody}>
                     <View style={styles.placeCopy}>
                       {fav.placeCache.primaryType ? (

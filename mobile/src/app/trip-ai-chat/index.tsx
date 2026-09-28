@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -20,13 +19,31 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { aiApi } from '@/features/ai/api/ai.api';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { placesApi } from '@/features/places/api/places.api';
+import { SmartImage } from '@/components/SmartImage';
+import {
+  ChatBubbleContent,
+  DayPlanOptionCard,
+  DayPlanDetailModal,
+} from '@/features/ai/components';
 import { router } from '@/lib/navigation';
 import { FontSize, Spacing } from '@/lib/theme';
 import type {
   ConversationMessageItem,
+  DayPlanOption,
   TripDetailResponse,
 } from '@/lib/types/api.types';
 import { TRIP_EDIT_SUGGESTIONS } from './data';
+
+function generateUUID(): string {
+  if (typeof crypto !== 'undefined' && (crypto as any).randomUUID) {
+    return (crypto as any).randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 interface ParsedPlace {
   placeCacheId?: string;
@@ -50,20 +67,10 @@ interface ParsedItinerary {
   days: ParsedDay[];
 }
 
-const DEFAULT_PLACE_IMAGE =
-  'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&auto=format&fit=crop';
-
-const FOOD_PHOTOS = [
-  'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=500&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=500&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=500&auto=format&fit=crop',
-  'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=500&auto=format&fit=crop',
-];
-
 export interface ParsedSuggestionCard {
   id: string;
   title: string;
+  dayNumber?: number;
   googlePlaceId?: string;
   placeCacheId?: number;
   badge?: string;
@@ -88,6 +95,7 @@ function parseItineraryAndSuggestions(
     photoUrl?: string;
     formattedAddress?: string;
   }> | null,
+  hasDayPlanOptions?: boolean,
 ): {
   itinerary: ParsedItinerary | null;
   introText: string;
@@ -96,6 +104,15 @@ function parseItineraryAndSuggestions(
 } {
   if (!content) {
     return { itinerary: null, introText: '', outroText: '', suggestions: [] };
+  }
+
+  if (hasDayPlanOptions) {
+    return {
+      itinerary: null,
+      introText: content.trim(),
+      outroText: '',
+      suggestions: [],
+    };
   }
 
   let jsonStr = '';
@@ -155,12 +172,32 @@ function parseItineraryAndSuggestions(
         return '';
       };
 
-      const title = getField(['name', 'tên', 'quán', 'địa điểm', 'title']) || `Gợi ý ${idx + 1}`;
+      const rawTitle = getField(['name', 'tên', 'quán', 'địa điểm', 'title']) || `Gợi ý ${idx + 1}`;
       const meal = getField(['meal', 'bữa']);
       const time = getField(['time', 'thời gian', 'giờ']);
-      const replaceTarget = getField(['replace', 'thay thế', 'thay cho', 'thay']);
-      const description = getField(['desc', 'đặc sắc', 'lý do', 'mô tả', 'description']);
+      const replaceTargetRaw = getField(['replace', 'thay thế', 'thay cho', 'thay']);
+      let description = getField(['desc', 'đặc sắc', 'lý do', 'mô tả', 'description']);
       const price = getField(['price', 'giá', 'mức giá']);
+
+      // 1. Tách title thật khỏi slogan/mô tả kéo theo (ví dụ: "Nhà Hàng Sunrise – Bữa sáng sang trọng")
+      let title = rawTitle;
+      const dashMatch = rawTitle.match(/^([^\-–—]+)[\-–—]\s*(.+)$/);
+      if (dashMatch) {
+        title = dashMatch[1].trim();
+        if (!description) {
+          description = dashMatch[2].trim();
+        }
+      }
+
+      // 2. Tìm dayNumber từ time hoặc replaceTarget
+      let dayNumber: number | undefined;
+      const dayMatch = (time + ' ' + replaceTargetRaw).match(/(?:ngày|day)\s*(\d+)/i);
+      if (dayMatch) {
+        dayNumber = parseInt(dayMatch[1], 10);
+      }
+
+      // 3. Làm sạch replaceTarget: bỏ "(Ngày X)"
+      const replaceTarget = replaceTargetRaw.replace(/\s*\([^)]*ngày[^)]*\)/i, '').trim();
 
       let badge = 'GỢI Ý';
       if (meal) {
@@ -176,7 +213,11 @@ function parseItineraryAndSuggestions(
         badge = 'BỮA TỐI';
       }
 
-      const mealStr = meal ? `bữa ${meal.toLowerCase()}` : (badge && badge !== 'GỢI Ý' && badge !== 'PHỔ BIẾN' ? badge.toLowerCase() : '');
+      if (dayNumber) {
+        badge = `NGÀY ${dayNumber}${badge !== 'GỢI Ý' ? ` • ${badge}` : ''}`;
+      }
+
+      const mealStr = meal ? `bữa ${meal.toLowerCase()}` : (badge && !badge.includes('GỢI Ý') && !badge.includes('PHỔ BIẾN') ? badge.toLowerCase() : '');
       const replaceStr = replaceTarget ? `thay thế cho ${replaceTarget}` : '';
       const timeStr = time ? `lúc ${time}` : '';
       const applyParts = [
@@ -187,17 +228,26 @@ function parseItineraryAndSuggestions(
         `vào lịch trình`
       ].filter(Boolean);
 
+      const matchedPlace = suggestedPlaces?.find(
+        (sp) =>
+          sp.name.toLowerCase().includes(title.toLowerCase()) ||
+          title.toLowerCase().includes(sp.name.toLowerCase()),
+      );
+
       suggestions.push({
         id: `sug-card-${idx}`,
         title,
+        dayNumber,
+        googlePlaceId: matchedPlace?.googlePlaceId,
+        placeCacheId: matchedPlace?.placeCacheId,
         badge,
         mealType: meal,
         time,
         replaceTarget,
-        description: description || 'Địa điểm ẩm thực hấp dẫn gợi ý cho bạn.',
+        description: description || 'Địa điểm hấp dẫn gợi ý cho chuyến đi.',
         price,
-        rating: 4.8,
-        imageUrl: FOOD_PHOTOS[idx % FOOD_PHOTOS.length],
+        rating: matchedPlace?.rating || 4.8,
+        imageUrl: matchedPlace?.photoUrl,
         applyPrompt: applyParts.join(' '),
       });
     });
@@ -270,22 +320,34 @@ function parseItineraryAndSuggestions(
             }
           }
 
+          const dayMatch = (currentDay + ' ' + timeRaw).match(/(?:ngày|day)\s*(\d+)/i);
+          const dayNumber = dayMatch ? parseInt(dayMatch[1], 10) : undefined;
+
           const badge = mealType
             ? mealType.toUpperCase()
             : currentDay
             ? currentDay.toUpperCase()
             : 'GỢI Ý';
 
+          const matchedPlace = suggestedPlaces?.find(
+            (sp) =>
+              sp.name.toLowerCase().includes(title.toLowerCase()) ||
+              title.toLowerCase().includes(sp.name.toLowerCase()),
+          );
+
           suggestions.push({
             id: `sug-table-${idx}`,
             title: title || `Địa điểm ${idx + 1}`,
+            dayNumber,
+            googlePlaceId: matchedPlace?.googlePlaceId,
+            placeCacheId: matchedPlace?.placeCacheId,
             badge,
             mealType,
             time,
             replaceTarget,
             description: reasonRaw.replace(/\*\*/g, '') || 'Địa điểm hấp dẫn cho chuyến đi của bạn.',
-            rating: 4.7 + ((idx % 3) * 0.1),
-            imageUrl: FOOD_PHOTOS[idx % FOOD_PHOTOS.length],
+            rating: matchedPlace?.rating || (4.7 + ((idx % 3) * 0.1)),
+            imageUrl: matchedPlace?.photoUrl,
             applyPrompt: time
               ? `Áp dụng ${title} vào lịch trình lúc ${time}`
               : `Áp dụng ${title} vào lịch trình`,
@@ -304,7 +366,8 @@ function parseItineraryAndSuggestions(
       const rawTitle = bMatch[1].trim();
       const rawBody = bMatch[2].trim();
       const isCardLike = /vị trí|thay thế|đặc sắc|mức giá|giá|món ăn|địa chỉ/i.test(rawBody);
-      if (rawTitle && !rawTitle.toLowerCase().includes('gợi ý') && isCardLike) {
+      const isScheduleOrOption = /lịch trình|phương án|kế hoạch|option/i.test(rawTitle);
+      if (rawTitle && !rawTitle.toLowerCase().includes('gợi ý') && isCardLike && !isScheduleOrOption) {
         matches.push({
           title: rawTitle,
           body: rawBody,
@@ -323,16 +386,16 @@ function parseItineraryAndSuggestions(
       outroText = remainingText.substring(lastEndIdx).trim();
 
       matches.forEach((item, sIdx) => {
-        let title = item.title;
+        let rawTitle = item.title;
         let timeInTitle = '';
-        const titleTimeMatch = title.match(/\(([^)]+)\)/);
+        const titleTimeMatch = rawTitle.match(/\(([^)]+)\)/);
         if (titleTimeMatch) {
           timeInTitle = titleTimeMatch[1].trim();
-          title = title.replace(titleTimeMatch[0], '').trim();
+          rawTitle = rawTitle.replace(titleTimeMatch[0], '').trim();
         }
 
         let time = timeInTitle;
-        let replaceTarget = '';
+        let replaceTargetRaw = '';
         let description = '';
         let price = '';
         let badge = 'PHỔ BIẾN';
@@ -341,7 +404,7 @@ function parseItineraryAndSuggestions(
         if (timeM) time = timeM[1].replace(/\*\*/g, '').trim();
 
         const replaceM = item.body.match(/(?:Thay thế cho|Thay thế|Thay)[:\s*]+([^\n]+)/i);
-        if (replaceM) replaceTarget = replaceM[1].replace(/\*\*/g, '').trim();
+        if (replaceM) replaceTargetRaw = replaceM[1].replace(/\*\*/g, '').trim();
 
         const descM = item.body.match(/(?:Đặc sắc & Lý do|Điểm đặc sắc|Lý do|Mô tả)[:\s*]+([^\n]+)/i);
         if (descM) description = descM[1].replace(/\*\*/g, '').trim();
@@ -351,32 +414,63 @@ function parseItineraryAndSuggestions(
           price = priceM[1].replace(/\*\*/g, '').replace(/\n/g, ' ').trim();
         }
 
+        // Tách title sạch khỏi slogan
+        let title = rawTitle;
+        const dashMatch = rawTitle.match(/^([^\-–—]+)[\-–—]\s*(.+)$/);
+        if (dashMatch) {
+          title = dashMatch[1].trim();
+          if (!description) description = dashMatch[2].trim();
+        }
+
+        // Tìm dayNumber
+        let dayNumber: number | undefined;
+        const dayMatch = (time + ' ' + replaceTargetRaw).match(/(?:ngày|day)\s*(\d+)/i);
+        if (dayMatch) {
+          dayNumber = parseInt(dayMatch[1], 10);
+        }
+
+        const replaceTarget = replaceTargetRaw.replace(/\s*\([^)]*ngày[^)]*\)/i, '').trim();
+
         if (time.toLowerCase().includes('sáng')) badge = 'BỮA SÁNG';
         else if (time.toLowerCase().includes('trưa')) badge = 'BỮA TRƯA';
         else if (time.toLowerCase().includes('tối')) badge = 'BỮA TỐI';
         else if (time.toLowerCase().includes('cafe')) badge = 'CAFE';
 
+        if (dayNumber) {
+          badge = `NGÀY ${dayNumber}${badge !== 'PHỔ BIẾN' ? ` • ${badge}` : ''}`;
+        }
+
         const replaceStr = replaceTarget ? `thay thế cho ${replaceTarget}` : '';
         const timeStr = time ? `lúc ${time}` : '';
-        const badgeStr = badge && badge !== 'PHỔ BIẾN' ? `vào ${badge.toLowerCase()}` : '';
+        const badgeStr = badge && !badge.includes('PHỔ BIẾN') ? `vào ${badge.toLowerCase()}` : '';
         const applyParts = [
-          `Áp dụng quán ${title || item.title}`,
+          `Áp dụng quán ${title}`,
           replaceStr,
           badgeStr,
           timeStr,
           `vào lịch trình`
         ].filter(Boolean);
 
+        const finalTitle = title;
+        const matchedPlace = suggestedPlaces?.find(
+          (sp) =>
+            sp.name.toLowerCase().includes(finalTitle.toLowerCase()) ||
+            finalTitle.toLowerCase().includes(sp.name.toLowerCase()),
+        );
+
         suggestions.push({
           id: `sug-bullet-${sIdx}`,
-          title: title || item.title,
+          title: finalTitle,
+          dayNumber,
+          googlePlaceId: matchedPlace?.googlePlaceId,
+          placeCacheId: matchedPlace?.placeCacheId,
           badge,
           time,
           replaceTarget,
           description: description || item.body.split('\n')[0].replace(/^[-\s*]+/, '') || '',
           price,
-          rating: 4.8,
-          imageUrl: FOOD_PHOTOS[sIdx % FOOD_PHOTOS.length],
+          rating: matchedPlace?.rating || 4.8,
+          imageUrl: matchedPlace?.photoUrl,
           applyPrompt: applyParts.join(' '),
         });
       });
@@ -414,28 +508,113 @@ function parseItineraryAndSuggestions(
   };
 }
 
+interface SuggestionGroup {
+  key: string;
+  dayNumber?: number;
+  label: string;
+  iconName: keyof typeof Ionicons.glyphMap;
+  items: ParsedSuggestionCard[];
+}
+
+function groupSuggestions(suggestions: ParsedSuggestionCard[]): SuggestionGroup[] {
+  if (suggestions.length === 0) return [];
+
+  const groupMap = new Map<string, SuggestionGroup>();
+
+  for (const item of suggestions) {
+    let mealLabel = '';
+    if (item.mealType) {
+      mealLabel = item.mealType.toUpperCase();
+      if (!mealLabel.startsWith('BỮA') && !mealLabel.includes('CAFE')) {
+        mealLabel = `BỮA ${mealLabel}`;
+      }
+    } else if (item.badge && item.badge.includes('•')) {
+      const parts = item.badge.split('•').map((p) => p.trim());
+      mealLabel = parts[1] || '';
+    } else if (item.badge && !item.badge.includes('GỢI Ý') && !item.badge.includes('PHỔ BIẾN')) {
+      mealLabel = item.badge;
+    }
+
+    let key = 'general';
+    let label = 'GỢI Ý ĐỀ XUẤT';
+    let iconName: keyof typeof Ionicons.glyphMap = 'sparkles';
+
+    if (item.dayNumber) {
+      key = `day-${item.dayNumber}-${mealLabel || 'all'}`;
+      label = `NGÀY ${item.dayNumber}${mealLabel ? ` • ${mealLabel}` : ''}`;
+      iconName = mealLabel.includes('SÁNG')
+        ? 'sunny-outline'
+        : mealLabel.includes('TRƯA')
+        ? 'partly-sunny-outline'
+        : mealLabel.includes('TỐI')
+        ? 'moon-outline'
+        : mealLabel.includes('CAFE')
+        ? 'cafe-outline'
+        : 'calendar-outline';
+    } else if (mealLabel) {
+      key = `meal-${mealLabel}`;
+      label = mealLabel;
+      iconName = mealLabel.includes('SÁNG')
+        ? 'sunny-outline'
+        : mealLabel.includes('TRƯA')
+        ? 'partly-sunny-outline'
+        : mealLabel.includes('TỐI')
+        ? 'moon-outline'
+        : 'restaurant-outline';
+    }
+
+    if (!groupMap.has(key)) {
+      groupMap.set(key, {
+        key,
+        dayNumber: item.dayNumber,
+        label,
+        iconName,
+        items: [],
+      });
+    }
+
+    groupMap.get(key)!.items.push(item);
+  }
+
+  return Array.from(groupMap.values());
+}
+
 function SuggestionCard({
   item,
   isSelected,
   onToggleSelect,
   onViewDetail,
   disabled,
+  compactBadge,
 }: {
   item: ParsedSuggestionCard;
   isSelected: boolean;
   onToggleSelect: (item: ParsedSuggestionCard) => void;
   onViewDetail: (item: ParsedSuggestionCard) => void;
   disabled: boolean;
+  compactBadge?: boolean;
 }) {
+  const displayBadge = compactBadge && item.badge
+    ? item.badge.replace(/^NGÀY\s*\d+\s*•\s*/i, '').trim()
+    : item.badge;
+
   return (
     <View style={[styles.suggestionCard, isSelected && styles.suggestionCardActive]}>
       <Pressable
         onPress={() => onToggleSelect(item)}
         style={({ pressed }) => [pressed && { opacity: 0.9 }]}
       >
-        <Image
-          source={{ uri: item.imageUrl || DEFAULT_PLACE_IMAGE }}
+        <SmartImage
+          source={item.imageUrl ? { uri: item.imageUrl } : null}
+          categoryInfo={{
+            name: item.title,
+            mealType: item.mealType,
+            badge: item.badge,
+          }}
           style={styles.suggestionImage}
+          resizeMode="cover"
+          showIllustrationBadge={true}
+          badgePosition="top-left"
         />
         <View style={styles.suggestionRatingBadge}>
           <Ionicons name="star" size={11} color="#EAB308" />
@@ -453,9 +632,9 @@ function SuggestionCard({
             <Text style={styles.suggestionTitle} numberOfLines={1}>
               {item.title}
             </Text>
-            {item.badge ? (
+            {displayBadge ? (
               <View style={styles.suggestionBadge}>
-                <Text style={styles.suggestionBadgeText}>{item.badge}</Text>
+                <Text style={styles.suggestionBadgeText}>{displayBadge}</Text>
               </View>
             ) : null}
           </View>
@@ -662,6 +841,11 @@ export default function TripAiChatScreen() {
   const [undoing, setUndoing] = useState(false);
   const [selectedCards, setSelectedCards] = useState<Record<string, ParsedSuggestionCard>>({});
   const [applyingBatch, setApplyingBatch] = useState(false);
+  const [applyingDayPlan, setApplyingDayPlan] = useState(false);
+  const [viewingDayPlanOption, setViewingDayPlanOption] = useState<{
+    option: DayPlanOption;
+    messageId: number;
+  } | null>(null);
   const scrollRef = useRef<ScrollView>(null);
 
   // Pulse animation cho chấm xanh "Trực tuyến"
@@ -892,16 +1076,20 @@ export default function TripAiChatScreen() {
       if (next[item.id]) {
         delete next[item.id];
       } else {
-        // Nếu cùng 1 slot (cùng replaceTarget hoặc cùng time/meal), bỏ chọn thẻ cũ
+        // Chỉ bỏ chọn thẻ cũ nếu trùng CÙNG 1 NGÀY và CÙNG 1 BỮA / SLOT
         for (const [k, v] of Object.entries(next)) {
+          const isSameDay =
+            (item.dayNumber && v.dayNumber && item.dayNumber === v.dayNumber) ||
+            (!item.dayNumber && !v.dayNumber);
+
           const sameReplace =
+            isSameDay &&
             item.replaceTarget &&
             v.replaceTarget &&
             item.replaceTarget.toLowerCase() === v.replaceTarget.toLowerCase();
+
           const sameTimeMeal =
-            item.time &&
-            v.time &&
-            item.time.toLowerCase() === v.time.toLowerCase() &&
+            isSameDay &&
             item.mealType &&
             v.mealType &&
             item.mealType.toLowerCase() === v.mealType.toLowerCase();
@@ -938,6 +1126,7 @@ export default function TripAiChatScreen() {
         conversationId: conversationId ?? undefined,
         suggestions: items.map((s) => ({
           title: s.title,
+          dayNumber: s.dayNumber,
           placeCacheId: s.placeCacheId,
           googlePlaceId: s.googlePlaceId,
           replaceTarget: s.replaceTarget,
@@ -962,6 +1151,64 @@ export default function TripAiChatScreen() {
     } finally {
       setApplyingBatch(false);
     }
+  };
+
+  const handleApplyDayPlan = async (option: DayPlanOption, messageId: number) => {
+    if (!tripId || applyingDayPlan) return;
+
+    if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
+      Alert.alert(
+        'Hết lượt chỉnh sửa miễn phí',
+        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        [
+          { text: 'Để sau', style: 'cancel' },
+          { text: 'Đổi ngay', onPress: handleConvertCredit },
+        ]
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Áp dụng phương án lịch trình',
+      `Bạn có chắc chắn muốn thay thế toàn bộ lịch trình Ngày ${option.dayNumber} bằng phương án "${option.title}"?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI.`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Áp dụng',
+          onPress: async () => {
+            try {
+              setApplyingDayPlan(true);
+              const requestId = generateUUID();
+              const res = await aiApi.applyDayPlan(tripId, {
+                requestId,
+                messageId,
+                optionId: option.optionId,
+              });
+
+              if (res.trip) {
+                setTrip(res.trip);
+              }
+              if (res.message) {
+                setMessages((prev) => [...prev, res.message!]);
+              }
+              setViewingDayPlanOption(null);
+              Alert.alert(
+                'Thành công',
+                `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`
+              );
+              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+            } catch (err: any) {
+              Alert.alert(
+                'Không thể áp dụng',
+                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng phương án.'
+              );
+            } finally {
+              setApplyingDayPlan(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   return (
@@ -1101,15 +1348,17 @@ export default function TripAiChatScreen() {
                   return (
                     <View key={msg.id} style={styles.userBubbleContainer}>
                       <View style={styles.userBubble}>
-                        <Text style={styles.userBubbleText}>{msg.content}</Text>
+                        <ChatBubbleContent content={msg.content} isUser={true} />
                         {timeStr ? <Text style={styles.userTimeText}>{timeStr}</Text> : null}
                       </View>
                     </View>
                   );
                 }
 
+                const hasDayPlanOptions =
+                  Array.isArray(msg.dayPlanOptions) && msg.dayPlanOptions.length > 0;
                 const { itinerary, introText, outroText, suggestions } =
-                  parseItineraryAndSuggestions(msg.content, msg.suggestedPlaces);
+                  parseItineraryAndSuggestions(msg.content, msg.suggestedPlaces, hasDayPlanOptions);
                 const hasSnapshot =
                   msg.itinerarySnapshot !== null && msg.itinerarySnapshot !== undefined;
 
@@ -1120,45 +1369,95 @@ export default function TripAiChatScreen() {
                     key={msg.id}
                     style={[
                       styles.aiBubbleContainer,
-                      hasSuggestions && { maxWidth: '100%', width: '100%' },
+                      (hasSuggestions || hasDayPlanOptions) && { maxWidth: '100%', width: '100%' },
                     ]}
                   >
                     {/* 1. Lời dẫn giới thiệu (nếu có) */}
                     {introText ? (
-                      <View style={[styles.aiBubble, hasSuggestions && { alignSelf: 'flex-start', maxWidth: '85%' }]}>
-                        <Text style={styles.aiBubbleText}>{introText}</Text>
-                        {!hasSuggestions && !outroText && !itinerary && timeStr ? (
+                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions) && { alignSelf: 'flex-start', maxWidth: '85%' }]}>
+                        <ChatBubbleContent content={introText} isUser={false} />
+                        {!hasSuggestions && !hasDayPlanOptions && !outroText && !itinerary && timeStr ? (
                           <Text style={styles.aiTimeText}>{timeStr}</Text>
                         ) : null}
                       </View>
                     ) : null}
 
-                    {/* 2. Dải thẻ gợi ý (carousel tràn viền ngang) */}
+                    {/* 2. Dải thẻ gợi ý (tự động phân theo từng hàng ngày/bữa) */}
                     {hasSuggestions && (
                       <View style={{ width: '100%', marginVertical: 6 }}>
-                        <ScrollView
-                          horizontal
-                          showsHorizontalScrollIndicator={false}
-                          contentContainerStyle={styles.suggestionScroll}
-                        >
-                          {suggestions.map((item) => (
-                            <SuggestionCard
-                              key={item.id}
-                              item={item}
-                              isSelected={!!selectedCards[item.id]}
-                              onToggleSelect={handleToggleSelectCard}
-                              onViewDetail={(sug) => handleViewPlaceDetail(sug)}
-                              disabled={sending || applyingBatch}
-                            />
-                          ))}
-                        </ScrollView>
+                        {(() => {
+                          const groups = groupSuggestions(suggestions);
+                          const isMultiGroup = groups.length > 1;
+
+                          return groups.map((group, groupIdx) => (
+                            <View
+                              key={group.key}
+                              style={[
+                                styles.suggestionGroupContainer,
+                                groupIdx > 0 && { marginTop: 14 },
+                              ]}
+                            >
+                              {/* Header nhóm: hiển thị nếu có nhiều ngày hoặc có nhãn ngày rõ ràng */}
+                              {(isMultiGroup || group.dayNumber || (group.label && group.label !== 'GỢI Ý ĐỀ XUẤT')) && (
+                                <View style={styles.suggestionGroupHeader}>
+                                  <View style={styles.suggestionGroupHeaderLeft}>
+                                    <View style={styles.suggestionGroupIconBox}>
+                                      <Ionicons name={group.iconName} size={13} color="#0052B4" />
+                                    </View>
+                                    <Text style={styles.suggestionGroupTitle}>{group.label}</Text>
+                                  </View>
+                                  <View style={styles.suggestionGroupBadge}>
+                                    <Text style={styles.suggestionGroupBadgeText}>
+                                      {group.items.length} lựa chọn
+                                    </Text>
+                                  </View>
+                                </View>
+                              )}
+
+                              <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.suggestionScroll}
+                              >
+                                {group.items.map((item) => (
+                                  <SuggestionCard
+                                    key={item.id}
+                                    item={item}
+                                    isSelected={!!selectedCards[item.id]}
+                                    onToggleSelect={handleToggleSelectCard}
+                                    onViewDetail={(sug) => handleViewPlaceDetail(sug)}
+                                    disabled={sending || applyingBatch}
+                                    compactBadge={isMultiGroup || !!group.dayNumber}
+                                  />
+                                ))}
+                              </ScrollView>
+                            </View>
+                          ));
+                        })()}
+                      </View>
+                    )}
+
+                    {/* 2b. Dải thẻ Phương án lịch trình trọn ngày (DayPlanOptions) */}
+                    {hasDayPlanOptions && (
+                      <View style={{ width: '100%', marginVertical: 6, gap: 10 }}>
+                        {msg.dayPlanOptions!.map((planOpt, optIdx) => (
+                          <DayPlanOptionCard
+                            key={planOpt.optionId || `plan-opt-${optIdx}`}
+                            option={planOpt}
+                            onViewDetail={(opt) =>
+                              setViewingDayPlanOption({ option: opt, messageId: msg.id })
+                            }
+                            onApply={(opt) => handleApplyDayPlan(opt, msg.id)}
+                            disabled={sending || applyingBatch || applyingDayPlan}
+                          />
+                        ))}
                       </View>
                     )}
 
                     {/* 3. Lời kết / câu hỏi thêm */}
                     {outroText ? (
-                      <View style={[styles.aiBubble, hasSuggestions && { alignSelf: 'flex-start', maxWidth: '85%', marginTop: 4 }]}>
-                        <Text style={styles.aiBubbleText}>{outroText}</Text>
+                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions) && { alignSelf: 'flex-start', maxWidth: '85%', marginTop: 4 }]}>
+                        <ChatBubbleContent content={outroText} isUser={false} />
                         {!itinerary && timeStr ? (
                           <Text style={styles.aiTimeText}>{timeStr}</Text>
                         ) : null}
@@ -1188,15 +1487,15 @@ export default function TripAiChatScreen() {
                     )}
 
                     {/* Nếu không có gì được parse nhưng là tin nhắn AI thuần túy */}
-                    {!introText && !hasSuggestions && !outroText && !itinerary && (
+                    {!introText && !hasSuggestions && !hasDayPlanOptions && !outroText && !itinerary && (
                       <View style={styles.aiBubble}>
                         <Text style={styles.aiBubbleText}>{msg.content}</Text>
                         {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
                       </View>
                     )}
 
-                    {/* Hiển thị timestamp ở dưới nếu có suggestions và chưa render timestamp */}
-                    {hasSuggestions && timeStr && (
+                    {/* Hiển thị timestamp ở dưới nếu có suggestions/dayPlanOptions và chưa render timestamp */}
+                    {(hasSuggestions || hasDayPlanOptions) && timeStr && (
                       <Text style={[styles.aiTimeText, { alignSelf: 'flex-start', marginLeft: 4, marginTop: 2 }]}>
                         {timeStr}
                       </Text>
@@ -1308,6 +1607,26 @@ export default function TripAiChatScreen() {
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+
+      <DayPlanDetailModal
+        visible={!!viewingDayPlanOption}
+        option={viewingDayPlanOption?.option || null}
+        onClose={() => setViewingDayPlanOption(null)}
+        onApply={(opt) => {
+          if (viewingDayPlanOption) {
+            handleApplyDayPlan(opt, viewingDayPlanOption.messageId);
+          }
+        }}
+        isApplying={applyingDayPlan}
+        onPlacePress={(place) => {
+          if (place.googlePlaceId) {
+            router.push({
+              pathname: '/place-detail',
+              params: { googlePlaceId: place.googlePlaceId, name: place.placeName },
+            });
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1787,6 +2106,49 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs - 1,
     fontWeight: '600',
     color: '#DC2626',
+  },
+  suggestionGroupContainer: {
+    width: '100%',
+  },
+  suggestionGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    marginBottom: 8,
+  },
+  suggestionGroupHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  suggestionGroupIconBox: {
+    width: 24,
+    height: 24,
+    borderRadius: 7,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  suggestionGroupTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1E293B',
+    letterSpacing: 0.4,
+    textTransform: 'uppercase',
+  },
+  suggestionGroupBadge: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  suggestionGroupBadgeText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
   },
   suggestionScroll: {
     paddingVertical: 4,

@@ -16,13 +16,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { placesApi } from '@/features/places/api/places.api';
 import { reviewsApi } from '@/features/reviews/api/reviews.api';
 import { getSafeImageSource } from '@/lib/image';
+import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
 import { RATING_CATEGORIES } from './data';
-
-const DEFAULT_COVER =
-  'https://images.unsplash.com/photo-1544025162-d76694265947?w=800&auto=format&fit=crop';
 
 export default function RestaurantDetailScreen() {
   const params = useLocalSearchParams<{
@@ -39,7 +37,6 @@ export default function RestaurantDetailScreen() {
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [imageError, setImageError] = useState(false);
 
   const fetchDetail = useCallback(async () => {
     if (!googlePlaceId) {
@@ -50,7 +47,6 @@ export default function RestaurantDetailScreen() {
     try {
       setLoading(true);
       setError(null);
-      setImageError(false);
       const [placeData, reviewsData] = await Promise.all([
         placesApi.getPlaceDetail(googlePlaceId),
         reviewsApi.getReviews(googlePlaceId, 1, 5).catch(() => ({ data: [] })),
@@ -132,27 +128,29 @@ export default function RestaurantDetailScreen() {
     );
   }
 
-  const coverUrl =
-    place.photos && place.photos.length > 0
-      ? place.photos[0].photoUrl
-      : DEFAULT_COVER;
+  const candidatePhotos = (place.photos || []).map((p) => p.photoUrl).filter(Boolean);
+  const heroPhotoUrl = candidatePhotos[0] || null;
+  const otherCandidatePhotos = candidatePhotos.slice(1);
 
-  const gallery =
-    place.photos && place.photos.length > 1
-      ? place.photos.slice(1, 6).map((p) => p.photoUrl)
-      : [];
+  // Gallery chỉ hiển thị các ảnh thật khác, không lấy ảnh minh họa
+  const gallery = candidatePhotos.filter((url) => url !== heroPhotoUrl).slice(0, 5);
 
   return (
     <View style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Hero image area */}
         <View style={styles.heroContainer}>
-          <Image
-            source={getSafeImageSource(imageError ? DEFAULT_COVER : coverUrl)}
-            style={styles.heroImage}
-            onError={() => {
-              if (!imageError) setImageError(true);
+          <SmartImage
+            source={heroPhotoUrl ? { uri: heroPhotoUrl } : null}
+            candidateUris={otherCandidatePhotos}
+            categoryInfo={{
+              name: place.name,
+              primaryType: place.primaryType || 'restaurant',
             }}
+            style={styles.heroImage}
+            resizeMode="cover"
+            showIllustrationBadge={true}
+            badgePosition="bottom-right"
           />
           <LinearGradient
             colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.85)']}

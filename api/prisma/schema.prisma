@@ -517,6 +517,7 @@ model TripDay {
   note                  String?
   dismissedMealWarnings String[]  @default([])
   createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @default(now()) @updatedAt
 
   trip   Trip        @relation(fields: [tripId], references: [id], onDelete: Cascade)
   places TripPlace[]
@@ -636,6 +637,7 @@ model Message {
   content         String
   suggestedPlaces   Json?         // [{ placeCacheId, googlePlaceId, name }] — from Google Places
   itinerarySnapshot Json?         // Snapshot trước khi AI sửa lịch trình (để hoàn tác)
+  dayPlanOptions    Json?         // [DayPlanOption] — Danh sách phương án lịch trình cho cả ngày
   inputTokens       Int?
   outputTokens    Int?
   model           String?       @db.VarChar(100)
@@ -645,6 +647,20 @@ model Message {
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@index([conversationId, createdAt])
+}
+
+model AiOperationLog {
+  id          Int      @id @default(autoincrement())
+  requestId   String   @unique
+  tripId      Int
+  userId      Int
+  actionType  String   // 'APPLY_DAY_PLAN' | 'APPLY_BATCH'
+  targetDayId Int?
+  optionId    String?
+  resultData  Json?
+  createdAt   DateTime @default(now())
+
+  @@index([tripId, requestId])
 }
 
 model AIRecommendationLog {

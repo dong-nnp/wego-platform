@@ -4,7 +4,6 @@ import { router } from '@/lib/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Modal,
   Pressable,
   ScrollView,
@@ -16,6 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { placesApi } from '@/features/places/api/places.api';
+import { SmartImage } from '@/components/SmartImage';
 import type { PlaceSearchResultItem } from '@/lib/types/api.types';
 import { Colors, Spacing } from '@/lib/theme';
 import {
@@ -477,14 +477,20 @@ export default function SearchScreen() {
                       style={styles.placeCard}
                       onPress={() => goToPlaceDetail(place.googlePlaceId)}
                     >
-                      <Image
-                        source={{
-                          uri:
-                            place.photos?.[0]?.photoUrl ||
-                            place.primaryPhoto?.url ||
-                            'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=300&auto=format&fit=crop',
+                      <SmartImage
+                        source={
+                          place.photos?.[0]?.photoUrl || place.primaryPhoto?.url
+                            ? { uri: place.photos?.[0]?.photoUrl || place.primaryPhoto?.url }
+                            : null
+                        }
+                        categoryInfo={{
+                          name: place.name,
+                          primaryType: place.primaryType,
                         }}
                         style={styles.placeCardImage}
+                        resizeMode="cover"
+                        showIllustrationBadge={true}
+                        badgePosition="top-left"
                       />
                       <View style={{ flex: 1, gap: 4 }}>
                         <Text style={styles.placeCardTitle} numberOfLines={1}>
@@ -615,14 +621,25 @@ export default function SearchScreen() {
                         style={styles.largeCard}
                         onPress={() => goToPlaceDetail(popularPlaces[0].googlePlaceId)}
                       >
-                        <Image
-                          source={{
-                            uri:
-                              popularPlaces[0].photos?.[0]?.photoUrl ||
-                              (popularPlaces[0] as any).primaryPhoto?.url ||
-                              'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=500&auto=format&fit=crop',
+                        <SmartImage
+                          source={
+                            popularPlaces[0].photos?.[0]?.photoUrl ||
+                            (popularPlaces[0] as any).primaryPhoto?.url
+                              ? {
+                                  uri:
+                                    popularPlaces[0].photos?.[0]?.photoUrl ||
+                                    (popularPlaces[0] as any).primaryPhoto?.url,
+                                }
+                              : null
+                          }
+                          categoryInfo={{
+                            name: popularPlaces[0].name,
+                            primaryType: popularPlaces[0].primaryType,
                           }}
                           style={styles.largeCardImage}
+                          resizeMode="cover"
+                          showIllustrationBadge={true}
+                          badgePosition="top-left"
                         />
                         <View style={styles.cardGradientOverlay} />
                         <View style={styles.cardInfo}>
@@ -643,14 +660,24 @@ export default function SearchScreen() {
                         style={styles.smallCard}
                         onPress={() => goToPlaceDetail(place.googlePlaceId)}
                       >
-                        <Image
-                          source={{
-                            uri:
-                              place.photos?.[0]?.photoUrl ||
-                              (place as any).primaryPhoto?.url ||
-                              'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
+                        <SmartImage
+                          source={
+                            place.photos?.[0]?.photoUrl || (place as any).primaryPhoto?.url
+                              ? {
+                                  uri:
+                                    place.photos?.[0]?.photoUrl ||
+                                    (place as any).primaryPhoto?.url,
+                                }
+                              : null
+                          }
+                          categoryInfo={{
+                            name: place.name,
+                            primaryType: place.primaryType,
                           }}
                           style={styles.smallCardImage}
+                          resizeMode="cover"
+                          showIllustrationBadge={true}
+                          badgePosition="top-left"
                         />
                         <View style={styles.cardGradientOverlay} />
                         <View style={styles.cardInfo}>

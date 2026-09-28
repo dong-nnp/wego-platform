@@ -21,6 +21,7 @@ import { communityApi } from '@/features/community/api/community.api';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import type { CommunityPostSummary, TripSummaryItem } from '@/lib/types/api.types';
 import { useAuth } from '@/lib/auth-store';
+import { SmartImage } from '@/components/SmartImage';
 
 export default function CommunityScreen() {
   const { user } = useAuth();
@@ -291,9 +292,7 @@ export default function CommunityScreen() {
           /* Real posts from API */
           <View style={styles.tourList}>
             {posts.map((post) => {
-              const coverUri =
-                post.coverImage ||
-                'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&auto=format&fit=crop';
+              const coverUri = post.coverImage || null;
               const authorAvatar =
                 post.user.avatarUrl ||
                 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop';
@@ -323,13 +322,21 @@ export default function CommunityScreen() {
                         title: post.title || 'Hành trình khám phá',
                         author: post.user.fullName,
                         likes: `${post.likeCount} Likes`,
-                        image: coverUri,
+                        image: coverUri || undefined,
                       },
                     })
                   }
                 >
                   <View style={styles.coverContainer}>
-                    <Image source={{ uri: coverUri }} style={styles.coverImage} />
+                    <SmartImage
+                      source={coverUri ? { uri: coverUri } : null}
+                      isTripCover={true}
+                      destination={tripLocation}
+                      style={styles.coverImage}
+                      resizeMode="cover"
+                      badgeSize="small"
+                      badgePosition="bottom-left"
+                    />
                     <View style={styles.cardHeaderOverlay}>
                       <View style={styles.visibilityBadge}>
                         <Ionicons

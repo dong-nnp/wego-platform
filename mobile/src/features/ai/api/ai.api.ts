@@ -98,4 +98,28 @@ export const aiApi = {
     }
     return res;
   },
+
+  async applyDayPlan(
+    tripId: number,
+    dto: {
+      requestId: string;
+      messageId: number;
+      optionId: string;
+    }
+  ): Promise<{
+    success: boolean;
+    trip: any;
+    message?: ConversationMessageItem;
+    usedAIEditCount: number;
+    freeAIEditLimit: number;
+  }> {
+    const res = await apiFetch<any>(`/api/v1/ai/trips/${tripId}/apply-day-plan`, {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+    if (res.message) {
+      res.message = normalizeMessage(res.message);
+    }
+    return res;
+  },
 };

@@ -1,13 +1,12 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Image,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { SmartImage } from '@/components/SmartImage';
 
 export interface PlaceCardItem {
   placeCacheId?: number;
@@ -33,8 +32,6 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
   onToggleSelect,
   onPressDetail,
 }) => {
-  const [imgError, setImgError] = useState(false);
-
   // Chỉ dùng rating từ WEGO reviews
   const hasWegoReviews =
     typeof place.wegoReviewCount === 'number' &&
@@ -49,23 +46,14 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
     <View style={[styles.cardContainer, isSelected && styles.cardSelected]}>
       {/* 1. Phần ảnh / Header ảnh */}
       <View style={styles.imageWrapper}>
-        {place.photoUrl && !imgError ? (
-          <Image
-            source={{ uri: place.photoUrl }}
-            style={styles.image}
-            resizeMode="cover"
-            onError={() => setImgError(true)}
-          />
-        ) : (
-          <LinearGradient
-            colors={['#0058A8', '#0284C7']}
-            style={styles.imagePlaceholder}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <Ionicons name="location-outline" size={28} color="#FFFFFF" />
-          </LinearGradient>
-        )}
+        <SmartImage
+          source={place.photoUrl ? { uri: place.photoUrl } : null}
+          categoryInfo={{ name: place.name }}
+          style={styles.image}
+          resizeMode="cover"
+          showIllustrationBadge={true}
+          badgePosition="top-left"
+        />
 
         {/* Nút chọn địa điểm để đưa vào lịch trình */}
         {onToggleSelect && (

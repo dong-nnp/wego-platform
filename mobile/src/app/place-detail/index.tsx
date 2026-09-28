@@ -15,7 +15,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { placesApi } from '@/features/places/api/places.api';
 import { reviewsApi } from '@/features/reviews/api/reviews.api';
-import { getSafeImageSource, DEFAULT_PLACE_COVER } from '@/lib/image';
+import { getSafeImageSource } from '@/lib/image';
+import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
@@ -54,7 +55,6 @@ export default function PlaceDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [showMoreDesc, setShowMoreDesc] = useState(false);
-  const [imageError, setImageError] = useState(false);
 
   const fetchDetail = useCallback(async () => {
     if (!googlePlaceId) {
@@ -66,7 +66,6 @@ export default function PlaceDetailScreen() {
     try {
       setLoading(true);
       setError(null);
-      setImageError(false);
 
       const [placeData, reviewsData] = await Promise.all([
         placesApi.getPlaceDetail(googlePlaceId),
@@ -146,27 +145,29 @@ export default function PlaceDetailScreen() {
     );
   }
 
-  const coverUrl =
-    place.photos && place.photos.length > 0
-      ? place.photos[0].photoUrl
-      : DEFAULT_PLACE_COVER;
+  const candidatePhotos = (place.photos || []).map((p) => p.photoUrl).filter(Boolean);
+  const heroPhotoUrl = candidatePhotos[0] || null;
+  const otherCandidatePhotos = candidatePhotos.slice(1);
 
-  const gallery =
-    place.photos && place.photos.length > 1
-      ? place.photos.slice(1, 7).map((p) => p.photoUrl)
-      : [];
+  // Gallery chỉ lấy ảnh thật, loại bỏ ảnh đang dùng làm hero để không trùng, và không nhét ảnh minh họa
+  const gallery = candidatePhotos.filter((url) => url !== heroPhotoUrl).slice(0, 6);
 
   return (
     <View style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
         {/* Hero image area */}
         <View style={styles.heroContainer}>
-          <Image
-            source={getSafeImageSource(imageError ? DEFAULT_PLACE_COVER : coverUrl)}
-            style={styles.heroImage}
-            onError={() => {
-              if (!imageError) setImageError(true);
+          <SmartImage
+            source={heroPhotoUrl ? { uri: heroPhotoUrl } : null}
+            candidateUris={otherCandidatePhotos}
+            categoryInfo={{
+              name: place.name,
+              primaryType: place.primaryType,
             }}
+            style={styles.heroImage}
+            resizeMode="cover"
+            showIllustrationBadge={true}
+            badgePosition="bottom-right"
           />
           <LinearGradient
             colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.85)']}

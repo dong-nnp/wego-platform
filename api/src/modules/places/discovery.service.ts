@@ -635,9 +635,7 @@ QUY TẮC BẮT BUỘC:
             )
           : null;
 
-      const primaryPhotoUrl =
-        cache.photos?.[0]?.url ||
-        'https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop';
+      const primaryPhotoUrl = cache.photos?.[0]?.url || null;
 
       const sourcesList = (record.sources as unknown as DiscoverySourceDto[]) || [];
 
@@ -653,7 +651,7 @@ QUY TẮC BẮT BUỘC:
         updatedAt: record.generatedAt.toISOString(),
         name: cache.name,
         formattedAddress: cache.formattedAddress || '',
-        primaryPhoto: { url: primaryPhotoUrl },
+        primaryPhoto: primaryPhotoUrl ? { url: primaryPhotoUrl } : null,
         latitude: cache.latitude ? Number(cache.latitude) : null,
         longitude: cache.longitude ? Number(cache.longitude) : null,
         wegoRating,

@@ -23,6 +23,7 @@ import { useAuth } from '@/lib/auth-store';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { placesApi } from '@/features/places/api/places.api';
 import { usersApi } from '@/features/profile/api/users.api';
+import { SmartImage } from '@/components/SmartImage';
 import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import {
@@ -37,9 +38,6 @@ export interface SelectedTripPlace {
   image: string;
   address?: string;
 }
-
-const DEFAULT_PLACE_IMAGE =
-  'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop';
 
 export default function TripScreen() {
   const { user, updateUser } = useAuth();
@@ -245,7 +243,7 @@ export default function TripScreen() {
               id: p.id || placeIds[idx],
               googlePlaceId: p.googlePlaceId || placeIds[idx],
               name: p.name || 'Địa điểm',
-              image: p.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE,
+              image: p.photos?.[0]?.photoUrl || '',
               address: p.formattedAddress,
             });
           }
@@ -261,8 +259,7 @@ export default function TripScreen() {
             const searchResults = await placesApi.searchPlaces(name, 1);
             if (searchResults && searchResults.length > 0) {
               const p = searchResults[0];
-              const photoUrl =
-                p.primaryPhoto?.url || p.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE;
+              const photoUrl = p.primaryPhoto?.url || p.photos?.[0]?.photoUrl || '';
               loaded.push({
                 id: p.id || p.googlePlaceId,
                 googlePlaceId: p.googlePlaceId,
@@ -420,8 +417,7 @@ export default function TripScreen() {
         Alert.alert('Giới hạn', 'Bạn chỉ có thể chọn tối đa 10 địa điểm cho lịch trình.');
         return;
       }
-      const photoUrl =
-        item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE;
+      const photoUrl = item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || '';
 
       setSelectedPlaces((prev) => [
         ...prev,
@@ -674,9 +670,6 @@ export default function TripScreen() {
             <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.md, marginTop: Spacing.sm }}>
               {myTrips.map((trip) => {
                 const statusBadge = getStatusBadge(trip.status);
-                const coverImage =
-                  trip.coverPhoto ||
-                  'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=600&auto=format&fit=crop';
 
                 return (
                   <Pressable
@@ -689,7 +682,15 @@ export default function TripScreen() {
                       })
                     }
                   >
-                    <Image source={{ uri: coverImage }} style={styles.tripCardImage} />
+                    <SmartImage
+                      source={trip.coverPhoto ? { uri: trip.coverPhoto } : null}
+                      isTripCover={true}
+                      destination={(trip as any).destination || trip.title}
+                      style={styles.tripCardImage}
+                      resizeMode="cover"
+                      showIllustrationBadge={true}
+                      badgePosition="top-left"
+                    />
 
                     <View style={styles.tripCardBody}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -945,9 +946,13 @@ export default function TripScreen() {
               >
                 {selectedPlaces.map((place) => (
                   <View key={place.id} style={styles.placeCard}>
-                    <Image
-                      source={{ uri: place.image || DEFAULT_PLACE_IMAGE }}
+                    <SmartImage
+                      source={place.image ? { uri: place.image } : null}
+                      categoryInfo={{ name: place.name }}
                       style={styles.placeImage}
+                      resizeMode="cover"
+                      showIllustrationBadge={true}
+                      badgePosition="top-left"
                     />
                     <Pressable
                       onPress={() => removePlace(place.id)}
@@ -1171,8 +1176,7 @@ export default function TripScreen() {
                   (p.googlePlaceId && p.googlePlaceId === item.googlePlaceId) ||
                   p.name === item.name
               );
-              const photoUrl =
-                item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || DEFAULT_PLACE_IMAGE;
+              const photoUrl = item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || '';
 
               return (
                 <Pressable
@@ -1182,7 +1186,14 @@ export default function TripScreen() {
                   ]}
                   onPress={() => handleToggleSelectPlace(item)}
                 >
-                  <Image source={{ uri: photoUrl }} style={styles.searchResultThumb} />
+                  <SmartImage
+                    source={photoUrl ? { uri: photoUrl } : null}
+                    categoryInfo={{ name: item.name }}
+                    style={styles.searchResultThumb}
+                    resizeMode="cover"
+                    showIllustrationBadge={true}
+                    badgePosition="top-left"
+                  />
                   <View style={styles.searchResultInfo}>
                     <Text style={styles.searchResultName} numberOfLines={1}>
                       {item.name}

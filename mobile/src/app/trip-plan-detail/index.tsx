@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import BottomNavBar from '@/components/BottomNavBar';
+import { SmartImage } from '@/components/SmartImage';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
@@ -27,11 +28,6 @@ import type {
   TripPlaceItem,
 } from '@/lib/types/api.types';
 import { PLAN_ACTIONS, PLAN_TABS } from './data';
-
-const DEFAULT_COVER_IMAGE =
-  'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop';
-const DEFAULT_PLACE_IMAGE =
-  'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop';
 
 function formatDateVN(dateStr?: string | null): string {
   if (!dateStr) return '';
@@ -140,11 +136,24 @@ export default function TripPlanDetailScreen() {
   const [activeTab, setActiveTab] = useState<typeof PLAN_TABS[number]>('Timeline');
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
   const [confirming, setConfirming] = useState(false);
-  const [failedImageIds, setFailedImageIds] = useState<Set<number>>(new Set());
   const [inviteModalVisible, setInviteModalVisible] = useState(false);
   const [inviteData, setInviteData] = useState<TripInviteResponse | null>(null);
   const [sharingInvite, setSharingInvite] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
+
+  const realPlacePhotos = useMemo(() => {
+    if (!trip || !trip.days) return [];
+    const list: string[] = [];
+    for (const day of trip.days) {
+      for (const p of day.places || []) {
+        const url = p.placeCache?.photos?.[0]?.photoUrl;
+        if (url && !list.includes(url)) {
+          list.push(url);
+        }
+      }
+    }
+    return list;
+  }, [trip]);
 
   const [completing, setCompleting] = useState(false);
   const [shareModalVisible, setShareModalVisible] = useState(false);
@@ -532,7 +541,16 @@ export default function TripPlanDetailScreen() {
       >
         {/* 2. Hero Trip Banner Card */}
         <View style={styles.heroBanner}>
-          <Image source={{ uri: DEFAULT_COVER_IMAGE }} style={styles.heroImage} />
+          <SmartImage
+            source={(trip as any).coverPhoto ? { uri: (trip as any).coverPhoto } : null}
+            candidateUris={realPlacePhotos}
+            isTripCover={true}
+            destination={(trip as any).destination || trip.title}
+            style={styles.heroImage}
+            resizeMode="cover"
+            showIllustrationBadge={true}
+            badgePosition="top-left"
+          />
           <LinearGradient
             colors={['rgba(0,0,0,0.1)', 'rgba(0,0,0,0.8)']}
             style={styles.heroGradient}
@@ -761,11 +779,7 @@ export default function TripPlanDetailScreen() {
                   const timeText = formatPlaceTime(place, index);
                   const placeName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
                   const placeAddress = place.placeCache?.formattedAddress || place.aiDescription || place.note;
-                  const isImageFailed = failedImageIds.has(place.id);
                   const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
-                  const photoUrl = isImageFailed || !rawPhotoUrl
-                    ? DEFAULT_PLACE_IMAGE
-                    : rawPhotoUrl;
 
                   return (
                     <View key={place.id} style={styles.timelineRow}>
@@ -821,17 +835,43 @@ export default function TripPlanDetailScreen() {
                           </Pressable>
                         </View>
 
-                        <View style={styles.activityCard}>
-                          <Image
-                            source={{ uri: photoUrl }}
-                            style={styles.activityThumb}
-                            onError={() => {
-                              setFailedImageIds((prev) => {
-                                const next = new Set(prev);
-                                next.add(place.id);
-                                return next;
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.activityCard,
+                            pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
+                          ]}
+                          onPress={() => {
+                            const googlePlaceId = place.placeCache?.googlePlaceId;
+                            if (googlePlaceId) {
+                              router.push({
+                                pathname: '/place-detail',
+                                params: {
+                                  googlePlaceId,
+                                  id: place.placeCacheId ? String(place.placeCacheId) : undefined,
+                                  name: placeName,
+                                },
                               });
+                            } else {
+                              router.push({
+                                pathname: '/(main)/search',
+                                params: {
+                                  query: placeName,
+                                },
+                              });
+                            }
+                          }}
+                        >
+                          <SmartImage
+                            source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
+                            categoryInfo={{
+                              name: placeName,
+                              primaryType: place.placeCache?.primaryType,
                             }}
+                            style={styles.activityThumb}
+                            resizeMode="cover"
+                            showIllustrationBadge={true}
+                            badgeSize="small"
+                            badgePosition="top-left"
                           />
                           <View style={styles.activityInfo}>
                             <Text style={styles.activityTitle} numberOfLines={2}>
@@ -851,7 +891,10 @@ export default function TripPlanDetailScreen() {
                               </Text>
                             ) : null}
                           </View>
-                        </View>
+                          <View style={{ justifyContent: 'center', paddingRight: 2 }}>
+                            <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                          </View>
+                        </Pressable>
                       </View>
                     </View>
                   );
@@ -1150,9 +1193,14 @@ export default function TripPlanDetailScreen() {
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
               {/* Trip Preview Box */}
               <View style={styles.shareTripPreviewCard}>
-                <Image
-                  source={{ uri: DEFAULT_COVER_IMAGE }}
+                <SmartImage
+                  source={(trip as any).coverPhoto ? { uri: (trip as any).coverPhoto } : null}
+                  candidateUris={realPlacePhotos}
+                  isTripCover={true}
+                  destination={(trip as any).destination || trip.title}
                   style={styles.shareTripPreviewThumb}
+                  resizeMode="cover"
+                  showIllustrationBadge={false}
                 />
                 <View style={{ flex: 1, gap: 3 }}>
                   <Text style={styles.shareTripPreviewTitle} numberOfLines={1}>

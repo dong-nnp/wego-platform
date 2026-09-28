@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -24,6 +24,7 @@ import { communityApi } from '@/features/community/api/community.api';
 import type { CommentItem, CommunityPostDetail } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-store';
+import { SmartImage } from '@/components/SmartImage';
 
 export default function CommunityPlanDetailScreen() {
   const params = useLocalSearchParams<{
@@ -72,13 +73,29 @@ export default function CommunityPlanDetailScreen() {
 
   const tourTitle = postDetail?.title || params.title || 'Hành trình khám phá';
   const authorName = postDetail?.user?.fullName || params.author || 'Thành viên WEGO';
-  const heroImage =
-    postDetail?.coverImage ||
-    params.image ||
-    'https://images.unsplash.com/photo-1511497584788-87676104235f?w=900&auto=format&fit=crop';
+  const heroImage = postDetail?.coverImage || params.image || null;
   const authorAvatar =
     postDetail?.user?.avatarUrl ||
     'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop';
+
+  const realPlacePhotos = useMemo(() => {
+    const list: string[] = [];
+    if (postDetail?.trip?.days) {
+      for (const day of postDetail.trip.days) {
+        if (Array.isArray(day.places)) {
+          for (const pl of day.places) {
+            const u =
+              pl.placeCache?.photos?.[0]?.photoUrl ||
+              (pl.placeCache?.photos?.[0] as any)?.url;
+            if (u && !list.includes(u)) {
+              list.push(u);
+            }
+          }
+        }
+      }
+    }
+    return list;
+  }, [postDetail]);
 
   const handleToggleLike = async () => {
     if (!postId) return;
@@ -225,7 +242,16 @@ export default function CommunityPlanDetailScreen() {
             <>
               {/* 2. Hero Banner */}
               <View style={styles.heroBanner}>
-                <Image source={{ uri: heroImage }} style={styles.heroImage} resizeMode="cover" />
+                <SmartImage
+                  source={heroImage ? { uri: heroImage } : null}
+                  candidateUris={realPlacePhotos}
+                  isTripCover={true}
+                  destination={postDetail?.trip?.title || postDetail?.title || tourTitle}
+                  style={styles.heroImage}
+                  resizeMode="cover"
+                  showIllustrationBadge={true}
+                  badgePosition="top-left"
+                />
                 <LinearGradient
                   colors={['transparent', 'rgba(15, 23, 42, 0.85)']}
                   style={styles.heroGradient}
@@ -327,7 +353,8 @@ export default function CommunityPlanDetailScreen() {
                                 '';
                               const pPhoto =
                                 place.placeCache?.photos?.[0]?.photoUrl ||
-                                'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=400&auto=format&fit=crop';
+                                (place.placeCache?.photos?.[0] as any)?.url ||
+                                null;
                               const timeStr = place.arrivalTime
                                 ? new Date(place.arrivalTime).toLocaleTimeString('vi-VN', {
                                     hour: '2-digit',
@@ -336,8 +363,43 @@ export default function CommunityPlanDetailScreen() {
                                 : null;
 
                               return (
-                                <View key={pIdx} style={styles.placeItemRow}>
-                                  <Image source={{ uri: pPhoto }} style={styles.placeThumb} />
+                                <Pressable
+                                  key={pIdx}
+                                  style={({ pressed }) => [
+                                    styles.placeItemRow,
+                                    pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
+                                  ]}
+                                  onPress={() => {
+                                    const googlePlaceId = place.placeCache?.googlePlaceId;
+                                    if (googlePlaceId) {
+                                      router.push({
+                                        pathname: '/place-detail',
+                                        params: {
+                                          googlePlaceId,
+                                          id: place.placeCacheId ? String(place.placeCacheId) : undefined,
+                                          name: pName,
+                                        },
+                                      });
+                                    } else {
+                                      router.push({
+                                        pathname: '/(main)/search',
+                                        params: {
+                                          query: pName,
+                                        },
+                                      });
+                                    }
+                                  }}
+                                >
+                                  <SmartImage
+                                    source={pPhoto ? { uri: pPhoto } : null}
+                                    categoryInfo={{
+                                      name: pName,
+                                      primaryType: place.placeCache?.primaryType,
+                                    }}
+                                    style={styles.placeThumb}
+                                    resizeMode="cover"
+                                    badgeSize="small"
+                                  />
                                   <View style={styles.placeInfoCol}>
                                     <View style={styles.placeTitleRow}>
                                       <Text style={styles.placeNameText} numberOfLines={1}>
@@ -358,7 +420,7 @@ export default function CommunityPlanDetailScreen() {
                                       </Text>
                                     ) : null}
                                   </View>
-                                </View>
+                                </Pressable>
                               );
                             })
                           ) : (

@@ -28,6 +28,7 @@ import { GenerateTripDto } from './dto/generate-trip.dto';
 import { AiRateLimiterService } from './ai-rate-limiter.service';
 import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
 import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
+import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
 
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -516,6 +517,20 @@ export class AiTripsController {
     const userId = user.id;
     await this.verifyTripOwnership(tripId, userId);
     return this.aiConversationService.applyBatchSuggestions(tripId, userId, dto);
+  }
+
+  /**
+   * Áp dụng toàn bộ phương án ngày (Day Plan Option) vào 1 ngày cụ thể của lịch trình.
+   */
+  @Post(':tripId/apply-day-plan')
+  async applyDayPlan(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: ApplyDayPlanDto,
+  ) {
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
+    return this.aiConversationService.applyDayPlan(tripId, userId, dto);
   }
 
   // ─── Manual Itinerary Editing (CRUD) with Deterministic Cascade ─────────────

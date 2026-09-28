@@ -370,6 +370,39 @@ export interface ConversationSummaryItem {
   lastMessage?: string | null;
 }
 
+export interface DayPlanPlaceItem {
+  orderIndex: number;
+  startTime: string;      // "07:30"
+  endTime: string;        // "08:30"
+  placeName: string;
+  category: 'MEAL' | 'ATTRACTION' | 'ACTIVITY' | 'CAFE';
+  mealType?: string;      // "Bữa sáng" | "Bữa trưa" | "Bữa tối" | "Cafe"
+  duration: number;       // Thời lượng tính bằng phút
+  description: string;
+  isVerified: boolean;
+  placeCacheId?: number | null;
+  googlePlaceId?: string | null;
+  address?: string | null;
+  photoUrl?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  wegoRating: number | null;
+  wegoReviewCount: number;
+}
+
+export interface DayPlanOption {
+  optionId: string;
+  dayNumber: number;
+  targetDayId?: number;
+  baseDayVersion?: string;
+  title: string;
+  paceBadge: 'Ít di chuyển' | 'Cân bằng' | 'Khám phá nhiều';
+  summary: string;
+  highlights: string[];
+  totalPlaces: number;
+  places: DayPlanPlaceItem[];
+}
+
 export interface ConversationMessageItem {
   id: number;
   conversationId: number;
@@ -387,6 +420,7 @@ export interface ConversationMessageItem {
     photoUrl?: string;
     formattedAddress?: string;
   }> | null;
+  dayPlanOptions?: DayPlanOption[] | null;
   createdAt: string;
 }
 

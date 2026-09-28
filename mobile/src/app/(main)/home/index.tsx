@@ -20,6 +20,7 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { placesApi } from '@/features/places/api/places.api';
 import { communityApi } from '@/features/community/api/community.api';
+import { SmartImage } from '@/components/SmartImage';
 import type { CommunityPostSummary, DiscoveryPlaceItem } from '@/lib/types/api.types';
 import { DISCOVERY_CATEGORIES } from './data';
 
@@ -197,13 +198,16 @@ export default function HomeScreen() {
                         style={styles.discoveryCard}
                         onPress={() => handleDiscoveryPress(item)}
                       >
-                        <Image
-                          source={{
-                            uri:
-                              item.primaryPhoto?.url ||
-                              'https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop',
+                        <SmartImage
+                          source={item.primaryPhoto?.url ? { uri: item.primaryPhoto.url } : null}
+                          categoryInfo={{
+                            name: item.name,
+                            primaryType: item.category,
                           }}
                           style={styles.cardImage}
+                          resizeMode="cover"
+                          showIllustrationBadge={true}
+                          badgePosition="bottom-left"
                         />
 
                         {/* Top Badges */}
