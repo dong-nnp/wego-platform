@@ -25,6 +25,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import { PlacesService, SeedPlaceItem } from './places.service';
 import { SearchPlacesDto } from './dto/places.dto';
+import { DiscoveryService } from './discovery.service';
+import { GetDiscoveryPlacesQueryDto } from './dto/discovery.dto';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -38,7 +40,25 @@ export class PlacesController {
   constructor(
     private readonly placesService: PlacesService,
     private readonly cloudinaryService: CloudinaryService,
+    private readonly discoveryService: DiscoveryService,
   ) {}
+
+  // GET /places/discovery
+  @Get('discovery')
+  @ApiOperation({ summary: 'Lấy danh sách điểm đến đang được quan tâm (AI + Web Trends)' })
+  getDiscovery(@Query() dto: GetDiscoveryPlacesQueryDto) {
+    return this.discoveryService.getDiscoveryPlaces(dto);
+  }
+
+  // POST /places/discovery/refresh
+  @Post('discovery/refresh')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Kích hoạt làm mới danh sách điểm đến xu hướng thủ công (Admin)' })
+  triggerDiscoveryRefresh() {
+    return this.discoveryService.triggerRefresh();
+  }
 
   // GET /places/search?q=cafe+hanoi&limit=10
   @Get('search')

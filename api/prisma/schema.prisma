@@ -241,6 +241,8 @@ model User {
   isVerified     Boolean    @default(false)
   status         UserStatus @default(ACTIVE)
   authVersion    Int        @default(0)
+  interests      String[]   @default([])
+  travelStyles   String[]   @default([])
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
@@ -380,6 +382,7 @@ model PlaceCache {
   favorites   Favorite[]
   tripPlaces  TripPlace[]
   suggestions TripSuggestion[]
+  discoveryPlaces DiscoveryPlace[]
 
   @@index([latitude, longitude])
   @@index([categoryId])
@@ -807,4 +810,37 @@ model TripQuotaLog {
   @@index([userId, createdAt])
   @@index([tripId])
   @@index([paymentId])
+}
+
+// =====================================================
+// DISCOVERY / TRENDING PLACES
+// =====================================================
+
+model DiscoveryPlace {
+  id            Int        @id @default(autoincrement())
+  googlePlaceId String     @db.VarChar(255)
+  placeCacheId  Int
+  placeCache    PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+
+  // Phân loại: REGION | SPECIFIC
+  placeType     String     @db.VarChar(50)
+
+  // AI-generated (đã validate)
+  badge         String     @db.VarChar(100)
+  reason        String     @db.Text
+  category      String     @db.VarChar(100)
+  sources       Json
+  displayOrder  Int        @default(0)
+
+  // Lifecycle
+  generatedAt   DateTime   @default(now())
+  expiresAt     DateTime
+  isActive      Boolean    @default(true)
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([isActive, expiresAt])
+  @@index([category])
+  @@index([placeCacheId])
 }

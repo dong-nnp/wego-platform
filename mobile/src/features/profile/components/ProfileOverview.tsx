@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  ImageBackground,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,19 +17,47 @@ import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { usersApi } from '../api/users.api';
-import type { UserProfile } from '@/lib/types/api.types';
-import { primaryPlan, profile, profileActions, recentActivities } from '../data';
+import type { RecentActivityItem, TopDestinationResponse, UserProfile } from '@/lib/types/api.types';
+import { favoriteDestination, primaryPlan, profile, profileActions } from '../data';
+
+const DEFAULT_ACTIVITY_IMG = require('../../../assets/profile/cloud-cafe.png');
+
+function formatRelativeTime(dateString: string): string {
+  const now = Date.now();
+  const past = new Date(dateString).getTime();
+  const diffSec = Math.floor((now - past) / 1000);
+
+  if (diffSec < 60) return 'Vừa xong';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const diffHours = Math.floor(diffMin / 60);
+  if (diffHours < 24) return `${diffHours} giờ trước`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 7) return `${diffDays} ngày trước`;
+  const diffWeeks = Math.floor(diffDays / 7);
+  if (diffWeeks < 4) return `${diffWeeks} tuần trước`;
+
+  return new Date(dateString).toLocaleDateString('vi-VN');
+}
 
 export function ProfileOverview() {
   const { user } = useAuth();
   const [profileData, setProfileData] = useState<UserProfile | null>(null);
+  const [activities, setActivities] = useState<RecentActivityItem[]>([]);
+  const [topDestination, setTopDestination] = useState<TopDestinationResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchProfile = useCallback(async () => {
     try {
-      const data = await usersApi.getMyProfile();
-      setProfileData(data);
+      const [data, actsRes, topDest] = await Promise.all([
+        usersApi.getMyProfile().catch(() => null),
+        usersApi.getMyActivities(5).catch(() => ({ data: [] })),
+        usersApi.getTopDestination().catch(() => null),
+      ]);
+      if (data) setProfileData(data);
+      if (actsRes?.data) setActivities(actsRes.data);
+      if (topDest) setTopDestination(topDest);
     } catch {
       // Keep cached or fallback
     }
@@ -44,20 +73,21 @@ export function ProfileOverview() {
     setRefreshing(false);
   }, [fetchProfile]);
 
-  const openRecentActivity = (id: string) => {
-    if (id === 'cloud-cafe') {
-      router.push('/reviews-list' as never);
-      return;
+  const openRecentActivity = (item: RecentActivityItem) => {
+    if (item.type === 'REVIEW') {
+      router.push({
+        pathname: '/place-detail',
+        params: { id: item.referenceId },
+      } as never);
+    } else {
+      router.push({
+        pathname: '/trip-plan-detail',
+        params: {
+          id: item.referenceId,
+          tripName: item.title,
+        },
+      } as never);
     }
-
-    router.push({
-      pathname: '/trip-plan-detail' as never,
-      params: {
-        destination: 'Sapa',
-        tripName: 'Sapa Eco Retreat',
-        timeRange: 'Tuần trước',
-      },
-    });
   };
 
   const displayName = profileData?.fullName || user?.fullName || 'Người dùng';
@@ -73,6 +103,8 @@ export function ProfileOverview() {
     { value: `${profileData?.stats?.reviewsCount ?? 0}`, label: 'Đánh giá' },
     { value: `${profileData?.stats?.favoritesCount ?? 0}`, label: 'Đã lưu' },
   ];
+
+  const userInterests = profileData?.interests || [];
 
   return (
     <View style={styles.container}>
@@ -142,7 +174,7 @@ export function ProfileOverview() {
             <Text style={styles.planTitle}>{primaryPlan.title}</Text>
             <Text style={styles.planSubtitle}>
               {profileData?.remainingTrips !== undefined
-                ? `${profileData.remainingTrips} chuyến đi khả dụng`
+                ? `Còn ${profileData.remainingTrips} lượt tạo lịch trình AI`
                 : primaryPlan.subtitle}
             </Text>
           </View>
@@ -152,45 +184,130 @@ export function ProfileOverview() {
         </Pressable>
 
         <View style={styles.actionRow}>
-          {profileActions.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              onPress={() =>
-                router.push(
-                  item.id === 'saved'
-                    ? ('/(main)/profile/saved' as never)
-                    : ('/reviews-list' as never),
-                )
-              }
-              style={styles.actionCard}
-            >
-              <View style={[styles.actionIconWrap, { backgroundColor: item.iconBackground }]}>
-                <Image source={item.icon} style={styles.actionIcon} resizeMode="contain" />
-              </View>
-              <Text style={styles.actionTitle}>{item.title}</Text>
-              <Text style={styles.actionSubtitle}>{item.subtitle}</Text>
-            </Pressable>
-          ))}
+          {profileActions.map((item) => {
+            const countSubtitle =
+              item.id === 'reviews'
+                ? `${profileData?.stats?.reviewsCount ?? 0} bài viết`
+                : `${profileData?.stats?.favoritesCount ?? 0} địa điểm`;
+
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                onPress={() =>
+                  router.push(
+                    item.id === 'saved'
+                      ? ('/(main)/profile/saved' as never)
+                      : ('/reviews-list' as never),
+                  )
+                }
+                style={styles.actionCard}
+              >
+                <View style={[styles.actionIconWrap, { backgroundColor: item.iconBackground }]}>
+                  <Image source={item.icon} style={styles.actionIcon} resizeMode="contain" />
+                </View>
+                <Text style={styles.actionTitle}>{item.title}</Text>
+                <Text style={styles.actionSubtitle}>{countSubtitle}</Text>
+              </Pressable>
+            );
+          })}
         </View>
+
+        {/* Sở thích du lịch */}
+        <View style={styles.section}>
+          <View style={styles.sectionHeaderRow}>
+            <Text style={styles.sectionTitle}>Sở thích du lịch</Text>
+            <Pressable
+              onPress={() => router.push('/(main)/profile/edit' as never)}
+              style={styles.sectionEditBtn}
+            >
+              <Ionicons name="pencil-outline" size={14} color={Colors.blue600} />
+              <Text style={styles.sectionEditText}>Chỉnh sửa</Text>
+            </Pressable>
+          </View>
+          {userInterests.length > 0 ? (
+            <View style={styles.interestsWrap}>
+              {userInterests.map((interest) => (
+                <View key={interest} style={styles.interestChip}>
+                  <Text style={styles.interestChipText}>{interest}</Text>
+                </View>
+              ))}
+            </View>
+          ) : (
+            <Pressable
+              onPress={() => router.push('/(main)/profile/edit' as never)}
+              style={styles.emptyInterestsBox}
+            >
+              <Ionicons name="add-circle-outline" size={20} color={Colors.blue600} />
+              <Text style={styles.emptyInterestsText}>
+                Chọn sở thích để nhận gợi ý hành trình phù hợp
+              </Text>
+            </Pressable>
+          )}
+        </View>
+
+        {/* Điểm đến yêu thích (Chuyến đã hoàn thành) */}
+        {topDestination?.destination && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Điểm đến yêu thích</Text>
+            <Text style={styles.sectionSubtitle}>
+              {topDestination.label || 'Điểm đến xuất hiện nhiều nhất trong các chuyến đã hoàn thành'}
+            </Text>
+            <ImageBackground
+              source={
+                topDestination.coverPhoto
+                  ? { uri: topDestination.coverPhoto }
+                  : favoriteDestination.image
+              }
+              style={styles.destBanner}
+              imageStyle={styles.destBannerImage}
+            >
+              <View style={styles.destOverlay} />
+              <View style={styles.destContent}>
+                <View style={styles.destBadge}>
+                  <Ionicons name="location-sharp" size={14} color={Colors.white} />
+                  <Text style={styles.destBadgeText}>
+                    {topDestination.completedTripsCount} chuyến hoàn thành
+                  </Text>
+                </View>
+                <Text style={styles.destTitle}>{topDestination.destination}</Text>
+              </View>
+            </ImageBackground>
+          </View>
+        )}
 
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Hoạt động gần đây</Text>
-          {recentActivities.map((item) => (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
-              onPress={() => openRecentActivity(item.id)}
-              style={styles.activityCard}
-            >
-              <Image source={item.image} style={styles.activityImage} />
-              <View style={styles.activityCopy}>
-                <Text style={styles.activityTitle}>{item.title}</Text>
-                <Text style={styles.activitySubtitle}>{item.subtitle}</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
-            </Pressable>
-          ))}
+          {activities.length === 0 ? (
+            <View style={styles.emptyActivityWrap}>
+              <Ionicons name="time-outline" size={24} color={Colors.textMuted} />
+              <Text style={styles.emptyActivityTitle}>Chưa có hoạt động gần đây</Text>
+              <Text style={styles.emptyActivitySubtitle}>
+                Các bài đánh giá và chuyến đi bạn tạo sẽ xuất hiện tại đây.
+              </Text>
+            </View>
+          ) : (
+            activities.map((item) => (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                onPress={() => openRecentActivity(item)}
+                style={styles.activityCard}
+              >
+                <Image
+                  source={item.imageUrl ? { uri: item.imageUrl } : DEFAULT_ACTIVITY_IMG}
+                  style={styles.activityImage}
+                />
+                <View style={styles.activityCopy}>
+                  <Text style={styles.activityTitle}>{item.title}</Text>
+                  <Text style={styles.activitySubtitle}>
+                    {item.subtitle} • {formatRelativeTime(item.createdAt)}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+              </Pressable>
+            ))
+          )}
         </View>
       </ScrollView>
     </View>
@@ -305,4 +422,120 @@ const styles = StyleSheet.create({
   activityCopy: { flex: 1, marginHorizontal: Spacing.md },
   activityTitle: { fontSize: FontSize.sm, fontWeight: '700', color: Colors.textPrimary },
   activitySubtitle: { marginTop: 2, fontSize: FontSize.xs, color: Colors.textMuted },
+  emptyActivityWrap: {
+    padding: Spacing.xl,
+    borderRadius: BorderRadius.lg,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+    gap: Spacing.xs,
+    ...Shadow.card,
+  },
+  emptyActivityTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginTop: Spacing.xs,
+  },
+  emptyActivitySubtitle: {
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
+  sectionEditBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+  },
+  sectionEditText: {
+    fontSize: FontSize.xs,
+    color: Colors.blue600,
+    fontWeight: '600',
+  },
+  sectionSubtitle: {
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+    marginTop: -Spacing.xs,
+    marginBottom: Spacing.sm,
+  },
+  interestsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  interestChip: {
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.blue50,
+    borderWidth: 1,
+    borderColor: '#D4E5FF',
+  },
+  interestChipText: {
+    fontSize: FontSize.xs,
+    color: Colors.blue700,
+    fontWeight: '600',
+  },
+  emptyInterestsBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: '#C8D8EE',
+  },
+  emptyInterestsText: {
+    flex: 1,
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+  },
+  destBanner: {
+    minHeight: 120,
+    borderRadius: BorderRadius.lg,
+    overflow: 'hidden',
+    justifyContent: 'flex-end',
+    ...Shadow.card,
+  },
+  destBannerImage: {
+    borderRadius: BorderRadius.lg,
+  },
+  destOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  destContent: {
+    padding: Spacing.md,
+    gap: 4,
+  },
+  destBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(0, 114, 206, 0.85)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  destBadgeText: {
+    fontSize: 10,
+    color: Colors.white,
+    fontWeight: '700',
+  },
+  destTitle: {
+    fontSize: FontSize.base,
+    fontWeight: '800',
+    color: Colors.white,
+  },
 });

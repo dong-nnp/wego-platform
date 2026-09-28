@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -13,7 +12,8 @@ import {
 } from 'react-native';
 
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { favoriteDestination, interests, profile, travelStyles } from '../data';
+import type { TopDestinationResponse } from '@/lib/types/api.types';
+import { ALL_INTEREST_OPTIONS, favoriteDestination, profile, travelStyles } from '../data';
 
 interface EditProfileFormProps {
   fullName: string;
@@ -21,6 +21,11 @@ interface EditProfileFormProps {
   bio: string;
   setBio: (bio: string) => void;
   avatarUrl?: string | null;
+  selectedInterests: string[];
+  setSelectedInterests: React.Dispatch<React.SetStateAction<string[]>>;
+  travelStyle: string;
+  setTravelStyle: (val: string) => void;
+  topDestination: TopDestinationResponse | null;
   saving?: boolean;
   error?: string;
   onSave?: () => void;
@@ -32,15 +37,15 @@ export function EditProfileForm({
   bio,
   setBio,
   avatarUrl,
+  selectedInterests,
+  setSelectedInterests,
+  travelStyle,
+  setTravelStyle,
+  topDestination,
   saving,
   error,
   onSave,
 }: EditProfileFormProps) {
-  const [selectedInterests, setSelectedInterests] = useState(interests);
-  const [travelStyle, setTravelStyle] = useState<(typeof travelStyles)[number]['id']>(
-    travelStyles[0].id,
-  );
-
   const toggleInterest = (interest: string) => {
     setSelectedInterests((current) =>
       current.includes(interest)
@@ -78,34 +83,33 @@ export function EditProfileForm({
 
       <View style={styles.fieldGroup}>
         <Text style={styles.label}>HỌ VÀ TÊN</Text>
-        <View style={styles.inputWrap}>
-          <TextInput
-            autoCapitalize="words"
-            onChangeText={setFullName}
-            style={styles.input}
-            value={fullName}
-            placeholder="Nhập họ và tên"
-          />
-          <Ionicons name="person-outline" size={19} color={Colors.textMuted} />
-        </View>
+        <TextInput
+          value={fullName}
+          onChangeText={setFullName}
+          placeholder="Nhập họ và tên"
+          placeholderTextColor={Colors.textMuted}
+          style={styles.input}
+        />
       </View>
 
       <View style={styles.fieldGroup}>
         <Text style={styles.label}>TIỂU SỬ</Text>
         <TextInput
-          multiline
-          onChangeText={setBio}
-          style={[styles.inputWrap, styles.bioInput]}
-          textAlignVertical="top"
           value={bio}
-          placeholder="Mô tả ngắn về bạn..."
+          onChangeText={setBio}
+          placeholder="Mô tả ngắn gọn về bản thân hoặc châm ngôn du lịch"
+          placeholderTextColor={Colors.textMuted}
+          multiline
+          numberOfLines={3}
+          style={[styles.input, styles.bioInput]}
         />
       </View>
 
       <View style={styles.fieldGroup}>
-        <Text style={styles.label}>SỞ THÍCH</Text>
+        <Text style={styles.label}>SỞ THÍCH DU LỊCH</Text>
+        <Text style={styles.fieldHint}>Chọn các sở thích để AI cá nhân hóa lịch trình</Text>
         <View style={styles.chipRow}>
-          {interests.map((interest) => {
+          {ALL_INTEREST_OPTIONS.map((interest) => {
             const selected = selectedInterests.includes(interest);
             return (
               <Pressable
@@ -119,10 +123,6 @@ export function EditProfileForm({
               </Pressable>
             );
           })}
-          <Pressable accessibilityRole="button" style={styles.chip}>
-            <Ionicons name="add" size={17} color={Colors.textMuted} />
-            <Text style={styles.chipText}>Thêm</Text>
-          </Pressable>
         </View>
       </View>
 
@@ -158,17 +158,34 @@ export function EditProfileForm({
 
       <View style={styles.fieldGroup}>
         <Text style={styles.label}>ĐIỂM ĐẾN YÊU THÍCH</Text>
-        <ImageBackground
-          source={favoriteDestination.image}
-          style={styles.destination}
-          imageStyle={styles.destinationImage}
-        >
-          <View style={styles.destinationOverlay} />
-          <View style={styles.destinationCopy}>
-            <Text style={styles.destinationTitle}>{favoriteDestination.title}</Text>
-            <Text style={styles.destinationSubtitle}>{favoriteDestination.subtitle}</Text>
+        <Text style={styles.fieldHint}>Điểm đến xuất hiện nhiều nhất trong các chuyến đã hoàn thành</Text>
+        {topDestination?.destination ? (
+          <ImageBackground
+            source={
+              topDestination.coverPhoto
+                ? { uri: topDestination.coverPhoto }
+                : favoriteDestination.image
+            }
+            style={styles.destination}
+            imageStyle={styles.destinationImage}
+          >
+            <View style={styles.destinationOverlay} />
+            <View style={styles.destinationCopy}>
+              <Text style={styles.destinationTitle}>{topDestination.destination}</Text>
+              <Text style={styles.destinationSubtitle}>
+                Đã hoàn thành {topDestination.completedTripsCount} chuyến đi
+              </Text>
+            </View>
+          </ImageBackground>
+        ) : (
+          <View style={styles.emptyDestination}>
+            <Ionicons name="compass-outline" size={28} color={Colors.textMuted} />
+            <Text style={styles.emptyDestinationTitle}>Chưa có điểm đến yêu thích</Text>
+            <Text style={styles.emptyDestinationSubtitle}>
+              Hoàn thành chuyến đi đầu tiên để hệ thống tự động ghi nhận điểm đến yêu thích của bạn!
+            </Text>
           </View>
-        </ImageBackground>
+        )}
       </View>
 
       {onSave && (
@@ -178,7 +195,7 @@ export function EditProfileForm({
           style={[styles.saveBtn, saving && { opacity: 0.7 }]}
         >
           {saving ? (
-            <ActivityIndicator color={Colors.white} size="small" />
+            <ActivityIndicator size="small" color={Colors.white} />
           ) : (
             <Text style={styles.saveBtnText}>Lưu thay đổi</Text>
           )}
@@ -189,63 +206,61 @@ export function EditProfileForm({
 }
 
 const styles = StyleSheet.create({
-  scrollView: { flex: 1, width: '100%' },
-  content: { padding: Spacing.lg, paddingBottom: Spacing.xxl, gap: Spacing.lg },
-  intro: { gap: Spacing.xs },
-  title: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.textPrimary },
-  description: { fontSize: FontSize.sm, lineHeight: 20, color: Colors.textMuted },
-  avatarSection: { alignItems: 'center', marginVertical: Spacing.sm },
-  avatar: { width: 104, height: 104, borderRadius: 52, borderWidth: 4, borderColor: Colors.white, ...Shadow.card },
+  scrollView: { flex: 1 },
+  content: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xxl * 2, gap: Spacing.lg },
+  intro: { paddingTop: Spacing.sm },
+  title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
+  description: { marginTop: 4, fontSize: FontSize.xs, color: Colors.textMuted, lineHeight: 18 },
+  avatarSection: { alignItems: 'center', marginTop: Spacing.xs },
+  avatar: { width: 92, height: 92, borderRadius: 46 },
   editAvatarButton: {
     position: 'absolute',
     right: '37%',
-    bottom: 2,
+    bottom: -2,
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: Colors.blue500,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: Colors.blue600,
     borderWidth: 2,
     borderColor: Colors.white,
   },
   fieldGroup: { gap: Spacing.xs },
   label: { fontSize: FontSize.xs, fontWeight: '700', color: Colors.textMuted, letterSpacing: 0.5 },
-  inputWrap: {
-    minHeight: 52,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1,
-    borderColor: Colors.separator,
+  fieldHint: { fontSize: 11, color: Colors.textMuted, marginBottom: 4 },
+  input: {
     backgroundColor: Colors.white,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderColor: Colors.inputBorder,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+    fontSize: FontSize.sm,
+    color: Colors.textPrimary,
   },
-  input: { flex: 1, fontSize: FontSize.base, color: Colors.textPrimary },
-  bioInput: { minHeight: 96, paddingVertical: Spacing.md },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
+  bioInput: { minHeight: 78, textAlignVertical: 'top' },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.xs },
   chip: {
-    minHeight: 38,
-    paddingHorizontal: 13,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    borderRadius: 19,
+    borderRadius: BorderRadius.full,
     borderWidth: 1,
-    borderColor: Colors.inputBorder,
+    borderColor: Colors.separator,
     backgroundColor: Colors.white,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 7,
   },
-  chipSelected: { borderColor: Colors.blue600, backgroundColor: Colors.blue600 },
-  chipText: { fontSize: FontSize.sm, fontWeight: '600', color: Colors.textMuted },
+  chipSelected: { backgroundColor: '#1E293B', borderColor: '#1E293B' },
+  chipText: { fontSize: FontSize.xs, color: Colors.textPrimary, fontWeight: '600' },
   chipTextSelected: { color: Colors.white },
   travelRow: { gap: Spacing.sm },
   travelCard: {
-    minHeight: 70,
-    padding: Spacing.md,
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.lg,
     borderWidth: 1,
     borderColor: Colors.separator,
     backgroundColor: Colors.white,
@@ -270,6 +285,27 @@ const styles = StyleSheet.create({
   destinationCopy: { padding: Spacing.md },
   destinationTitle: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.white },
   destinationSubtitle: { marginTop: 3, fontSize: FontSize.sm, color: Colors.white },
+  emptyDestination: {
+    padding: Spacing.xl,
+    borderRadius: BorderRadius.lg,
+    backgroundColor: Colors.white,
+    alignItems: 'center',
+    gap: Spacing.xs,
+    borderWidth: 1,
+    borderColor: Colors.separator,
+  },
+  emptyDestinationTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginTop: 4,
+  },
+  emptyDestinationSubtitle: {
+    fontSize: FontSize.xs,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
   errorBanner: {
     backgroundColor: '#FEE2E2',
     borderColor: '#FCA5A5',

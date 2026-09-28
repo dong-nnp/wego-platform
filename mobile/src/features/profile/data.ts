@@ -110,6 +110,19 @@ export const recentActivities: ActivityItem[] = [
 export const savedCollections: SavedCollection[] = [];
 export const savedPlaces: SavedPlace[] = [];
 
+export const ALL_INTEREST_OPTIONS = [
+  'Nhiếp ảnh',
+  'Ẩm thực',
+  'Leo núi',
+  'Biển đảo',
+  'Chữa lành',
+  'Cà phê',
+  'Văn hóa',
+  'Lịch sử',
+  'Nghỉ dưỡng',
+  'Khám phá',
+];
+
 export const interests = ['Nhiếp ảnh', 'Ẩm thực', 'Leo núi'];
 
 export const travelStyles = [

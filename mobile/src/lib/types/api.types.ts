@@ -52,6 +52,8 @@ export interface UserProfile {
   isVerified: boolean;
   status: UserStatus;
   createdAt: string;
+  interests: string[];
+  travelStyles: string[];
   stats: UserProfileStats;
 }
 
@@ -61,6 +63,30 @@ export interface UpdateUserProfilePayload {
   phoneNumber?: string | null;
   dateOfBirth?: string | null;
   gender?: Gender | null;
+  interests?: string[];
+  travelStyles?: string[];
+}
+
+export interface TopDestinationResponse {
+  destination: string | null;
+  completedTripsCount: number;
+  coverPhoto: string | null;
+  label: string;
+}
+
+export interface RecentActivityItem {
+  id: string; // "review_123" | "trip_456"
+  type: 'REVIEW' | 'TRIP_CREATED';
+  title: string;
+  subtitle: string;
+  imageUrl: string | null;
+  referenceId: string;
+  metadata?: Record<string, any>;
+  createdAt: string;
+}
+
+export interface RecentActivitiesResponse {
+  data: RecentActivityItem[];
 }
 
 // --- COMMUNITY ---
@@ -536,6 +562,40 @@ export interface CreatePaymentResponse extends PaymentResponse {
   accountNumber: string;
   accountName: string;
   bin: string;
+}
+
+// --- DISCOVERY / TRENDING PLACES ---
+export interface DiscoverySource {
+  url: string;
+  title: string;
+  publishedDate: string | null;
+  isRecent: boolean;
+}
+
+export interface DiscoveryPlaceItem {
+  id: number;
+  googlePlaceId: string;
+  placeType: 'REGION' | 'SPECIFIC';
+  badge: string;
+  reason: string;
+  category: string;
+  sources: DiscoverySource[];
+  displayOrder: number;
+  updatedAt: string;
+  name: string;
+  formattedAddress: string;
+  primaryPhoto: { url: string } | null;
+  latitude: number | null;
+  longitude: number | null;
+  wegoRating: number | null;
+  wegoReviewCount: number;
+}
+
+export interface DiscoveryResponse {
+  data: DiscoveryPlaceItem[];
+  updatedAt: string | null;
+  isStale: boolean;
+  expiresAt: string | null;
 }
 
 

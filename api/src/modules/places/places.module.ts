@@ -1,14 +1,26 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { PlacesController } from './places.controller';
 import { PlacesService } from './places.service';
 import { GooglePlacesService } from './google-places.service';
 import { WikipediaImageService } from './wikipedia-image.service';
+import { SerperService } from './serper.service';
+import { DiscoveryService } from './discovery.service';
 import { PrismaModule } from '../../prisma/prisma.module';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [
+    PrismaModule,
+    forwardRef(() => AiModule),
+  ],
   controllers: [PlacesController],
-  providers: [PlacesService, GooglePlacesService, WikipediaImageService],
-  exports: [PlacesService],
+  providers: [
+    PlacesService,
+    GooglePlacesService,
+    WikipediaImageService,
+    SerperService,
+    DiscoveryService,
+  ],
+  exports: [PlacesService, DiscoveryService],
 })
 export class PlacesModule {}

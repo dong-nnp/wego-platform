@@ -2,6 +2,8 @@ import { apiFetch } from '@/lib/api-client';
 import type {
   FavoritePlacesResponse,
   MyReviewListResponse,
+  RecentActivitiesResponse,
+  TopDestinationResponse,
   UpdateUserProfilePayload,
   UserProfile,
 } from '@/lib/types/api.types';
@@ -28,6 +30,16 @@ export const usersApi = {
     return apiFetch<MyReviewListResponse>(
       `/api/v1/users/me/reviews?page=${page}&limit=${limit}`,
     );
+  },
+
+  getMyActivities(limit = 5): Promise<RecentActivitiesResponse> {
+    return apiFetch<RecentActivitiesResponse>(
+      `/api/v1/users/me/activities?limit=${limit}`,
+    );
+  },
+
+  getTopDestination(): Promise<TopDestinationResponse> {
+    return apiFetch<TopDestinationResponse>('/api/v1/users/me/top-destination');
   },
 };
 

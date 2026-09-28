@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AiTripsController, AiConversationsController } from './ai.controller';
 import { AiTripPlannerService } from './ai-trip-planner.service';
@@ -10,10 +10,10 @@ import { PlacesModule } from '../places/places.module';
 @Module({
   imports: [
     ScheduleModule.forRoot(),
-    PlacesModule,  // Export PlacesService cho AiConversationService
+    forwardRef(() => PlacesModule), // Export PlacesService cho AiConversationService
   ],
   controllers: [AiTripsController, AiConversationsController],
   providers: [AiTripPlannerService, AiConversationService, AiCleanupService, GroqService],
-  exports: [AiTripPlannerService, AiConversationService],
+  exports: [AiTripPlannerService, AiConversationService, GroqService],
 })
 export class AiModule {}

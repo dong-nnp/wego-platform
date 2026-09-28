@@ -83,6 +83,11 @@ export class EnvironmentVariables {
   @IsOptional()
   GROQ_API_KEY: string = '';
 
+  /** Serper API — Web Search cho discovery/trending */
+  @IsString()
+  @IsOptional()
+  SERPER_API_KEY: string = '';
+
   /** Groq model name — default: llama-3.3-70b-versatile */
   @IsString()
   @IsOptional()

@@ -50,6 +50,7 @@ export interface AppConfig {
     linkCallbackUrl: string;
   };
   googlePlacesApiKey: string;
+  serperApiKey: string;
   appWebUrl: string;
   /** Groq API — LLM cho trip planning & conversation */
   groq: {
@@ -122,6 +123,7 @@ export default (): AppConfig => {
       linkCallbackUrl: process.env.GOOGLE_OAUTH_LINK_CALLBACK_URL ?? '',
     },
     googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY ?? '',
+    serperApiKey: process.env.SERPER_API_KEY ?? '',
     appWebUrl: process.env.APP_WEB_URL ?? 'http://localhost:5173',
     groq: {
       apiKey: process.env.GROQ_API_KEY ?? '',

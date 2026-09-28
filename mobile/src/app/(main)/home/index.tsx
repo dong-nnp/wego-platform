@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -18,13 +20,18 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { placesApi } from '@/features/places/api/places.api';
 import { communityApi } from '@/features/community/api/community.api';
-import type { CommunityPostSummary, PlaceSearchResultItem } from '@/lib/types/api.types';
-import { AI_SUGGESTIONS } from './data';
+import type { CommunityPostSummary, DiscoveryPlaceItem } from '@/lib/types/api.types';
+import { DISCOVERY_CATEGORIES } from './data';
+
+const DEFAULT_AVATAR = require('@/assets/profile/avatar.png');
 
 export default function HomeScreen() {
   const { user } = useAuth();
-  const [popularPlaces, setPopularPlaces] = useState<PlaceSearchResultItem[]>([]);
+  const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
+  const [isDiscoveryStale, setIsDiscoveryStale] = useState(false);
+  const [activeCategory, setActiveCategory] = useState('all');
   const [communityPosts, setCommunityPosts] = useState<CommunityPostSummary[]>([]);
+  const [selectedEvidencePlace, setSelectedEvidencePlace] = useState<DiscoveryPlaceItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -32,16 +39,13 @@ export default function HomeScreen() {
   const fetchData = useCallback(async () => {
     setError('');
     try {
-      const [placesRes, postsRes] = await Promise.all([
-        placesApi.searchPlaces('du lịch', 6).catch(() => []),
+      const [discoveryRes, postsRes] = await Promise.all([
+        placesApi.getDiscoveryPlaces().catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
         communityApi.listPosts({ limit: 4 }).catch(() => ({ data: [], total: 0 })),
       ]);
-      const placesList = Array.isArray(placesRes)
-        ? placesRes
-        : Array.isArray((placesRes as any)?.data)
-          ? (placesRes as any).data
-          : [];
-      setPopularPlaces(placesList);
+
+      setDiscoveryPlaces(discoveryRes?.data || []);
+      setIsDiscoveryStale(discoveryRes?.isStale || false);
       setCommunityPosts(Array.isArray(postsRes?.data) ? postsRes.data : []);
     } catch {
       setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
@@ -58,18 +62,29 @@ export default function HomeScreen() {
     setRefreshing(false);
   }, [fetchData]);
 
-  const goToPlace = (googlePlaceId: string) => {
-    router.push({
-      pathname: '/place-detail',
-      params: { id: googlePlaceId },
-    });
+  const handleDiscoveryPress = (place: DiscoveryPlaceItem) => {
+    if (place.placeType === 'REGION') {
+      // Vùng du lịch -> Mở màn hình tìm kiếm theo tên vùng
+      router.push({
+        pathname: '/(main)/search',
+        params: { q: place.name },
+      } as never);
+    } else {
+      // Địa điểm cụ thể -> Mở chi tiết địa điểm
+      router.push({
+        pathname: '/place-detail',
+        params: { id: place.googlePlaceId },
+      });
+    }
   };
 
   const goToChat = () => router.push('/chat');
 
-  const avatarUri =
-    user?.avatarUrl ||
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop';
+  const avatarSource = user?.avatarUrl ? { uri: user.avatarUrl } : DEFAULT_AVATAR;
+
+  const filteredPlaces = activeCategory === 'all'
+    ? discoveryPlaces
+    : discoveryPlaces.filter((p) => p.category === activeCategory);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -86,7 +101,7 @@ export default function HomeScreen() {
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
           <Pressable onPress={() => router.push('/(main)/profile' as never)}>
-            <Image source={{ uri: avatarUri }} style={styles.avatar} />
+            <Image source={avatarSource} style={styles.avatar} />
           </Pressable>
         </View>
       </View>
@@ -96,7 +111,7 @@ export default function HomeScreen() {
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        {/* Search Bar (Bấm vào thanh tìm kiếm đưa thẳng vào màn hình chat) */}
+        {/* Search Bar */}
         <View style={styles.searchSection}>
           <Pressable style={styles.searchBar} onPress={goToChat}>
             <Ionicons name="search-outline" size={18} color="#94A3B8" style={{ marginRight: Spacing.xs }} />
@@ -108,117 +123,157 @@ export default function HomeScreen() {
         </View>
 
         {error ? (
-          <View style={{ marginHorizontal: Spacing.md, marginBottom: Spacing.sm, padding: Spacing.sm, backgroundColor: '#FEF2F2', borderRadius: 8, borderWidth: 1, borderColor: '#FCA5A5' }}>
-            <Text style={{ fontSize: 12, color: '#B91C1C', textAlign: 'center' }}>{error}</Text>
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{error}</Text>
           </View>
         ) : null}
 
         {loading ? (
-          <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center' }}>
+          <View style={styles.loadingContainer}>
             <ActivityIndicator size="large" color={Colors.blue600} />
-            <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>Đang tải khám phá...</Text>
+            <Text style={styles.loadingText}>Đang tải khám phá...</Text>
           </View>
         ) : (
           <>
-            {/* AI Recommendations Section */}
-            <View style={styles.section}>
-              <View style={styles.aiHeader}>
-                <View>
-                  <Text style={styles.aiSubTitle}>DÀNH RIÊNG CHO BẠN</Text>
-                  <Text style={styles.sectionTitle}>Gợi ý từ AI</Text>
-                </View>
-                <Pressable onPress={goToChat}>
-                  <Text style={styles.seeAll}>Khám phá</Text>
-                </Pressable>
-              </View>
-
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
-                {AI_SUGGESTIONS.map((tour) => (
-                  <Pressable key={tour.id} style={styles.aiCard} onPress={goToChat}>
-                    <Image source={{ uri: tour.image }} style={styles.aiImage} />
-                    <View style={styles.aiBadgeContainer}>
-                      <Ionicons name="flash" size={10} color="#1E293B" style={{ marginRight: 2 }} />
-                      <Text style={styles.aiBadgeText}>{tour.badge}</Text>
-                    </View>
-                    <View style={styles.aiInfo}>
-                      <Text style={styles.aiTitle}>{tour.title}</Text>
-                      <Text style={styles.aiDesc} numberOfLines={2}>{tour.desc}</Text>
-                      <View style={styles.aiFooter}>
-                        <Text style={styles.aiPrice}>{tour.price}</Text>
-                        <View style={styles.ratingRow}>
-                          <Ionicons name="star" size={12} color="#F59E0B" />
-                          <Text style={styles.aiRating}>{tour.rating}</Text>
+            {/* Điểm đến đang được quan tâm (Gộp AI Suggestions + Popular Places) */}
+            {discoveryPlaces.length > 0 && (
+              <View style={styles.section}>
+                <View style={styles.discoveryHeader}>
+                  <View>
+                    <View style={styles.subTitleRow}>
+                      <Text style={styles.discoverySubTitle}>XU HƯỚNG DU LỊCH</Text>
+                      {isDiscoveryStale && (
+                        <View style={styles.staleBadge}>
+                          <Text style={styles.staleText}>Cập nhật gần đây</Text>
                         </View>
-                      </View>
+                      )}
                     </View>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-
-            {/* Popular Destinations from API */}
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
-              {!Array.isArray(popularPlaces) || popularPlaces.length === 0 ? (
-                <View style={{ padding: Spacing.lg, alignItems: 'center' }}>
-                  <Text style={{ color: Colors.textMuted }}>Chưa có địa điểm phổ biến nào.</Text>
+                    <Text style={styles.sectionTitle}>Điểm đến đang được quan tâm</Text>
+                  </View>
                 </View>
-              ) : (
-                <View style={styles.popularContainer}>
-                  {/* First place as large card */}
-                  {popularPlaces[0] && (
-                    <Pressable
-                      style={styles.largeDestCard}
-                      onPress={() => goToPlace(popularPlaces[0].googlePlaceId)}
-                    >
-                      <Image
-                        source={{
-                          uri:
-                            popularPlaces[0].photos?.[0]?.photoUrl ||
-                            (popularPlaces[0] as any).primaryPhoto?.url ||
-                            'https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?w=800&auto=format&fit=crop',
-                        }}
-                        style={styles.largeDestImage}
-                      />
-                      <View style={styles.overlay} />
-                      <View style={styles.largeDestInfo}>
-                        <View style={styles.destTag}>
-                          <Text style={styles.destTagText}>NỔI BẬT</Text>
-                        </View>
-                        <Text style={styles.destNameLarge}>{popularPlaces[0].name}</Text>
-                      </View>
-                    </Pressable>
-                  )}
 
-                  {/* Remaining places in row of smaller cards */}
-                  <View style={styles.smallDestRow}>
-                    {popularPlaces.slice(1, 5).map((place) => (
+                {/* Category Filter Pills */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.categoryScroll}
+                >
+                  {DISCOVERY_CATEGORIES.map((cat) => {
+                    const isActive = activeCategory === cat.id;
+                    return (
                       <Pressable
-                        key={place.id}
-                        style={styles.smallDestCard}
-                        onPress={() => goToPlace(place.googlePlaceId)}
+                        key={cat.id}
+                        onPress={() => setActiveCategory(cat.id)}
+                        style={[styles.catChip, isActive && styles.catChipActive]}
+                      >
+                        <Ionicons
+                          name={cat.icon as any}
+                          size={14}
+                          color={isActive ? Colors.white : Colors.textPrimary}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                          {cat.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Cards List */}
+                {filteredPlaces.length === 0 ? (
+                  <View style={styles.emptyCategoryWrap}>
+                    <Text style={styles.emptyText}>Chưa có điểm đến phù hợp trong danh mục này.</Text>
+                  </View>
+                ) : (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.horizontalScroll}
+                  >
+                    {filteredPlaces.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        style={styles.discoveryCard}
+                        onPress={() => handleDiscoveryPress(item)}
                       >
                         <Image
                           source={{
                             uri:
-                              place.photos?.[0]?.photoUrl ||
-                              (place as any).primaryPhoto?.url ||
-                              'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
+                              item.primaryPhoto?.url ||
+                              'https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop',
                           }}
-                          style={styles.smallDestImage}
+                          style={styles.cardImage}
                         />
-                        <View style={styles.overlay} />
-                        <View style={styles.smallDestInfo}>
-                          <Text style={styles.destNameSmall} numberOfLines={1}>
-                            {place.name}
+
+                        {/* Top Badges */}
+                        <View style={styles.cardTopRow}>
+                          <View style={styles.badgeWrap}>
+                            <Ionicons name="flame" size={11} color="#EF4444" style={{ marginRight: 2 }} />
+                            <Text style={styles.badgeText}>{item.badge}</Text>
+                          </View>
+
+                          <View style={styles.topRightActions}>
+                            <View style={styles.typeBadge}>
+                              <Text style={styles.typeBadgeText}>
+                                {item.placeType === 'REGION' ? 'Khu vực' : 'Địa điểm'}
+                              </Text>
+                            </View>
+                            {item.sources && item.sources.length > 0 && (
+                              <Pressable
+                                accessibilityLabel="Xem nguồn xu hướng"
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedEvidencePlace(item);
+                                }}
+                                style={styles.infoBtn}
+                              >
+                                <Ionicons name="information-circle" size={16} color="#FFFFFF" />
+                              </Pressable>
+                            )}
+                          </View>
+                        </View>
+
+                        {/* Card Content */}
+                        <View style={styles.cardInfo}>
+                          <Text style={styles.cardTitle} numberOfLines={1}>
+                            {item.name}
                           </Text>
+                          <Text style={styles.cardAddress} numberOfLines={1}>
+                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} /> {item.formattedAddress}
+                          </Text>
+                          <Text style={styles.cardReason} numberOfLines={2}>
+                            {item.reason}
+                          </Text>
+
+                          {/* Footer with WEGO only rating */}
+                          <View style={styles.cardFooter}>
+                            <View style={styles.ratingRow}>
+                              {item.wegoRating ? (
+                                <>
+                                  <Ionicons name="star" size={12} color="#F59E0B" />
+                                  <Text style={styles.ratingValue}>{item.wegoRating}</Text>
+                                  <Text style={styles.reviewCount}>({item.wegoReviewCount} đánh giá WEGO)</Text>
+                                </>
+                              ) : (
+                                <Text style={styles.noReviewText}>Chưa có đánh giá WEGO</Text>
+                              )}
+                            </View>
+
+                            <View style={styles.actionBtn}>
+                              <Text style={styles.actionBtnText}>
+                                {item.placeType === 'REGION' ? 'Khám phá' : 'Chi tiết'}
+                              </Text>
+                              <Ionicons name="chevron-forward" size={12} color={Colors.blue600} />
+                            </View>
+                          </View>
                         </View>
                       </Pressable>
                     ))}
-                  </View>
-                </View>
-              )}
-            </View>
+                  </ScrollView>
+                )}
+              </View>
+            )}
 
             {/* Community Plans from API */}
             <View style={styles.section}>
@@ -230,8 +285,8 @@ export default function HomeScreen() {
               </View>
 
               {communityPosts.length === 0 ? (
-                <View style={{ padding: Spacing.lg, alignItems: 'center' }}>
-                  <Text style={{ color: Colors.textMuted }}>Chưa có kế hoạch chia sẻ nào từ cộng đồng.</Text>
+                <View style={styles.emptyBox}>
+                  <Text style={styles.emptyText}>Chưa có kế hoạch chia sẻ nào từ cộng đồng.</Text>
                 </View>
               ) : (
                 <View style={styles.communityList}>
@@ -287,6 +342,74 @@ export default function HomeScreen() {
         )}
       </ScrollView>
 
+      {/* Evidence Modal: Nguồn xu hướng */}
+      <Modal
+        visible={Boolean(selectedEvidencePlace)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setSelectedEvidencePlace(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalSubTitle}>VÌ SAO ĐƯỢC GỢI Ý?</Text>
+                <Text style={styles.modalTitle}>{selectedEvidencePlace?.name}</Text>
+              </View>
+              <Pressable
+                onPress={() => setSelectedEvidencePlace(null)}
+                style={styles.modalCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={Colors.textPrimary} />
+              </Pressable>
+            </View>
+
+            <Text style={styles.modalReason}>{selectedEvidencePlace?.reason}</Text>
+
+            <Text style={styles.sourcesHeader}>Các nguồn bài viết đã được đối chiếu:</Text>
+
+            <ScrollView style={styles.sourcesList} showsVerticalScrollIndicator={false}>
+              {selectedEvidencePlace?.sources?.map((src, idx) => (
+                <Pressable
+                  key={idx}
+                  onPress={() => {
+                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                  }}
+                  style={styles.sourceItem}
+                >
+                  <View style={styles.sourceItemTop}>
+                    <Text style={styles.sourceTitle} numberOfLines={2}>
+                      {src.title || 'Bài viết du lịch'}
+                    </Text>
+                    {src.isRecent && (
+                      <View style={styles.recentSourceBadge}>
+                        <Text style={styles.recentSourceText}>≤ 30 ngày</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.sourceItemBottom}>
+                    <Text style={styles.sourceDate}>
+                      {src.publishedDate ? new Date(src.publishedDate).toLocaleDateString('vi-VN') : 'Gần đây'}
+                    </Text>
+                    <View style={styles.sourceLinkWrap}>
+                      <Text style={styles.sourceLinkText}>Xem nguồn</Text>
+                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <Pressable
+              style={styles.closeFullBtn}
+              onPress={() => setSelectedEvidencePlace(null)}
+            >
+              <Text style={styles.closeFullBtnText}>Đóng</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
       {/* Extended FAB: Trợ lý Wego */}
       <Pressable style={styles.fab} onPress={goToChat}>
         <LinearGradient
@@ -331,9 +454,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.separator,
   },
-  headerIcon: {
-    fontSize: 16,
-  },
   avatar: {
     width: 36,
     height: 36,
@@ -358,7 +478,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.inputBorder,
   },
-  searchIcon: { fontSize: 16, marginRight: Spacing.xs, opacity: 0.6 },
   searchPlaceholder: {
     flex: 1,
     color: Colors.blue200,
@@ -374,59 +493,59 @@ const styles = StyleSheet.create({
     marginRight: 4,
     ...Shadow.button,
   },
-  aiSparklesIcon: {
-    fontSize: 16,
-    color: Colors.white,
-  },
-  filterScroll: {
-    maxHeight: 50,
-    marginVertical: Spacing.sm,
-  },
-  filterContainer: {
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-    alignItems: 'center',
-  },
-  filterChip: {
-    backgroundColor: Colors.white,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: BorderRadius.full,
+  errorBox: {
+    marginHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
+    padding: Spacing.sm,
+    backgroundColor: '#FEF2F2',
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    justifyContent: 'center',
+    borderColor: '#FCA5A5',
   },
-  filterChipActive: {
-    backgroundColor: '#1E293B',
-    borderColor: '#1E293B',
+  errorText: {
+    fontSize: 12,
+    color: '#B91C1C',
+    textAlign: 'center',
   },
-  filterChipContent: {
-    flexDirection: 'row',
+  loadingContainer: {
+    paddingVertical: Spacing.xxl * 2,
     alignItems: 'center',
   },
-  filterText: {
-    fontSize: FontSize.sm,
-    color: Colors.textPrimary,
-    fontWeight: '600',
-  },
-  filterTextActive: {
-    color: Colors.white,
+  loadingText: {
+    marginTop: Spacing.md,
+    color: Colors.textMuted,
   },
   section: {
     paddingHorizontal: Spacing.lg,
     marginTop: Spacing.md,
     gap: Spacing.md,
   },
-  aiHeader: {
+  discoveryHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
   },
-  aiSubTitle: {
+  subTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  discoverySubTitle: {
     fontSize: 10,
     fontWeight: '800',
     color: Colors.blue500,
     letterSpacing: 1,
+  },
+  staleBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.full,
+  },
+  staleText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#B45309',
   },
   sectionTitle: {
     fontSize: FontSize.md,
@@ -434,16 +553,37 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     marginTop: 2,
   },
-  seeAll: {
-    fontSize: FontSize.sm,
-    color: Colors.textMuted,
+  categoryScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+  },
+  catChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.white,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  catChipActive: {
+    backgroundColor: '#1E293B',
+    borderColor: '#1E293B',
+  },
+  catText: {
+    fontSize: FontSize.xs,
     fontWeight: '600',
+    color: Colors.textPrimary,
+  },
+  catTextActive: {
+    color: Colors.white,
   },
   horizontalScroll: {
     paddingVertical: Spacing.xs,
   },
-  aiCard: {
-    width: 220,
+  discoveryCard: {
+    width: 260,
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
     overflow: 'hidden',
@@ -451,132 +591,137 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.separator,
     ...Shadow.card,
-    position: 'relative',
   },
-  aiImage: {
+  cardImage: {
     width: '100%',
-    height: 120,
+    height: 140,
   },
-  aiBadgeContainer: {
+  cardTopRow: {
     position: 'absolute',
     top: Spacing.sm,
     left: Spacing.sm,
+    right: Spacing.sm,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  badgeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: BorderRadius.full,
+    ...Shadow.button,
   },
-  aiBadgeText: {
+  badgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: Colors.blue600,
+    color: Colors.textPrimary,
   },
-  aiInfo: {
+  topRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  typeBadge: {
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  typeBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: Colors.white,
+  },
+  infoBtn: {
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    borderRadius: 12,
+    padding: 3,
+  },
+  cardInfo: {
     padding: Spacing.md,
     gap: Spacing.xs,
   },
-  aiTitle: {
+  cardTitle: {
     fontSize: FontSize.base,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
-  aiDesc: {
-    fontSize: FontSize.xs,
+  cardAddress: {
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  cardReason: {
+    fontSize: 12,
     color: Colors.textMuted,
     lineHeight: 16,
+    marginTop: 2,
   },
-  aiFooter: {
+  cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: Spacing.xs,
-  },
-  aiPrice: {
-    fontSize: FontSize.xs,
-    fontWeight: '800',
-    color: Colors.blue500,
+    marginTop: Spacing.sm,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Colors.separator,
   },
   ratingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
   },
-  aiRating: {
-    fontSize: FontSize.xs,
+  ratingValue: {
+    fontSize: 11,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
-  popularContainer: {
-    gap: Spacing.md,
+  reviewCount: {
+    fontSize: 10,
+    color: Colors.textMuted,
   },
-  largeDestCard: {
-    height: 160,
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadow.card,
+  noReviewText: {
+    fontSize: 10,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
   },
-  largeDestImage: {
-    width: '100%',
-    height: '100%',
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
-  overlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 27, 43, 0.4)',
-  },
-  largeDestInfo: {
-    position: 'absolute',
-    bottom: Spacing.md,
-    left: Spacing.md,
-    right: Spacing.md,
-    gap: 4,
-  },
-  destTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-  },
-  destTagText: {
-    fontSize: 9,
-    fontWeight: '800',
+  actionBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
     color: Colors.blue600,
   },
-  destNameLarge: {
-    fontSize: FontSize.lg,
-    fontWeight: '800',
-    color: Colors.white,
+  emptyCategoryWrap: {
+    padding: Spacing.lg,
+    alignItems: 'center',
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.separator,
   },
-  smallDestRow: {
+  emptyBox: {
+    padding: Spacing.lg,
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: Colors.textMuted,
+    fontSize: FontSize.sm,
+  },
+  seeAll: {
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
+    fontWeight: '600',
+  },
+  aiHeader: {
     flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  smallDestCard: {
-    flex: 1,
-    height: 100,
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadow.card,
-  },
-  smallDestImage: {
-    width: '100%',
-    height: '100%',
-  },
-  smallDestInfo: {
-    position: 'absolute',
-    bottom: Spacing.sm,
-    left: Spacing.sm,
-  },
-  destNameSmall: {
-    fontSize: FontSize.base,
-    fontWeight: '700',
-    color: Colors.white,
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
   },
   communityList: {
     gap: Spacing.sm,
@@ -585,78 +730,182 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.white,
-    borderRadius: BorderRadius.md,
     padding: Spacing.sm,
+    borderRadius: BorderRadius.lg,
     borderWidth: 1,
     borderColor: Colors.separator,
     ...Shadow.card,
   },
   communityThumb: {
-    width: 64,
-    height: 64,
-    borderRadius: BorderRadius.sm,
+    width: 60,
+    height: 60,
+    borderRadius: BorderRadius.md,
+    marginRight: Spacing.md,
   },
   communityInfo: {
     flex: 1,
-    marginLeft: Spacing.md,
     gap: 3,
   },
   communityHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
   communityTag: {
     paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: BorderRadius.sm,
+    borderRadius: 4,
   },
   communityTagText: {
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   communityMeta: {
-    fontSize: FontSize.xs,
+    fontSize: 10,
     color: Colors.textMuted,
   },
   communityTitle: {
-    fontSize: FontSize.base,
+    fontSize: FontSize.sm,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
   communityJoined: {
-    fontSize: FontSize.xs,
+    fontSize: 11,
     color: Colors.textMuted,
-  },
-  arrowIcon: {
-    fontSize: FontSize.lg,
-    color: Colors.blue200,
-    paddingHorizontal: Spacing.sm,
   },
   fab: {
     position: 'absolute',
-    bottom: Spacing.lg,
+    bottom: Spacing.xl,
     right: Spacing.lg,
     borderRadius: BorderRadius.full,
     overflow: 'hidden',
     ...Shadow.button,
-    elevation: 8,
   },
   fabGradient: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    gap: 6,
-    borderRadius: BorderRadius.full,
-  },
-  fabIcon: {
-    fontSize: 16,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    gap: Spacing.xs,
   },
   fabText: {
     color: Colors.white,
-    fontSize: FontSize.sm + 1,
+    fontSize: FontSize.sm,
     fontWeight: '700',
-    letterSpacing: 0.3,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  modalContent: {
+    width: '100%',
+    maxHeight: '80%',
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    ...Shadow.card,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: Spacing.sm,
+  },
+  modalSubTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.blue500,
+    letterSpacing: 1,
+  },
+  modalTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginTop: 2,
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalReason: {
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
+    lineHeight: 20,
+    marginBottom: Spacing.md,
+  },
+  sourcesHeader: {
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginBottom: Spacing.sm,
+  },
+  sourcesList: {
+    maxHeight: 220,
+    marginBottom: Spacing.md,
+  },
+  sourceItem: {
+    backgroundColor: Colors.inputBg,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
+    marginBottom: Spacing.xs,
+    borderWidth: 1,
+    borderColor: Colors.separator,
+  },
+  sourceItemTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  sourceTitle: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+    lineHeight: 16,
+  },
+  recentSourceBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  recentSourceText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  sourceItemBottom: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  sourceDate: {
+    fontSize: 10,
+    color: Colors.textMuted,
+  },
+  sourceLinkWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  sourceLinkText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Colors.blue600,
+  },
+  closeFullBtn: {
+    backgroundColor: '#1E293B',
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    alignItems: 'center',
+  },
+  closeFullBtnText: {
+    color: Colors.white,
+    fontSize: FontSize.sm,
+    fontWeight: '700',
   },
 });

@@ -13,6 +13,8 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
 import { UserProfileResponseDto } from './dto/user-profile-response.dto';
+import { RecentActivitiesResponseDto } from './dto/recent-activity.dto';
+import { TopDestinationResponseDto } from './dto/top-destination.dto';
 import { UsersService } from './users.service';
 
 @ApiTags('users')
@@ -28,6 +30,25 @@ export class UsersController {
   @ApiUnauthorizedResponse({ description: 'Missing, invalid or expired access token' })
   getProfile(@CurrentUser() user: AuthenticatedUser): Promise<UserProfileResponseDto> {
     return this.usersService.getProfile(user.id);
+  }
+
+  @Get('me/activities')
+  @ApiOperation({ summary: 'Lấy các hoạt động gần đây của tôi (đánh giá, chuyến đi đã tạo)' })
+  @ApiOkResponse({ type: RecentActivitiesResponseDto })
+  @ApiQuery({ name: 'limit', required: false, example: 5 })
+  getMyActivities(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 5;
+    return this.usersService.getMyActivities(user.id, limitNum);
+  }
+
+  @Get('me/top-destination')
+  @ApiOperation({ summary: 'Lấy điểm đến xuất hiện nhiều nhất trong các chuyến đi đã hoàn thành' })
+  @ApiOkResponse({ type: TopDestinationResponseDto })
+  getTopDestination(@CurrentUser() user: AuthenticatedUser) {
+    return this.usersService.getTopDestination(user.id);
   }
 
   @Get('me/favorites')

@@ -1,5 +1,6 @@
 import { apiFetch } from '@/lib/api-client';
 import type {
+  DiscoveryResponse,
   FavoritePlacesResponse,
   PlaceDetailResponse,
   PlacePhotoItem,
@@ -113,4 +114,20 @@ export const placesApi = {
       `/api/v1/users/me/favorites?page=${page}&limit=${limit}`
     );
   },
+
+  async getDiscoveryPlaces(
+    category?: string,
+    limit = 10,
+  ): Promise<DiscoveryResponse> {
+    const params = new URLSearchParams();
+    if (category && category !== 'all') params.set('category', category);
+    params.set('limit', String(limit));
+
+    return apiFetch<DiscoveryResponse>(
+      `/api/v1/places/discovery?${params.toString()}`,
+      undefined,
+      { skipAuth: true },
+    );
+  },
 };
+
