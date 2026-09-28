@@ -122,4 +122,27 @@ export const aiApi = {
     }
     return res;
   },
+
+  async applyItineraryProposal(
+    tripId: number,
+    dto: {
+      requestId: string;
+      messageId: number;
+    }
+  ): Promise<{
+    success: boolean;
+    trip: any;
+    message?: ConversationMessageItem;
+    usedAIEditCount: number;
+    freeAIEditLimit: number;
+  }> {
+    const res = await apiFetch<any>(`/api/v1/ai/trips/${tripId}/apply-itinerary-proposal`, {
+      method: 'POST',
+      body: JSON.stringify(dto),
+    });
+    if (res.message) {
+      res.message = normalizeMessage(res.message);
+    }
+    return res;
+  },
 };

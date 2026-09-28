@@ -638,6 +638,7 @@ model Message {
   suggestedPlaces   Json?         // [{ placeCacheId, googlePlaceId, name }] — from Google Places
   itinerarySnapshot Json?         // Snapshot trước khi AI sửa lịch trình (để hoàn tác)
   dayPlanOptions    Json?         // [DayPlanOption] — Danh sách phương án lịch trình cho cả ngày
+  itineraryProposal Json?         // { days: [...] } — Đề xuất lịch trình tối ưu chờ user duyệt trước khi áp dụng
   inputTokens       Int?
   outputTokens    Int?
   model           String?       @db.VarChar(100)

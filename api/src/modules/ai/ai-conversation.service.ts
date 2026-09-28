@@ -13,6 +13,7 @@ import { PlacesService } from '../places/places.service';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
 import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
 import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
+import { ApplyItineraryProposalDto } from './dto/apply-itinerary-proposal.dto';
 
 // ─── Prompt D.1 — Intent analysis (free chat, step 1) ──────────────────────
 
@@ -463,9 +464,12 @@ export class AiConversationService {
     const startTime = Date.now();
     const groqResponse = await this.groqService.chatCompletion(messages, { temperature: 0.4 });
 
-    // Cập nhật DB nếu AI trả về JSON lịch trình
+    // 100% PREVIEW-FIRST: Chỉ tạo bản đề xuất (Proposal) hoặc danh sách phương án để user duyệt trước.
+    // TUYỆT ĐỐI KHÔNG tự động ghi đè DB và KHÔNG trừ lượt khi user chưa bấm Áp dụng.
     let previousSnapshot: any = null;
     let processedDayPlanOptions: any[] = [];
+    let parsedItineraryProposal: any = null;
+
     try {
       let jsonStr = '';
       const fenceMatch = groqResponse.content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
@@ -482,115 +486,79 @@ export class AiConversationService {
       if (jsonStr) {
         const parsed = JSON.parse(jsonStr);
         if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
-          // Lưu snapshot của các ngày và điểm hiện tại TRƯỚC KHI bị sửa để có thể hoàn tác
-          previousSnapshot = trip.days.map((day) => ({
-            dayNumber: day.dayNumber,
-            title: day.title,
-            dayStartTime: day.dayStartTime,
-            dismissedMealWarnings: day.dismissedMealWarnings,
-            places: day.places.map((place) => ({
-              orderIndex: place.orderIndex,
-              placeCacheId: place.placeCacheId,
-              aiPlaceName: place.aiPlaceName,
-              aiDescription: place.aiDescription,
-              arrivalTime: place.arrivalTime,
-              duration: place.duration,
-              estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
-              transportation: place.transportation,
-              note: place.note,
-              isVerified: place.isVerified,
-            })),
-          }));
+          // Chuẩn hóa proposal để user xem trước (Preview)
+          // KHÔNG tự động ghi đè DB, KHÔNG trừ lượt
+          const normalizedDays: any[] = [];
 
-          await this.prisma.$transaction(async (tx) => {
-            // Lấy limit mới nhất trong DB để đảm bảo không bị stale nếu user vừa nạp thêm credit
-            const currentTrip = await tx.trip.findUniqueOrThrow({
-              where: { id: tripId },
-              select: { freeAIEditLimit: true },
-            });
+          for (const day of parsed.days) {
+            const rawPlaces = (day.places || day.activities || day.items || []) as any[];
+            const normalizedPlaces: any[] = [];
 
-            // Tăng counter atomic với điều kiện usedAIEditCount < freeAIEditLimit
-            const incResult = await tx.trip.updateMany({
-              where: {
-                id: tripId,
-                usedAIEditCount: { lt: currentTrip.freeAIEditLimit },
-              },
-              data: {
-                usedAIEditCount: { increment: 1 },
-              },
-            });
-
-            if (incResult.count === 0) {
-              throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI. Vui lòng quy đổi thêm lượt.');
-            }
-
-            await tx.tripDay.deleteMany({ where: { tripId } });
-
-            for (const day of parsed.days) {
-              const tripDay = await tx.tripDay.create({
-                data: {
-                  tripId,
-                  dayNumber: day.dayNumber,
-                  title: day.title,
-                  dayStartTime: day.dayStartTime ? new Date(day.dayStartTime) : new Date('2027-01-01T08:00:00+07:00'),
-                  dismissedMealWarnings: day.dismissedMealWarnings || [],
-                },
-              });
-
-              const rawPlaces = (day.places || day.activities || day.items || []) as any[];
-              if (Array.isArray(rawPlaces) && rawPlaces.length > 0) {
-                for (let i = 0; i < rawPlaces.length; i++) {
-                  const place = rawPlaces[i];
-                  let placeCacheId = place.placeCacheId ? Number(place.placeCacheId) : null;
-                  const placeName = (place.aiPlaceName || place.name || place.placeName || place.title || '').trim();
-
-                  if (!placeCacheId && place.googlePlaceId) {
-                    const cache = await tx.placeCache.findUnique({
-                      where: { googlePlaceId: place.googlePlaceId },
-                    });
-                    if (cache) placeCacheId = cache.id;
-                  }
-
-                  if (!placeCacheId && placeName) {
-                    const cacheByName = await tx.placeCache.findFirst({
-                      where: {
-                        name: { contains: placeName, mode: 'insensitive' },
-                      },
-                    });
-                    if (cacheByName) placeCacheId = cacheByName.id;
-                  }
-
-                  let arrivalTime: Date | null = null;
-                  if (place.startTime && typeof place.startTime === 'string' && place.startTime.includes(':')) {
-                    const baseDate = tripDay.dayStartTime || new Date('2027-01-01T08:00:00+07:00');
-                    const [h, m] = place.startTime.split(':').map((v: string) => parseInt(v, 10));
-                    arrivalTime = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m, 0);
-                  } else if (place.arrivalTime) {
-                    arrivalTime = new Date(place.arrivalTime);
-                  }
-
-                  await tx.tripPlace.create({
-                    data: {
-                      tripDayId: tripDay.id,
-                      tripId,
-                      orderIndex: typeof place.orderIndex === 'number' ? place.orderIndex : i,
-                      aiPlaceName: placeName || 'Địa điểm',
-                      aiDescription: place.aiDescription ?? place.description ?? place.note ?? null,
-                      placeCacheId,
-                      arrivalTime,
-                      duration: place.duration ? Number(place.duration) : 60,
-                      estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
-                      transportation: place.transportation ?? null,
-                      isVerified: Boolean(placeCacheId),
-                    },
-                  });
-                }
-
-                await cascadePlacesInDay(tx, tripDay.id, 0);
+            for (let i = 0; i < rawPlaces.length; i++) {
+              const place = rawPlaces[i];
+              const placeName = (place.aiPlaceName || place.name || place.placeName || place.title || `Điểm ${i + 1}`).trim();
+              let startTime = place.startTime || '';
+              if (!startTime && place.arrivalTime) {
+                const match = String(place.arrivalTime).match(/T?(\d{2}:\d{2})/);
+                if (match) startTime = match[1];
               }
+              if (!startTime) {
+                startTime = '08:00';
+              }
+
+              let placeCacheId = place.placeCacheId ? Number(place.placeCacheId) : null;
+              let googlePlaceId = place.googlePlaceId || null;
+              let photoUrl = place.photoUrl || null;
+
+              if (!placeCacheId && googlePlaceId) {
+                const cache = await this.prisma.placeCache.findUnique({
+                  where: { googlePlaceId },
+                  include: { photos: { select: { url: true }, take: 1 } },
+                });
+                if (cache) {
+                  placeCacheId = cache.id;
+                  photoUrl = cache.photos?.[0]?.url || photoUrl;
+                }
+              }
+
+              if (!placeCacheId && placeName) {
+                const cacheByName = await this.prisma.placeCache.findFirst({
+                  where: { name: { contains: placeName, mode: 'insensitive' } },
+                  include: { photos: { select: { url: true }, take: 1 } },
+                });
+                if (cacheByName) {
+                  placeCacheId = cacheByName.id;
+                  googlePlaceId = cacheByName.googlePlaceId;
+                  photoUrl = cacheByName.photos?.[0]?.url || photoUrl;
+                }
+              }
+
+              normalizedPlaces.push({
+                orderIndex: typeof place.orderIndex === 'number' ? place.orderIndex : i,
+                placeName,
+                startTime,
+                duration: place.duration ? Number(place.duration) : 60,
+                description: place.description || place.aiDescription || place.note || null,
+                googlePlaceId,
+                placeCacheId,
+                photoUrl,
+                mealType: place.mealType || null,
+                estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
+              });
             }
-          });
-          this.logger.log(`[sendTripEditMessage] Đã cập nhật lịch trình Trip #${tripId} và cascade giờ từ backend`);
+
+            normalizedDays.push({
+              dayNumber: day.dayNumber,
+              title: day.title || `Ngày ${day.dayNumber}`,
+              dayStartTime: day.dayStartTime,
+              places: normalizedPlaces,
+            });
+          }
+
+          parsedItineraryProposal = {
+            days: normalizedDays,
+          };
+          this.logger.log(`[sendTripEditMessage] Đã tạo đề xuất tối ưu lịch trình (Proposal Preview) cho Trip #${tripId} - chờ user xác nhận.`);
         } else if (parsed && Array.isArray(parsed.dayPlanOptions) && parsed.dayPlanOptions.length > 0) {
           // Xử lý nhánh Day Plan Options: CHƯA trừ lượt, CHƯA cập nhật DB trip
           const tripDest = trip.title ? trip.title.replace(/^Chuyến đi\s*/i, '').trim() : '';
@@ -818,7 +786,14 @@ export class AiConversationService {
     }
 
     let cleanContent = groqResponse.content;
-    if (processedDayPlanOptions.length > 0) {
+    if (parsedItineraryProposal) {
+      cleanContent = cleanContent
+        .replace(/```(?:json)?\s*[\s\S]*?```/g, '')
+        .trim();
+      if (!cleanContent) {
+        cleanContent = 'Mình đã tối ưu lại toàn bộ lịch trình chuyến đi theo yêu cầu của bạn. Bạn hãy xem trước đề xuất chi tiết bên dưới và bấm **Áp dụng lịch trình** nếu thấy ưng ý nhé!';
+      }
+    } else if (processedDayPlanOptions.length > 0) {
       cleanContent = cleanContent
         .replace(/```(?:json)?\s*[\s\S]*?```/g, '')
         .trim();
@@ -835,6 +810,7 @@ export class AiConversationService {
         suggestedPlaces: suggestedPlaces.length > 0 ? (suggestedPlaces as any) : undefined,
         itinerarySnapshot: previousSnapshot,
         dayPlanOptions: processedDayPlanOptions.length > 0 ? (processedDayPlanOptions as any) : undefined,
+        itineraryProposal: parsedItineraryProposal ? (parsedItineraryProposal as any) : undefined,
         inputTokens: groqResponse.usage?.prompt_tokens,
         outputTokens: groqResponse.usage?.completion_tokens,
         model: groqResponse.model,
@@ -1776,6 +1752,240 @@ export class AiConversationService {
           targetDayId: targetDay.id,
           optionId: dto.optionId,
           resultData: updatedTripResult,
+        },
+      });
+    });
+
+    return updatedTripResult;
+  }
+
+  /**
+   * Áp dụng đề xuất tối ưu lịch trình (Itinerary Proposal) sau khi user xem trước và bấm đồng ý.
+   */
+  async applyItineraryProposal(
+    tripId: number,
+    userId: number,
+    dto: ApplyItineraryProposalDto,
+  ) {
+    // 1. Idempotency check: nếu requestId đã tồn tại trong AiOperationLog -> trả kết quả cũ
+    const existingLog = await this.prisma.aiOperationLog.findUnique({
+      where: { requestId: dto.requestId },
+    });
+    if (existingLog && existingLog.resultData) {
+      this.logger.log(`[applyItineraryProposal] RequestId ${dto.requestId} đã thực thi trước đó. Trả lại kết quả cache.`);
+      return existingLog.resultData as any;
+    }
+
+    // 2. Kiểm tra Trip
+    const trip = await this.prisma.trip.findUniqueOrThrow({
+      where: { id: tripId },
+      include: {
+        days: {
+          orderBy: { dayNumber: 'asc' },
+          include: {
+            places: {
+              orderBy: { orderIndex: 'asc' },
+            },
+          },
+        },
+      },
+    });
+
+    if (trip.userId !== userId) {
+      throw new ForbiddenException('Chỉ chủ kế hoạch mới có quyền áp dụng đề xuất chỉnh sửa lịch trình');
+    }
+
+    // 3. Lấy Message và proposal
+    const message = await this.prisma.message.findUnique({
+      where: { id: dto.messageId },
+      include: { conversation: true },
+    });
+
+    if (!message || message.conversation.tripId !== tripId) {
+      throw new BadRequestException('Tin nhắn không thuộc chuyến đi này');
+    }
+
+    const proposal = message.itineraryProposal as any;
+    if (!proposal || !Array.isArray(proposal.days) || proposal.days.length === 0) {
+      throw new NotFoundException('Không tìm thấy đề xuất lịch trình hợp lệ trong tin nhắn');
+    }
+
+    // 4. Chuẩn bị Snapshot toàn bộ chuyến đi trước khi sửa (để hoàn tác)
+    const fullTripSnapshot = trip.days.map((day) => ({
+      dayNumber: day.dayNumber,
+      title: day.title,
+      dayStartTime: day.dayStartTime,
+      dismissedMealWarnings: day.dismissedMealWarnings,
+      places: day.places.map((place) => ({
+        orderIndex: place.orderIndex,
+        placeCacheId: place.placeCacheId,
+        aiPlaceName: place.aiPlaceName,
+        aiDescription: place.aiDescription,
+        arrivalTime: place.arrivalTime,
+        duration: place.duration,
+        estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
+        transportation: place.transportation,
+        note: place.note,
+        isVerified: place.isVerified,
+      })),
+    }));
+
+    let updatedTripResult: any = null;
+
+    await this.prisma.$transaction(async (tx) => {
+      // Re-fetch limits
+      const currentTrip = await tx.trip.findUniqueOrThrow({
+        where: { id: tripId },
+        select: { freeAIEditLimit: true, usedAIEditCount: true },
+      });
+
+      if (currentTrip.usedAIEditCount >= currentTrip.freeAIEditLimit) {
+        throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI. Vui lòng quy đổi thêm lượt.');
+      }
+
+      // Increment quota atomic
+      const incResult = await tx.trip.updateMany({
+        where: {
+          id: tripId,
+          usedAIEditCount: { lt: currentTrip.freeAIEditLimit },
+        },
+        data: {
+          usedAIEditCount: { increment: 1 },
+        },
+      });
+
+      if (incResult.count === 0) {
+        throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI.');
+      }
+
+      // Xóa các ngày cũ và tạo lại các ngày & điểm theo proposal
+      await tx.tripDay.deleteMany({ where: { tripId } });
+
+      for (const day of proposal.days) {
+        const tripDay = await tx.tripDay.create({
+          data: {
+            tripId,
+            dayNumber: day.dayNumber,
+            title: day.title || `Ngày ${day.dayNumber}`,
+            dayStartTime: day.dayStartTime ? new Date(day.dayStartTime) : new Date('2027-01-01T08:00:00+07:00'),
+            dismissedMealWarnings: [],
+          },
+        });
+
+        const rawPlaces = (day.places || []) as any[];
+        for (let i = 0; i < rawPlaces.length; i++) {
+          const place = rawPlaces[i];
+          let placeCacheId = place.placeCacheId ? Number(place.placeCacheId) : null;
+          const placeName = (place.placeName || place.aiPlaceName || place.name || place.title || `Điểm ${i + 1}`).trim();
+
+          if (!placeCacheId && place.googlePlaceId) {
+            const cache = await tx.placeCache.findUnique({
+              where: { googlePlaceId: place.googlePlaceId },
+            });
+            if (cache) placeCacheId = cache.id;
+          }
+
+          if (!placeCacheId && placeName) {
+            const cacheByName = await tx.placeCache.findFirst({
+              where: {
+                name: { contains: placeName, mode: 'insensitive' },
+              },
+            });
+            if (cacheByName) placeCacheId = cacheByName.id;
+          }
+
+          let arrivalTime: Date | null = null;
+          if (place.startTime && typeof place.startTime === 'string' && place.startTime.includes(':')) {
+            const baseDate = tripDay.dayStartTime || new Date('2027-01-01T08:00:00+07:00');
+            const [h, m] = place.startTime.split(':').map((v: string) => parseInt(v, 10));
+            arrivalTime = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m, 0);
+          } else if (place.arrivalTime) {
+            arrivalTime = new Date(place.arrivalTime);
+          }
+
+          await tx.tripPlace.create({
+            data: {
+              tripDayId: tripDay.id,
+              tripId,
+              orderIndex: typeof place.orderIndex === 'number' ? place.orderIndex : i,
+              aiPlaceName: placeName,
+              aiDescription: place.description ?? place.aiDescription ?? place.note ?? null,
+              placeCacheId,
+              arrivalTime,
+              duration: place.duration ? Number(place.duration) : 60,
+              estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
+              transportation: place.transportation ?? null,
+              isVerified: Boolean(placeCacheId),
+            },
+          });
+        }
+
+        await cascadePlacesInDay(tx, tripDay.id, 0);
+      }
+
+      // Cập nhật message gốc: lưu snapshot vào để có nút hoàn tác
+      await tx.message.update({
+        where: { id: dto.messageId },
+        data: {
+          itinerarySnapshot: fullTripSnapshot,
+        },
+      });
+
+      // Tạo tin nhắn AI xác nhận
+      const confirmationMsg = await tx.message.create({
+        data: {
+          conversationId: message.conversationId,
+          sender: 'AI',
+          content: 'Đã áp dụng thành công đề xuất tối ưu vào lịch trình chuyến đi!',
+          itinerarySnapshot: fullTripSnapshot,
+        },
+      });
+
+      // Lấy trip tươi mới sau cập nhật
+      const freshTrip = await tx.trip.findUniqueOrThrow({
+        where: { id: tripId },
+        include: {
+          days: {
+            orderBy: { dayNumber: 'asc' },
+            include: {
+              places: {
+                orderBy: { orderIndex: 'asc' },
+                include: {
+                  placeCache: {
+                    select: {
+                      id: true,
+                      name: true,
+                      googlePlaceId: true,
+                      googleRating: true,
+                      photos: {
+                        select: { id: true, url: true, isPrimary: true },
+                        take: 3,
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+
+      updatedTripResult = {
+        success: true,
+        trip: freshTrip,
+        message: confirmationMsg,
+        usedAIEditCount: currentTrip.usedAIEditCount + 1,
+        freeAIEditLimit: currentTrip.freeAIEditLimit,
+      };
+
+      // Ghi log AiOperationLog
+      await tx.aiOperationLog.create({
+        data: {
+          requestId: dto.requestId,
+          tripId,
+          userId,
+          actionType: 'APPLY_ITINERARY_PROPOSAL',
+          resultData: updatedTripResult as any,
         },
       });
     });

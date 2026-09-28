@@ -29,6 +29,7 @@ import { AiRateLimiterService } from './ai-rate-limiter.service';
 import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
 import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
 import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
+import { ApplyItineraryProposalDto } from './dto/apply-itinerary-proposal.dto';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
 
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
@@ -531,6 +532,20 @@ export class AiTripsController {
     const userId = user.id;
     await this.verifyTripOwnership(tripId, userId);
     return this.aiConversationService.applyDayPlan(tripId, userId, dto);
+  }
+
+  /**
+   * Áp dụng đề xuất tối ưu toàn bộ lịch trình (Itinerary Proposal) sau khi user xem trước và duyệt.
+   */
+  @Post(':tripId/apply-itinerary-proposal')
+  async applyItineraryProposal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: ApplyItineraryProposalDto,
+  ) {
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
+    return this.aiConversationService.applyItineraryProposal(tripId, userId, dto);
   }
 
   // ─── Manual Itinerary Editing (CRUD) with Deterministic Cascade ─────────────

@@ -730,9 +730,15 @@ function formatMiniTime(raw?: string | null): string | null {
 
 function ItineraryPreviewCard({
   itinerary,
+  isApplied = false,
+  onApply,
+  isApplying = false,
   onViewDetail,
 }: {
   itinerary: ParsedItinerary;
+  isApplied?: boolean;
+  onApply?: () => void;
+  isApplying?: boolean;
   onViewDetail: () => void;
 }) {
   const [expandedDay, setExpandedDay] = useState<number | null>(
@@ -742,18 +748,24 @@ function ItineraryPreviewCard({
   return (
     <View style={styles.itineraryCard}>
       <LinearGradient
-        colors={['#0052B4', '#0070E0']}
+        colors={isApplied ? ['#059669', '#10B981'] : ['#004481', '#0070E0']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={styles.itineraryCardHeader}
       >
         <View style={styles.itineraryHeaderIcon}>
-          <Ionicons name="sparkles" size={15} color="#FFFFFF" />
+          <Ionicons
+            name={isApplied ? 'checkmark-done-circle' : 'sparkles'}
+            size={16}
+            color="#FFFFFF"
+          />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.itineraryCardTitle}>Lịch trình đã được cập nhật</Text>
+          <Text style={styles.itineraryCardTitle}>
+            {isApplied ? 'Lịch trình đã được cập nhật' : 'Đề xuất tối ưu lịch trình'}
+          </Text>
           <Text style={styles.itineraryCardSubtitle}>
-            {itinerary.days.length} ngày khám phá • Tự động lưu
+            {itinerary.days.length} ngày khám phá • {isApplied ? 'Đã lưu vào chuyến đi' : 'Xem trước (Chưa áp dụng)'}
           </Text>
         </View>
       </LinearGradient>
@@ -770,7 +782,7 @@ function ItineraryPreviewCard({
                 style={styles.itineraryDayHeader}
                 onPress={() => setExpandedDay(isExpanded ? null : dayNum)}
               >
-                <View style={styles.itineraryDayBadge}>
+                <View style={[styles.itineraryDayBadge, isApplied && { backgroundColor: '#059669' }]}>
                   <Text style={styles.itineraryDayBadgeText}>Ngày {dayNum}</Text>
                 </View>
                 <Text style={styles.itineraryDayTitle} numberOfLines={1}>
@@ -787,12 +799,28 @@ function ItineraryPreviewCard({
               {isExpanded && day.places && day.places.length > 0 && (
                 <View style={styles.itineraryPlacesList}>
                   {day.places.map((place, pIdx) => {
-                    const placeName = place.aiPlaceName || place.name || 'Địa điểm';
-                    const timeStr = formatMiniTime(place.arrivalTime);
+                    const placeName =
+                      place.aiPlaceName ||
+                      place.name ||
+                      (place as any).placeName ||
+                      (place as any).title ||
+                      'Địa điểm';
+                    const timeStr = formatMiniTime(
+                      place.arrivalTime || (place as any).startTime
+                    );
                     return (
                       <View key={pIdx} style={styles.itineraryPlaceItem}>
-                        <View style={styles.itineraryPlaceBullet}>
-                          <Ionicons name="location" size={12} color="#0052B4" />
+                        <View
+                          style={[
+                            styles.itineraryPlaceBullet,
+                            isApplied && { backgroundColor: '#ECFDF5' },
+                          ]}
+                        >
+                          <Ionicons
+                            name="location"
+                            size={12}
+                            color={isApplied ? '#059669' : '#0052B4'}
+                          />
                         </View>
                         <View style={{ flex: 1 }}>
                           <View style={styles.itineraryPlaceNameRow}>
@@ -800,7 +828,17 @@ function ItineraryPreviewCard({
                               {placeName}
                             </Text>
                             {timeStr ? (
-                              <Text style={styles.itineraryPlaceTime}>{timeStr}</Text>
+                              <Text
+                                style={[
+                                  styles.itineraryPlaceTime,
+                                  isApplied && {
+                                    color: '#059669',
+                                    backgroundColor: '#ECFDF5',
+                                  },
+                                ]}
+                              >
+                                {timeStr}
+                              </Text>
                             ) : null}
                           </View>
                           {place.duration ? (
@@ -808,9 +846,9 @@ function ItineraryPreviewCard({
                               ⏱ {place.duration} phút
                             </Text>
                           ) : null}
-                          {place.note ? (
+                          {(place.note || (place as any).description) ? (
                             <Text style={styles.itineraryPlaceNote} numberOfLines={2}>
-                              💡 {place.note}
+                              💡 {place.note || (place as any).description}
                             </Text>
                           ) : null}
                         </View>
@@ -824,10 +862,39 @@ function ItineraryPreviewCard({
         })}
       </View>
 
-      <Pressable style={styles.viewDetailBtn} onPress={onViewDetail}>
-        <Text style={styles.viewDetailBtnText}>Xem trên lịch trình chi tiết</Text>
-        <Ionicons name="arrow-forward" size={14} color="#0052B4" />
-      </Pressable>
+      {!isApplied && onApply ? (
+        <View style={styles.itineraryActionContainer}>
+          <Pressable
+            style={[styles.itineraryApplyBtn, isApplying && { opacity: 0.7 }]}
+            onPress={onApply}
+            disabled={isApplying}
+          >
+            <LinearGradient
+              colors={['#0052B4', '#0070E0']}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+              style={styles.itineraryApplyBtnGradient}
+            >
+              {isApplying ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Ionicons name="checkmark-circle" size={17} color="#FFFFFF" />
+              )}
+              <Text style={styles.itineraryApplyBtnText}>
+                {isApplying ? 'Đang áp dụng vào chuyến đi...' : 'Áp dụng đề xuất này'}
+              </Text>
+            </LinearGradient>
+          </Pressable>
+          <Text style={styles.itineraryApplyHint}>
+            ⚡ Trừ 1 lượt sửa • Bạn có thể hoàn tác bất kỳ lúc nào
+          </Text>
+        </View>
+      ) : (
+        <Pressable style={styles.viewDetailBtn} onPress={onViewDetail}>
+          <Text style={styles.viewDetailBtnText}>Xem trên lịch trình chi tiết</Text>
+          <Ionicons name="arrow-forward" size={14} color="#0052B4" />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -853,6 +920,7 @@ export default function TripAiChatScreen() {
   const [selectedCards, setSelectedCards] = useState<Record<string, ParsedSuggestionCard>>({});
   const [applyingBatch, setApplyingBatch] = useState(false);
   const [applyingDayPlan, setApplyingDayPlan] = useState(false);
+  const [applyingProposalId, setApplyingProposalId] = useState<number | null>(null);
   const [viewingDayPlanOption, setViewingDayPlanOption] = useState<{
     option: DayPlanOption;
     messageId: number;
@@ -1222,6 +1290,71 @@ export default function TripAiChatScreen() {
     );
   };
 
+  const handleApplyItineraryProposal = async (messageId: number) => {
+    if (!tripId || applyingProposalId !== null) return;
+
+    if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
+      Alert.alert(
+        'Hết lượt chỉnh sửa miễn phí',
+        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        [
+          { text: 'Để sau', style: 'cancel' },
+          { text: 'Đổi ngay', onPress: handleConvertCredit },
+        ]
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Áp dụng đề xuất lịch trình',
+      'Bạn có chắc chắn muốn áp dụng đề xuất tối ưu này vào toàn bộ lịch trình chuyến đi?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI. Bạn có thể hoàn tác sau khi áp dụng.',
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Áp dụng',
+          onPress: async () => {
+            try {
+              setApplyingProposalId(messageId);
+              const requestId = generateUUID();
+              const res = await aiApi.applyItineraryProposal(tripId, {
+                requestId,
+                messageId,
+              });
+
+              if (res.trip) {
+                setTrip(res.trip);
+              }
+              setMessages((prev) => {
+                const updated = prev.map((m) =>
+                  m.id === messageId
+                    ? { ...m, itinerarySnapshot: res.trip ? {} : m.itinerarySnapshot }
+                    : m
+                );
+                if (res.message && !updated.some((m) => m.id === res.message!.id)) {
+                  return [...updated, res.message];
+                }
+                return updated;
+              });
+
+              Alert.alert(
+                'Thành công',
+                'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.'
+              );
+              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+            } catch (err: any) {
+              Alert.alert(
+                'Không thể áp dụng',
+                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng đề xuất.'
+              );
+            } finally {
+              setApplyingProposalId(null);
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* 1. Header Gradient xanh dương, bo góc dưới tạo chiều sâu */}
@@ -1368,10 +1501,18 @@ export default function TripAiChatScreen() {
 
                 const hasDayPlanOptions =
                   Array.isArray(msg.dayPlanOptions) && msg.dayPlanOptions.length > 0;
-                const { itinerary, introText, outroText, suggestions } =
+                const proposalItinerary =
+                  msg.itineraryProposal &&
+                  Array.isArray((msg.itineraryProposal as any).days) &&
+                  (msg.itineraryProposal as any).days.length > 0
+                    ? (msg.itineraryProposal as ParsedItinerary)
+                    : null;
+                const { itinerary: parsedItinerary, introText, outroText, suggestions } =
                   parseItineraryAndSuggestions(msg.content, msg.suggestedPlaces, hasDayPlanOptions);
+                const itinerary = proposalItinerary || parsedItinerary;
                 const hasSnapshot =
                   msg.itinerarySnapshot !== null && msg.itinerarySnapshot !== undefined;
+                const isApplied = hasSnapshot;
 
                 const hasSuggestions = suggestions.length > 0;
 
@@ -1479,6 +1620,9 @@ export default function TripAiChatScreen() {
                     {itinerary ? (
                       <ItineraryPreviewCard
                         itinerary={itinerary}
+                        isApplied={isApplied}
+                        onApply={() => handleApplyItineraryProposal(msg.id)}
+                        isApplying={applyingProposalId === msg.id}
                         onViewDetail={() => router.back()}
                       />
                     ) : null}
@@ -2112,6 +2256,37 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#0052B4',
+  },
+  itineraryActionContainer: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    backgroundColor: '#F8FAFC',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    alignItems: 'center',
+  },
+  itineraryApplyBtn: {
+    width: '100%',
+    borderRadius: 10,
+    overflow: 'hidden',
+  },
+  itineraryApplyBtnGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    gap: 8,
+  },
+  itineraryApplyBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  itineraryApplyHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 6,
+    fontWeight: '500',
   },
   undoBtn: {
     flexDirection: 'row',

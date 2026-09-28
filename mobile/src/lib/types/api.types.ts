@@ -421,6 +421,7 @@ export interface ConversationMessageItem {
     formattedAddress?: string;
   }> | null;
   dayPlanOptions?: DayPlanOption[] | null;
+  itineraryProposal?: any | null;
   createdAt: string;
 }
 
