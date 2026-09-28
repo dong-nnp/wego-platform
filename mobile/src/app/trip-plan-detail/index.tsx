@@ -16,6 +16,7 @@ import {
   Text,
   TextInput,
   View,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
@@ -24,12 +25,17 @@ import { SmartImage } from '@/components/SmartImage';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-store';
 import type {
   ExpenseCategory,
   TripDayItem,
   TripDetailResponse,
   TripExpenseItem,
   TripPlaceItem,
+  TripMemberItem,
+  TripSuggestionItem,
+  TripSuggestionStatus,
 } from '@/lib/types/api.types';
 import { PLAN_ACTIONS, PLAN_TABS } from './data';
 
@@ -156,6 +162,7 @@ export default function TripPlanDetailScreen() {
   const [inviteData, setInviteData] = useState<TripInviteResponse | null>(null);
   const [sharingInvite, setSharingInvite] = useState(false);
   const [copySuccess, setCopySuccess] = useState(false);
+  const [copyTokenSuccess, setCopyTokenSuccess] = useState(false);
 
   const realPlacePhotos = useMemo(() => {
     if (!trip || !trip.days) return [];
@@ -222,11 +229,38 @@ export default function TripPlanDetailScreen() {
     }
   }, [tripId]);
 
+  // --- DISCUSSION & MEMBERS STATES ---
+  const { user } = useAuth();
+  const [members, setMembers] = useState<TripMemberItem[]>([]);
+  const [suggestions, setSuggestions] = useState<TripSuggestionItem[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [suggestionInput, setSuggestionInput] = useState('');
+  const [submittingSuggestion, setSubmittingSuggestion] = useState(false);
+  const [suggestionFilter, setSuggestionFilter] = useState<'ALL' | 'PENDING' | 'APPLIED'>('ALL');
+
+  const fetchMembersAndSuggestions = useCallback(async () => {
+    if (!tripId) return;
+    try {
+      setLoadingSuggestions(true);
+      const [membersData, suggestionsData] = await Promise.all([
+        tripsApi.getMembers(tripId).catch(() => []),
+        tripsApi.getSuggestions(tripId).catch(() => []),
+      ]);
+      setMembers(membersData);
+      setSuggestions(suggestionsData);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingSuggestions(false);
+    }
+  }, [tripId]);
+
   useFocusEffect(
     useCallback(() => {
       fetchTripDetail();
       fetchExpenses();
-    }, [fetchTripDetail, fetchExpenses])
+      fetchMembersAndSuggestions();
+    }, [fetchTripDetail, fetchExpenses, fetchMembersAndSuggestions])
   );
 
   const handleOpenAddExpense = () => {
@@ -311,7 +345,7 @@ export default function TripPlanDetailScreen() {
             await tripsApi.deleteExpense(tripId, expenseId);
             setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
           } catch (err: any) {
-            Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa khoản chi.');
+            Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa khoản chi.');
           }
         },
       },
@@ -357,7 +391,7 @@ export default function TripPlanDetailScreen() {
                 ]
               );
             } catch (err: any) {
-              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể hoàn thành chuyến đi.');
+              Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.');
             } finally {
               setCompleting(false);
             }
@@ -416,7 +450,7 @@ export default function TripPlanDetailScreen() {
         ]
       );
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể đăng bài lên cộng đồng.');
+      Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể đăng bài lên cộng đồng.');
     } finally {
       setIsPublishing(false);
     }
@@ -434,7 +468,8 @@ export default function TripPlanDetailScreen() {
         },
       });
     } else if (actionId === 'invite' || actionId === 'share') {
-      if (!trip.isOwner) {
+      const isOwner = trip.isOwner || (user?.id && trip.userId === user.id);
+      if (!isOwner) {
         Alert.alert(
           'Thông báo',
           'Chỉ trưởng nhóm (người tạo chuyến đi) mới có quyền tạo liên kết mời thành viên.'
@@ -443,11 +478,11 @@ export default function TripPlanDetailScreen() {
       }
       try {
         setSharingInvite(true);
-        const invite = await tripsApi.createInvite(trip.id, 10, 7);
+        const invite = await tripsApi.createInvite(trip.id, 7);
         setInviteData(invite);
         setInviteModalVisible(true);
       } catch (err: any) {
-        Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể tạo mã mời.');
+        Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể tạo mã mời.');
       } finally {
         setSharingInvite(false);
       }
@@ -466,6 +501,157 @@ export default function TripPlanDetailScreen() {
       Alert.alert('Liên kết', inviteData.inviteUrl);
     }
   };
+
+  const handleCopyToken = async () => {
+    if (!inviteData?.token) return;
+    try {
+      await Clipboard.setStringAsync(inviteData.token);
+      setCopyTokenSuccess(true);
+      setTimeout(() => setCopyTokenSuccess(false), 2000);
+    } catch {
+      Alert.alert('Mã mời', inviteData.token);
+    }
+  };
+
+  const handleShareNative = async () => {
+    if (!inviteData?.inviteUrl) return;
+    try {
+      await Share.share({
+        title: `Mời tham gia chuyến đi: ${trip?.title || 'WEGO'}`,
+        message: `Cùng tham gia chuyến đi "${trip?.title || 'này'}" trên WEGO nhé!\n👉 Nhấp vào link: ${inviteData.inviteUrl}\nHoặc nhập mã mời: ${inviteData.token}`,
+        url: inviteData.inviteUrl,
+      });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleOpenInviteModal = () => handleActionPress('invite');
+
+  const handleMemberPress = (m: TripMemberItem) => {
+    if (!trip) return;
+    const isOwner = trip.isOwner || (user?.id && trip.userId === user.id);
+    const isSelf = user?.id === m.userId;
+    const isMemberLeader = m.role === 'OWNER';
+
+    if (isOwner && !isMemberLeader) {
+      Alert.alert(
+        m.user?.fullName || 'Thành viên',
+        `Bạn có muốn xóa ${m.user?.fullName || 'thành viên này'} khỏi chuyến đi không?`,
+        [
+          { text: 'Hủy', style: 'cancel' },
+          {
+            text: 'Xóa khỏi đoàn',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await tripsApi.removeMember(trip.id, m.id);
+                Alert.alert('Thành công', 'Đã xóa thành viên khỏi chuyến đi.');
+                fetchMembersAndSuggestions();
+              } catch (err: any) {
+                Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa thành viên.');
+              }
+            },
+          },
+        ]
+      );
+    } else if (!isOwner && isSelf) {
+      Alert.alert(
+        'Rời chuyến đi',
+        'Bạn có chắc chắn muốn rời khỏi chuyến đi này không?',
+        [
+          { text: 'Ở lại', style: 'cancel' },
+          {
+            text: 'Rời đi',
+            style: 'destructive',
+            onPress: async () => {
+              try {
+                await tripsApi.leaveTrip(trip.id);
+                Alert.alert('Thông báo', 'Bạn đã rời khỏi chuyến đi.', [
+                  { text: 'OK', onPress: () => router.replace('/(main)/trip' as any) },
+                ]);
+              } catch (err: any) {
+                Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.');
+              }
+            },
+          },
+        ]
+      );
+    } else {
+      Alert.alert(
+        m.user?.fullName || 'Thành viên',
+        `Vai trò: ${isMemberLeader ? 'Trưởng nhóm 👑' : 'Thành viên'}`
+      );
+    }
+  };
+
+  const handleSendSuggestion = async () => {
+    if (!tripId || !suggestionInput.trim() || submittingSuggestion) return;
+    try {
+      setSubmittingSuggestion(true);
+      await tripsApi.createSuggestion(tripId, { content: suggestionInput.trim() });
+      setSuggestionInput('');
+      const updated = await tripsApi.getSuggestions(tripId);
+      setSuggestions(updated);
+      Alert.alert('Thành công', 'Đã gửi góp ý của bạn tới đoàn!');
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể gửi góp ý.';
+      Alert.alert('Lỗi', typeof msg === 'string' ? msg : JSON.stringify(msg));
+    } finally {
+      setSubmittingSuggestion(false);
+    }
+  };
+
+  const handleUpdateSuggestionStatus = async (suggestionId: number, status: 'APPLIED' | 'DISMISSED') => {
+    if (!tripId) return;
+    try {
+      await tripsApi.updateSuggestionStatus(tripId, suggestionId, status);
+      setSuggestions((prev) =>
+        prev.map((s) => (s.id === suggestionId ? { ...s, status } : s))
+      );
+      if (status === 'APPLIED') {
+        Alert.alert('Đã tiếp thu', 'Đã đánh dấu tiếp thu góp ý này vào kế hoạch!');
+      }
+    } catch (err: any) {
+      Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể cập nhật trạng thái.');
+    }
+  };
+
+  const handleDeleteSuggestion = (suggestionId: number) => {
+    if (!tripId) return;
+    Alert.alert('Rút lại góp ý', 'Bạn có chắc muốn rút lại góp ý này?', [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Rút lại',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await tripsApi.deleteSuggestion(tripId, suggestionId);
+            setSuggestions((prev) => prev.filter((s) => s.id !== suggestionId));
+          } catch (err: any) {
+            Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa góp ý.');
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleSendSuggestionToAi = (item: TripSuggestionItem) => {
+    if (!trip) return;
+    router.push({
+      pathname: '/trip-ai-chat' as any,
+      params: {
+        tripId: String(trip.id),
+        destination: trip.title,
+        initialPrompt: `Góp ý từ ${item.user?.fullName || 'thành viên'}: "${item.content}". Bạn xem xét và điều chỉnh lịch trình phù hợp giúp mình nhé.`,
+      },
+    });
+  };
+
+  const filteredSuggestions = useMemo(() => {
+    if (suggestionFilter === 'ALL') return suggestions;
+    return suggestions.filter((s) => s.status === suggestionFilter);
+  }, [suggestions, suggestionFilter]);
 
   const handleConfirmPlan = () => {
     if (!trip) return;
@@ -488,7 +674,7 @@ export default function TripPlanDetailScreen() {
               setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
               Alert.alert('Thành công', 'Lịch trình đã được chốt chính thức!');
             } catch (err: any) {
-              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể chốt kế hoạch.');
+              Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.');
             } finally {
               setConfirming(false);
             }
@@ -544,7 +730,7 @@ export default function TripPlanDetailScreen() {
               Alert.alert('Đã xóa', 'Chuyến đi đã được xóa thành công.');
               router.replace('/(main)/trip' as any);
             } catch (err: any) {
-              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa chuyến đi.');
+              Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa chuyến đi.');
             }
           },
         },
@@ -800,7 +986,7 @@ export default function TripPlanDetailScreen() {
         {/* 3. Quick Action Buttons */}
         <View style={styles.actionsRow}>
           {PLAN_ACTIONS.map((act) => {
-            const isShareLoading = act.id === 'share' && sharingInvite;
+            const isShareLoading = (act.id === 'invite' || act.id === 'share') && sharingInvite;
             return (
               <Pressable
                 key={act.id}
@@ -1294,138 +1480,311 @@ export default function TripPlanDetailScreen() {
           </View>
         )}
 
-        {/* TAB 3: GHI CHÚ (Hiển thị các thông tin người dùng đã chọn trước khi tạo lịch bằng AI) */}
-        {activeTab === 'Ghi chú' && (
+        {/* TAB 3: THẢO LUẬN & GÓP Ý KẾ HOẠCH */}
+        {activeTab === 'Thảo luận' && (
           <View style={styles.tabContentContainer}>
-            {/* 1. Tiêu chí người dùng đã chọn trước khi tạo lịch bằng AI */}
-            <View style={styles.criteriaCard}>
-              <View style={styles.criteriaCardHeader}>
-                <View style={styles.criteriaHeaderIcon}>
-                  <Ionicons name="options-outline" size={20} color="#0058A8" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.criteriaCardTitle}>Thông tin thiết lập trước khi tạo lịch</Text>
-                  <Text style={styles.criteriaCardSubtitle}>Các tùy chọn bạn đã cung cấp cho AI</Text>
-                </View>
-              </View>
-
-              <View style={styles.criteriaGrid}>
-                {/* Điểm đến */}
-                <View style={styles.criteriaItem}>
-                  <View style={styles.criteriaItemIconWrap}>
-                    <Ionicons name="location" size={16} color="#0058A8" />
+            {/* 1. Danh sách thành viên trong đoàn */}
+            <View style={styles.discussionMembersCard}>
+              <View style={styles.discussionSectionHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={styles.discussionHeaderIconCircle}>
+                    <Ionicons name="people" size={16} color="#0058A8" />
                   </View>
-                  <View style={styles.criteriaItemContent}>
-                    <Text style={styles.criteriaItemLabel}>Điểm đến</Text>
-                    <Text style={styles.criteriaItemValue} numberOfLines={1}>
-                      {params.destination || trip.title}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Số ngày */}
-                <View style={styles.criteriaItem}>
-                  <View style={styles.criteriaItemIconWrap}>
-                    <Ionicons name="calendar" size={16} color="#0284C7" />
-                  </View>
-                  <View style={styles.criteriaItemContent}>
-                    <Text style={styles.criteriaItemLabel}>Số ngày</Text>
-                    <Text style={styles.criteriaItemValue}>
-                      {trip.days?.length || params.days || 1} ngày
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Số người */}
-                <View style={styles.criteriaItem}>
-                  <View style={styles.criteriaItemIconWrap}>
-                    <Ionicons name="people" size={16} color="#7C3AED" />
-                  </View>
-                  <View style={styles.criteriaItemContent}>
-                    <Text style={styles.criteriaItemLabel}>Số người</Text>
-                    <Text style={styles.criteriaItemValue}>
-                      {trip.numberOfPeople || params.peopleCount || 1} người
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Ngân sách */}
-                <View style={styles.criteriaItem}>
-                  <View style={styles.criteriaItemIconWrap}>
-                    <Ionicons name="wallet" size={16} color="#16A34A" />
-                  </View>
-                  <View style={styles.criteriaItemContent}>
-                    <Text style={styles.criteriaItemLabel}>Ngân sách</Text>
-                    <Text style={styles.criteriaItemValue}>
-                      {params.budget ||
-                        (trip.estimatedBudget
-                          ? `${Number(trip.estimatedBudget).toLocaleString('vi-VN')} đ`
-                          : 'Linh hoạt')}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Phương tiện */}
-                <View style={styles.criteriaItem}>
-                  <View style={styles.criteriaItemIconWrap}>
-                    <Ionicons name="car" size={16} color="#D97706" />
-                  </View>
-                  <View style={styles.criteriaItemContent}>
-                    <Text style={styles.criteriaItemLabel}>Phương tiện</Text>
-                    <Text style={styles.criteriaItemValue}>
-                      {params.transport || 'Ô tô'}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* Đồng hành / Phong cách */}
-                <View style={styles.criteriaItem}>
-                  <View style={styles.criteriaItemIconWrap}>
-                    <Ionicons name="heart" size={16} color="#E11D48" />
-                  </View>
-                  <View style={styles.criteriaItemContent}>
-                    <Text style={styles.criteriaItemLabel}>Đồng hành</Text>
-                    <Text style={styles.criteriaItemValue}>
-                      {params.companion || 'Bạn bè'}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Nhu cầu & Sở thích */}
-              <View style={styles.criteriaInterestsBox}>
-                <View style={styles.criteriaItemIconWrap}>
-                  <Ionicons name="sparkles" size={16} color="#0058A8" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.criteriaItemLabel}>Nhu cầu & Sở thích</Text>
-                  <Text style={styles.criteriaInterestsText}>
-                    {params.interests || 'Khám phá, Ẩm thực, Thư giãn & Chụp ảnh'}
+                  <Text style={styles.discussionSectionTitle}>
+                    Thành viên ({members.length > 0 ? members.length : (trip.members?.length || 1)} người)
                   </Text>
                 </View>
+                <Pressable
+                  style={styles.discussionInviteBtn}
+                  onPress={handleOpenInviteModal}
+                  hitSlop={6}
+                >
+                  <Ionicons name="person-add" size={13} color="#0058A8" />
+                  <Text style={styles.discussionInviteBtnText}>+ Mời bạn</Text>
+                </Pressable>
               </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.membersHorizontalList}
+              >
+                {(members.length > 0 ? members : (trip.members || [])).map((m) => {
+                  const isLeader = m.role === 'OWNER';
+                  return (
+                    <Pressable
+                      key={m.id}
+                      style={styles.memberAvatarCol}
+                      onPress={() => handleMemberPress(m)}
+                    >
+                      <View style={styles.memberAvatarWrap}>
+                        {m.user?.avatarUrl ? (
+                          <Image
+                            source={{ uri: m.user.avatarUrl }}
+                            style={styles.memberAvatarImg}
+                          />
+                        ) : (
+                          <View
+                            style={[
+                              styles.memberAvatarFallback,
+                              isLeader && { backgroundColor: '#EFF6FF' },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.memberAvatarInitial,
+                                isLeader && { color: '#0058A8' },
+                              ]}
+                            >
+                              {(m.user?.fullName || 'U').charAt(0).toUpperCase()}
+                            </Text>
+                          </View>
+                        )}
+                        {isLeader && (
+                          <View style={styles.memberCrownBadge}>
+                            <Text style={styles.memberCrownText}>👑</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.memberNameText} numberOfLines={1}>
+                        {m.user?.fullName || 'Thành viên'}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.memberRoleBadge,
+                          isLeader ? styles.memberRoleLeader : styles.memberRoleMember,
+                        ]}
+                      >
+                        {isLeader ? 'Trưởng nhóm' : 'Thành viên'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+
+                {/* Nút mời thêm bạn bè */}
+                <Pressable
+                  style={styles.addMemberDashedCard}
+                  onPress={handleOpenInviteModal}
+                >
+                  <View style={styles.addMemberDashedIcon}>
+                    <Ionicons name="add" size={20} color="#0058A8" />
+                  </View>
+                  <Text style={styles.addMemberDashedText}>Mời thêm</Text>
+                </Pressable>
+              </ScrollView>
             </View>
 
-            {/* 2. Ghi chú hành trình từ AI */}
-            <View style={styles.noteCard}>
-              <View style={styles.noteCardHeader}>
-                <Ionicons name="document-text-outline" size={20} color="#0060A9" />
-                <Text style={styles.noteCardTitle}>Ghi chú hành trình từ AI</Text>
+            {/* 2. Thảo luận & Góp ý */}
+            <View style={styles.discussionFeedCard}>
+              <View style={styles.discussionSectionHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <View style={styles.discussionHeaderIconCircle}>
+                    <Ionicons name="chatbubbles" size={16} color="#0058A8" />
+                  </View>
+                  <Text style={styles.discussionSectionTitle}>
+                    Góp ý lịch trình ({filteredSuggestions.length})
+                  </Text>
+                </View>
+
+                {/* Filter chips */}
+                <View style={styles.suggestionFilterRow}>
+                  {(['ALL', 'PENDING', 'APPLIED'] as const).map((filter) => (
+                    <Pressable
+                      key={filter}
+                      style={[
+                        styles.suggestionFilterChip,
+                        suggestionFilter === filter && styles.suggestionFilterChipActive,
+                      ]}
+                      onPress={() => setSuggestionFilter(filter)}
+                    >
+                      <Text
+                        style={[
+                          styles.suggestionFilterChipText,
+                          suggestionFilter === filter && styles.suggestionFilterChipTextActive,
+                        ]}
+                      >
+                        {filter === 'ALL'
+                          ? 'Tất cả'
+                          : filter === 'PENDING'
+                          ? 'Chờ duyệt'
+                          : 'Đã nhận'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
               </View>
-              <Text style={styles.noteContent}>
-                {trip.description ||
-                  'Lịch trình đã được AI cân bằng giữa thời gian di chuyển, chi phí và sở thích trải nghiệm của bạn. Hãy chuẩn bị hành lý và sẵn sàng cho chuyến đi tuyệt vời!'}
-              </Text>
-              <View style={styles.noteMetaRow}>
-                <Text style={styles.noteMetaText}>
-                  Thời gian: {timeRangeStr}
-                </Text>
-                <Text style={styles.noteMetaText}>
-                  Chế độ hiển thị: {trip.visibility === 'PUBLIC' ? 'Công khai' : 'Riêng tư'}
-                </Text>
-                <Text style={styles.noteMetaText}>
-                  Trạng thái: {trip.status === 'CONFIRMED' ? 'Đã chốt chính thức' : 'Bản nháp đang chỉnh sửa'}
-                </Text>
+
+              {loadingSuggestions ? (
+                <View style={styles.discussionLoading}>
+                  <ActivityIndicator size="small" color="#0058A8" />
+                  <Text style={styles.discussionLoadingText}>Đang tải góp ý...</Text>
+                </View>
+              ) : filteredSuggestions.length === 0 ? (
+                <View style={styles.emptyDiscussionBox}>
+                  <View style={styles.emptyDiscussionIconWrap}>
+                    <Ionicons name="chatbubble-ellipses-outline" size={28} color="#94A3B8" />
+                  </View>
+                  <Text style={styles.emptyDiscussionTitle}>
+                    {suggestionFilter === 'ALL'
+                      ? 'Chưa có góp ý nào'
+                      : 'Không có góp ý nào ở mục này'}
+                  </Text>
+                  <Text style={styles.emptyDiscussionSubtitle}>
+                    Mời bạn bè vào chuyến đi để cùng thảo luận, chia sẻ địa điểm yêu thích và thống nhất lịch trình.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.suggestionsList}>
+                  {filteredSuggestions.map((item) => {
+                    const isAuthor = user?.id === item.userId;
+                    const isPending = item.status === 'PENDING';
+                    const isApplied = item.status === 'APPLIED';
+                    const isDismissed = item.status === 'DISMISSED';
+
+                    return (
+                      <View key={item.id} style={styles.suggestionItemCard}>
+                        {/* Header: User avatar + name + status badge */}
+                        <View style={styles.suggestionItemHeader}>
+                          <View style={styles.suggestionUserRow}>
+                            {item.user?.avatarUrl ? (
+                              <Image
+                                source={{ uri: item.user.avatarUrl }}
+                                style={styles.suggestionUserAvatar}
+                              />
+                            ) : (
+                              <View style={styles.suggestionAvatarFallback}>
+                                <Text style={styles.suggestionAvatarInitial}>
+                                  {(item.user?.fullName || 'U').charAt(0).toUpperCase()}
+                                </Text>
+                              </View>
+                            )}
+                            <View style={{ gap: 2 }}>
+                              <Text style={styles.suggestionUserName}>
+                                {item.user?.fullName || 'Thành viên'}
+                                {isAuthor ? ' (Bạn)' : ''}
+                              </Text>
+                              <Text style={styles.suggestionTimeText}>
+                                {formatDateVN(item.createdAt)}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <View
+                            style={[
+                              styles.suggestionStatusBadge,
+                              isPending && styles.suggestionStatusPending,
+                              isApplied && styles.suggestionStatusApplied,
+                              isDismissed && styles.suggestionStatusDismissed,
+                            ]}
+                          >
+                            <Ionicons
+                              name={
+                                isPending
+                                  ? 'time-outline'
+                                  : isApplied
+                                  ? 'checkmark-circle-outline'
+                                  : 'close-circle-outline'
+                              }
+                              size={12}
+                              color={
+                                isPending
+                                  ? '#D97706'
+                                  : isApplied
+                                  ? '#059669'
+                                  : '#6B7280'
+                              }
+                            />
+                            <Text
+                              style={[
+                                styles.suggestionStatusText,
+                                isPending && { color: '#D97706' },
+                                isApplied && { color: '#059669' },
+                                isDismissed && { color: '#6B7280' },
+                              ]}
+                            >
+                              {isPending
+                                ? 'Chờ xử lý'
+                                : isApplied
+                                ? 'Đã tiếp thu'
+                                : 'Bỏ qua'}
+                            </Text>
+                          </View>
+                        </View>
+
+                        {/* Content */}
+                        <Text style={styles.suggestionContentText}>{item.content}</Text>
+
+                        {/* Action Buttons */}
+                        <View style={styles.suggestionActionsRow}>
+                          {trip.isOwner && isPending && (
+                            <>
+                              <Pressable
+                                style={styles.suggestionApplyBtn}
+                                onPress={() => handleUpdateSuggestionStatus(item.id, 'APPLIED')}
+                              >
+                                <Ionicons name="checkmark" size={13} color="#059669" />
+                                <Text style={styles.suggestionApplyBtnText}>Tiếp thu</Text>
+                              </Pressable>
+
+                              <Pressable
+                                style={styles.suggestionAiBtn}
+                                onPress={() => handleSendSuggestionToAi(item)}
+                              >
+                                <Ionicons name="sparkles" size={13} color="#0058A8" />
+                                <Text style={styles.suggestionAiBtnText}>Sửa với AI</Text>
+                              </Pressable>
+
+                              <Pressable
+                                style={styles.suggestionDismissBtn}
+                                onPress={() => handleUpdateSuggestionStatus(item.id, 'DISMISSED')}
+                              >
+                                <Text style={styles.suggestionDismissBtnText}>Bỏ qua</Text>
+                              </Pressable>
+                            </>
+                          )}
+
+                          {isAuthor && isPending && (
+                            <Pressable
+                              style={styles.suggestionDeleteBtn}
+                              onPress={() => handleDeleteSuggestion(item.id)}
+                            >
+                              <Ionicons name="trash-outline" size={13} color="#EF4444" />
+                              <Text style={styles.suggestionDeleteBtnText}>Rút lại</Text>
+                            </Pressable>
+                          )}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+
+              {/* Khung nhập góp ý */}
+              <View style={styles.discussionInputBox}>
+                <TextInput
+                  style={styles.discussionTextInput}
+                  value={suggestionInput}
+                  onChangeText={setSuggestionInput}
+                  placeholder="Góp ý đổi quán, đổi điểm check-in, thêm giờ..."
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  maxLength={500}
+                />
+                <Pressable
+                  style={[
+                    styles.discussionSendBtn,
+                    (!suggestionInput.trim() || submittingSuggestion) &&
+                      styles.discussionSendBtnDisabled,
+                  ]}
+                  onPress={handleSendSuggestion}
+                  disabled={!suggestionInput.trim() || submittingSuggestion}
+                >
+                  {submittingSuggestion ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="paper-plane" size={16} color="#FFFFFF" />
+                  )}
+                </Pressable>
               </View>
             </View>
           </View>
@@ -1478,38 +1837,79 @@ export default function TripPlanDetailScreen() {
               ) : null}
 
               {inviteData?.token ? (
-                <View style={styles.inviteTokenRow}>
-                  <Text style={styles.inviteTokenLabel}>Mã mời:</Text>
-                  <Text style={styles.inviteTokenBadge}>{inviteData.token}</Text>
+                <View style={styles.inviteTokenCard}>
+                  <View style={styles.inviteTokenTopRow}>
+                    <Text style={styles.inviteTokenLabel}>Mã mời tham gia</Text>
+                    <Pressable
+                      style={[styles.inviteTokenCopySmall, copyTokenSuccess && styles.copyBtnSuccess]}
+                      onPress={handleCopyToken}
+                      hitSlop={6}
+                    >
+                      <Ionicons
+                        name={copyTokenSuccess ? 'checkmark' : 'copy-outline'}
+                        size={12}
+                        color={copyTokenSuccess ? '#FFFFFF' : '#0058A8'}
+                      />
+                      <Text
+                        style={[
+                          styles.inviteTokenCopySmallText,
+                          copyTokenSuccess && styles.copyBtnSuccessText,
+                        ]}
+                      >
+                        {copyTokenSuccess ? 'Đã chép' : 'Sao chép'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.inviteTokenBadgeWrap}>
+                    <Text
+                      style={styles.inviteTokenCode}
+                      selectable
+                      numberOfLines={1}
+                      adjustsFontSizeToFit
+                      minimumFontScale={0.7}
+                    >
+                      {inviteData.token}
+                    </Text>
+                  </View>
                 </View>
               ) : null}
 
               {inviteData?.inviteUrl ? (
-                <View style={styles.inviteLinkContainer}>
-                  <Text style={styles.inviteLinkText} numberOfLines={1} ellipsizeMode="middle">
-                    {inviteData.inviteUrl}
-                  </Text>
-                  <Pressable
-                    style={[styles.copyBtn, copySuccess && styles.copyBtnSuccess]}
-                    onPress={handleCopyInviteLink}
-                  >
-                    <Ionicons
-                      name={copySuccess ? 'checkmark' : 'copy-outline'}
-                      size={14}
-                      color="#FFFFFF"
-                    />
-                    <Text style={styles.copyBtnText}>
-                      {copySuccess ? 'Đã sao chép' : 'Sao chép'}
+                <>
+                  <View style={styles.inviteLinkContainer}>
+                    <Text style={styles.inviteLinkText} numberOfLines={1} ellipsizeMode="middle">
+                      {inviteData.inviteUrl}
                     </Text>
+                    <Pressable
+                      style={[styles.copyBtn, copySuccess && styles.copyBtnSuccess]}
+                      onPress={handleCopyInviteLink}
+                    >
+                      <Ionicons
+                        name={copySuccess ? 'checkmark' : 'copy-outline'}
+                        size={14}
+                        color="#FFFFFF"
+                      />
+                      <Text style={styles.copyBtnText}>
+                        {copySuccess ? 'Đã chép' : 'Sao chép'}
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <Pressable
+                    style={styles.shareNativeBtn}
+                    onPress={handleShareNative}
+                  >
+                    <Ionicons name="share-social-outline" size={16} color="#0058A8" />
+                    <Text style={styles.shareNativeBtnText}>Chia sẻ qua Zalo, Messenger...</Text>
                   </Pressable>
-                </View>
+                </>
               ) : null}
 
               {inviteData?.expiresAt ? (
                 <View style={styles.inviteMetaRow}>
                   <Ionicons name="time-outline" size={13} color="#64748B" />
                   <Text style={styles.inviteMetaText}>
-                    Hết hạn: {formatDateVN(inviteData.expiresAt)} • Tối đa 10 người
+                    Hết hạn: {formatDateVN(inviteData.expiresAt)}
                   </Text>
                 </View>
               ) : null}
@@ -2814,26 +3214,63 @@ const styles = StyleSheet.create({
     marginTop: 8,
     fontWeight: '500',
   },
-  inviteTokenRow: {
+  inviteTokenCard: {
+    width: '100%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 12,
+    marginBottom: Spacing.sm,
+  },
+  inviteTokenTopRow: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: Spacing.md,
+    marginBottom: 8,
   },
   inviteTokenLabel: {
-    fontSize: FontSize.sm,
+    fontSize: FontSize.xs,
+    fontWeight: '700',
     color: '#64748B',
-    fontWeight: '500',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
-  inviteTokenBadge: {
-    fontSize: FontSize.md,
-    fontWeight: '800',
-    color: '#0052B4',
-    letterSpacing: 2,
+  inviteTokenCopySmall: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: '#EFF6FF',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  inviteTokenCopySmallText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0058A8',
+  },
+  inviteTokenBadgeWrap: {
+    backgroundColor: '#FFFFFF',
     borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  inviteTokenCode: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0052B4',
+    letterSpacing: 0.5,
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    textAlign: 'center',
+    width: '100%',
+  },
+  copyBtnSuccessText: {
+    color: '#FFFFFF',
   },
   inviteLinkContainer: {
     flexDirection: 'row',
@@ -2868,6 +3305,25 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  shareNativeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EFF6FF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    gap: 6,
+    marginBottom: Spacing.md,
+    width: '100%',
+  },
+  shareNativeBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0058A8',
   },
   inviteMetaRow: {
     flexDirection: 'row',
@@ -3259,5 +3715,390 @@ const styles = StyleSheet.create({
   dayChipTextSelected: {
     color: '#FFFFFF',
     fontWeight: '700',
+  },
+
+  // --- Thảo luận & Góp ý Kế hoạch ---
+  discussionMembersCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: Spacing.md,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+    marginBottom: Spacing.md,
+  },
+  discussionSectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  discussionHeaderIconCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#E0F2FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discussionSectionTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  discussionInviteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+  },
+  discussionInviteBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0058A8',
+  },
+  membersHorizontalList: {
+    paddingVertical: 4,
+    gap: 12,
+    alignItems: 'center',
+  },
+  memberAvatarCol: {
+    alignItems: 'center',
+    width: 68,
+  },
+  memberAvatarWrap: {
+    position: 'relative',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    marginBottom: 4,
+  },
+  memberAvatarImg: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+  },
+  memberAvatarFallback: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  memberAvatarInitial: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  memberCrownBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    width: 18,
+    height: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+  },
+  memberCrownText: {
+    fontSize: 10,
+  },
+  memberNameText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#1E293B',
+    textAlign: 'center',
+    maxWidth: 66,
+  },
+  memberRoleBadge: {
+    fontSize: 10,
+    marginTop: 2,
+    paddingHorizontal: 4,
+    paddingVertical: 1,
+    borderRadius: 4,
+    fontWeight: '600',
+  },
+  memberRoleLeader: {
+    color: '#D97706',
+    backgroundColor: '#FEF3C7',
+  },
+  memberRoleMember: {
+    color: '#64748B',
+    backgroundColor: '#F1F5F9',
+  },
+  addMemberDashedCard: {
+    width: 60,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+  },
+  addMemberDashedIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: '#93C5FD',
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F0F9FF',
+    marginBottom: 4,
+  },
+  addMemberDashedText: {
+    fontSize: 11,
+    color: '#0058A8',
+    fontWeight: '600',
+  },
+  discussionFeedCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: Spacing.md,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  suggestionFilterRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  suggestionFilterChip: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+  },
+  suggestionFilterChipActive: {
+    backgroundColor: '#0058A8',
+  },
+  suggestionFilterChipText: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  suggestionFilterChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  discussionLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 24,
+    gap: 8,
+  },
+  discussionLoadingText: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+  },
+  emptyDiscussionBox: {
+    paddingVertical: 28,
+    alignItems: 'center',
+    paddingHorizontal: 16,
+  },
+  emptyDiscussionIconWrap: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  emptyDiscussionTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  emptyDiscussionSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    textAlign: 'center',
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  suggestionsList: {
+    gap: 10,
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  suggestionItemCard: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    padding: 12,
+  },
+  suggestionItemHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 8,
+  },
+  suggestionUserRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  suggestionUserAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  suggestionAvatarFallback: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  suggestionAvatarInitial: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  suggestionUserName: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  suggestionTimeText: {
+    fontSize: 11,
+    color: '#94A3B8',
+  },
+  suggestionStatusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingVertical: 2,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+  },
+  suggestionStatusPending: {
+    backgroundColor: '#FEF3C7',
+  },
+  suggestionStatusApplied: {
+    backgroundColor: '#D1FAE5',
+  },
+  suggestionStatusDismissed: {
+    backgroundColor: '#F3F4F6',
+  },
+  suggestionStatusText: {
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  suggestionContentText: {
+    fontSize: FontSize.sm,
+    color: '#334155',
+    lineHeight: 20,
+  },
+  suggestionActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  suggestionApplyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+  },
+  suggestionApplyBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#059669',
+  },
+  suggestionAiBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+  },
+  suggestionAiBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0058A8',
+  },
+  suggestionDismissBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 6,
+  },
+  suggestionDismissBtnText: {
+    fontSize: 11,
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
+  suggestionDeleteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  suggestionDeleteBtnText: {
+    fontSize: 11,
+    color: '#EF4444',
+    fontWeight: '600',
+  },
+  discussionInputBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    gap: 8,
+  },
+  discussionTextInput: {
+    flex: 1,
+    maxHeight: 80,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+    paddingVertical: 6,
+  },
+  discussionSendBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#0058A8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  discussionSendBtnDisabled: {
+    backgroundColor: '#CBD5E1',
   },
 });

@@ -903,6 +903,7 @@ export default function TripAiChatScreen() {
   const params = useLocalSearchParams<{
     tripId?: string;
     destination?: string;
+    initialPrompt?: string;
   }>();
 
   const tripId = params.tripId ? Number(params.tripId) : null;
@@ -914,7 +915,7 @@ export default function TripAiChatScreen() {
   const [messages, setMessages] = useState<ConversationMessageItem[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [sending, setSending] = useState(false);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState(params.initialPrompt || '');
   const [converting, setConverting] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [selectedCards, setSelectedCards] = useState<Record<string, ParsedSuggestionCard>>({});

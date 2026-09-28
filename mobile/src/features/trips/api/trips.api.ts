@@ -10,6 +10,10 @@ import type {
   TripExpenseItem,
   CreateExpensePayload,
   UpdateExpensePayload,
+  TripSuggestionItem,
+  CreateTripSuggestionPayload,
+  TripPreviewResponse,
+  AcceptInviteResponse,
 } from '@/lib/types/api.types';
 
 export interface GetMyTripsQuery {
@@ -59,8 +63,10 @@ export interface TripInviteResponse {
   tripId: number;
   token: string;
   inviteUrl: string;
-  qrCode: string;
-  expiresAt: string;
+  qrCode?: string;
+  qrCodeDataUrl?: string;
+  expiresAt?: string;
+  expiredAt?: string;
 }
 
 export const tripsApi = {
@@ -167,10 +173,26 @@ export const tripsApi = {
     );
   },
 
-  createInvite(tripId: number, maxUses?: number, expiresInDays?: number): Promise<TripInviteResponse> {
-    return apiFetch<TripInviteResponse>(`/api/v1/trips/${tripId}/invites`, {
+  async createInvite(tripId: number, expiresInDays: number = 7): Promise<TripInviteResponse> {
+    const validDays = typeof expiresInDays === 'number' && expiresInDays > 0 && expiresInDays <= 30 ? expiresInDays : 7;
+    const res = await apiFetch<any>(`/api/v1/trips/${tripId}/invites`, {
       method: 'POST',
-      body: JSON.stringify({ maxUses, expiresInDays }),
+      body: JSON.stringify({ expiresInDays: validDays }),
+    });
+    return {
+      ...res,
+      qrCode: res.qrCodeDataUrl || res.qrCode,
+      expiresAt: res.expiredAt || res.expiresAt,
+    };
+  },
+
+  previewInvite(token: string): Promise<TripPreviewResponse> {
+    return apiFetch<TripPreviewResponse>(`/api/v1/trips/invites/${token}`);
+  },
+
+  acceptInvite(token: string): Promise<AcceptInviteResponse> {
+    return apiFetch<AcceptInviteResponse>(`/api/v1/trips/invites/${token}/accept`, {
+      method: 'POST',
     });
   },
 
@@ -211,6 +233,35 @@ export const tripsApi = {
   deleteExpense(tripId: number, expenseId: number): Promise<{ success: boolean; message: string }> {
     return apiFetch<{ success: boolean; message: string }>(`/api/v1/trips/${tripId}/expenses/${expenseId}`, {
       method: 'DELETE',
+    });
+  },
+
+  getSuggestions(tripId: number, status?: string): Promise<TripSuggestionItem[]> {
+    const qs = status ? `?status=${status}` : '';
+    return apiFetch<TripSuggestionItem[]>(`/api/v1/ai/trips/${tripId}/suggestions${qs}`);
+  },
+
+  createSuggestion(tripId: number, payload: CreateTripSuggestionPayload): Promise<TripSuggestionItem> {
+    return apiFetch<TripSuggestionItem>(`/api/v1/ai/trips/${tripId}/suggestions`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteSuggestion(tripId: number, suggestionId: number): Promise<void> {
+    return apiFetch<void>(`/api/v1/ai/trips/${tripId}/suggestions/${suggestionId}`, {
+      method: 'DELETE',
+    });
+  },
+
+  updateSuggestionStatus(
+    tripId: number,
+    suggestionId: number,
+    status: 'APPLIED' | 'DISMISSED'
+  ): Promise<TripSuggestionItem> {
+    return apiFetch<TripSuggestionItem>(`/api/v1/ai/trips/${tripId}/suggestions/${suggestionId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
     });
   },
 };

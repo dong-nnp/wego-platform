@@ -7,7 +7,9 @@ import {
   Alert,
   FlatList,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -123,6 +125,11 @@ export default function TripScreen() {
   const [loadingTrips, setLoadingTrips] = useState(true);
   const [refreshingTrips, setRefreshingTrips] = useState(false);
   const [tripsError, setTripsError] = useState('');
+
+  // --- JOIN TRIP STATE ---
+  const [joinModalVisible, setJoinModalVisible] = useState(false);
+  const [joinInput, setJoinInput] = useState('');
+  const [joiningTrip, setJoiningTrip] = useState(false);
 
   // --- CREATE TRIP STATE ---
   const [tripName, setTripName] = useState('');
@@ -398,6 +405,41 @@ export default function TripScreen() {
     await fetchTrips();
     setRefreshingTrips(false);
   }, [fetchTrips]);
+
+  const handleJoinTrip = async () => {
+    const raw = joinInput.trim();
+    if (!raw) {
+      Alert.alert('Lưu ý', 'Vui lòng nhập mã mời hoặc dán liên kết mời.');
+      return;
+    }
+    const token = raw.replace(/^.*\/join\//, '').trim();
+    try {
+      setJoiningTrip(true);
+      const res = await tripsApi.acceptInvite(token);
+      setJoinModalVisible(false);
+      setJoinInput('');
+      Alert.alert('Thành công! 🎉', res.message || 'Bạn đã tham gia chuyến đi thành công.', [
+        {
+          text: 'Xem kế hoạch',
+          onPress: () => {
+            fetchTrips();
+            router.push({
+              pathname: '/trip-plan-detail' as any,
+              params: { tripId: String(res.tripId) },
+            });
+          },
+        },
+      ]);
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Mã mời không đúng hoặc đã hết hạn.';
+      Alert.alert('Không thể tham gia', typeof msg === 'string' ? msg : JSON.stringify(msg));
+    } finally {
+      setJoiningTrip(false);
+    }
+  };
 
   const handleDeleteTrip = (tripId: number, title: string) => {
     Alert.alert(
@@ -676,33 +718,46 @@ export default function TripScreen() {
           contentContainerStyle={styles.scrollContent}
           refreshControl={<RefreshControl refreshing={refreshingTrips} onRefresh={onRefreshTrips} />}
         >
-          {/* Role Filter Chips */}
+          {/* Role Filter Chips & Join Trip Button */}
           <View style={styles.roleFilterRow}>
-            {(
-              [
-                { id: 'ALL', label: 'Tất cả' },
-                { id: 'OWNER', label: 'Tôi tạo' },
-                { id: 'MEMBER', label: 'Được mời' },
-              ] as const
-            ).map((filter) => (
-              <Pressable
-                key={filter.id}
-                style={[
-                  styles.filterChipItem,
-                  roleFilter === filter.id && styles.filterChipItemActive,
-                ]}
-                onPress={() => setRoleFilter(filter.id)}
-              >
-                <Text
+            <View style={{ flexDirection: 'row', gap: Spacing.xs }}>
+              {(
+                [
+                  { id: 'ALL', label: 'Tất cả' },
+                  { id: 'OWNER', label: 'Tôi tạo' },
+                  { id: 'MEMBER', label: 'Được mời' },
+                ] as const
+              ).map((filter) => (
+                <Pressable
+                  key={filter.id}
                   style={[
-                    styles.filterChipItemText,
-                    roleFilter === filter.id && styles.filterChipItemTextActive,
+                    styles.filterChipItem,
+                    roleFilter === filter.id && styles.filterChipItemActive,
                   ]}
+                  onPress={() => setRoleFilter(filter.id)}
                 >
-                  {filter.label}
-                </Text>
-              </Pressable>
-            ))}
+                  <Text
+                    style={[
+                      styles.filterChipItemText,
+                      roleFilter === filter.id && styles.filterChipItemTextActive,
+                    ]}
+                  >
+                    {filter.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Pressable
+              style={styles.joinTripHeaderBtn}
+              onPress={() => {
+                setJoinInput('');
+                setJoinModalVisible(true);
+              }}
+            >
+              <Ionicons name="key-outline" size={13} color="#0058A8" />
+              <Text style={styles.joinTripHeaderBtnText}>+ Nhập mã mời</Text>
+            </Pressable>
           </View>
 
           {loadingTrips ? (
@@ -1601,6 +1656,78 @@ export default function TripScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Join Trip with Invite Code Modal */}
+      <Modal
+        visible={joinModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setJoinModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.joinModalCard}>
+            <View style={styles.joinModalHeader}>
+              <View style={styles.joinModalIconCircle}>
+                <Ionicons name="key" size={20} color="#0052B4" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.joinModalTitle}>Tham gia chuyến đi</Text>
+                <Text style={styles.joinModalSubtitle}>Nhập mã mời hoặc dán liên kết</Text>
+              </View>
+              <Pressable
+                onPress={() => setJoinModalVisible(false)}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <View style={styles.joinModalBody}>
+              <Text style={styles.joinInputLabel}>Mã mời (Token) hoặc Liên kết</Text>
+              <TextInput
+                style={styles.joinTextInput}
+                value={joinInput}
+                onChangeText={setJoinInput}
+                placeholder="Ví dụ: d83c21a4-921d... hoặc link /join/..."
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Text style={styles.joinInputHint}>
+                💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".
+              </Text>
+
+              <View style={styles.joinModalActions}>
+                <Pressable
+                  style={styles.joinCancelBtn}
+                  onPress={() => setJoinModalVisible(false)}
+                  disabled={joiningTrip}
+                >
+                  <Text style={styles.joinCancelBtnText}>Hủy</Text>
+                </Pressable>
+
+                <Pressable
+                  style={[styles.joinSubmitBtn, joiningTrip && styles.joinSubmitBtnDisabled]}
+                  onPress={handleJoinTrip}
+                  disabled={joiningTrip}
+                >
+                  {joiningTrip ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Ionicons name="enter-outline" size={16} color="#FFFFFF" />
+                      <Text style={styles.joinSubmitBtnText}>Tham gia ngay</Text>
+                    </>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1672,9 +1799,126 @@ const styles = StyleSheet.create({
   roleFilterRow: {
     flexDirection: 'row',
     paddingHorizontal: Spacing.lg,
-    gap: 8,
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginTop: Spacing.md,
     marginBottom: Spacing.sm,
+  },
+  joinTripHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  joinTripHeaderBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0052B4',
+  },
+  joinModalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  joinModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 10,
+  },
+  joinModalIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  joinModalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  joinModalSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  joinModalBody: {
+    padding: 16,
+  },
+  joinInputLabel: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '600',
+    color: '#334155',
+    marginBottom: 6,
+  },
+  joinTextInput: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+  },
+  joinInputHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 8,
+    lineHeight: 16,
+  },
+  joinModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+  joinCancelBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  joinCancelBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  joinSubmitBtn: {
+    flex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#0052B4',
+  },
+  joinSubmitBtnDisabled: {
+    backgroundColor: '#94A3B8',
+  },
+  joinSubmitBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   filterChipItem: {
     paddingVertical: 6,

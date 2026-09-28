@@ -685,5 +685,58 @@ export interface UpdateExpensePayload {
   payerName?: string;
 }
 
+// --- TRIP SUGGESTIONS / DISCUSSION ---
+export type TripSuggestionStatus = 'PENDING' | 'APPLIED' | 'DISMISSED';
+
+export interface TripSuggestionItem {
+  id: number;
+  tripId: number;
+  userId: number;
+  tripPlaceId?: number | null;
+  placeCacheId?: number | null;
+  content: string;
+  status: TripSuggestionStatus;
+  createdAt: string;
+  user: {
+    id: number;
+    fullName: string;
+    avatarUrl?: string | null;
+  };
+  placeCache?: {
+    id: number;
+    name: string;
+    formattedAddress?: string | null;
+  } | null;
+}
+
+export interface CreateTripSuggestionPayload {
+  content: string;
+  tripPlaceId?: number;
+  placeCacheId?: number;
+}
+
+export interface TripPreviewResponse {
+  tripId: number;
+  title: string;
+  description: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  numberOfDays: number | null;
+  numberOfPeople: number | null;
+  owner: {
+    id: number;
+    fullName: string;
+    avatarUrl: string | null;
+  };
+  memberCount: number;
+  status: string;
+  expiredAt: string | null;
+}
+
+export interface AcceptInviteResponse {
+  message: string;
+  tripId: number;
+}
+
 
 

@@ -24,7 +24,7 @@ export const PLAN_ACTIONS: PlanAction[] = [
   },
 ];
 
-export const PLAN_TABS = ['Timeline', 'Chi phí', 'Ghi chú'] as const;
+export const PLAN_TABS = ['Timeline', 'Chi phí', 'Thảo luận'] as const;
 
 export default function RouteIgnore() {
   return null;
