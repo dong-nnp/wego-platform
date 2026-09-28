@@ -376,17 +376,9 @@ export default function TripPlanDetailScreen() {
         onPress: async () => {
           try {
             await tripsApi.deletePlace(trip.id, placeId);
-            setTrip((prev) => {
-              if (!prev) return null;
-              return {
-                ...prev,
-                days: prev.days.map((d) => ({
-                  ...d,
-                  places: d.places.filter((p) => p.id !== placeId),
-                })),
-              };
-            });
-            Alert.alert('Thành công', 'Đã xóa địa điểm.');
+            const fresh = await tripsApi.getTripDetail(trip.id);
+            setTrip(fresh);
+            Alert.alert('Thành công', 'Đã xóa địa điểm khỏi lịch trình.');
           } catch (err: any) {
             Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa địa điểm.');
           }
