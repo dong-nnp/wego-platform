@@ -20,7 +20,7 @@ import { usersApi } from '../api/users.api';
 import type { RecentActivityItem, TopDestinationResponse, UserProfile } from '@/lib/types/api.types';
 import { favoriteDestination, primaryPlan, profile, profileActions } from '../data';
 
-const DEFAULT_ACTIVITY_IMG = require('../../../assets/profile/cloud-cafe.png');
+const DEFAULT_ACTIVITY_IMG = require('@/assets/profile/cloud-cafe.png');
 
 function formatRelativeTime(dateString: string): string {
   const now = Date.now();
