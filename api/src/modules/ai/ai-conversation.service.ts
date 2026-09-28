@@ -537,10 +537,12 @@ export class AiConversationService {
                 },
               });
 
-              if (day.places && Array.isArray(day.places)) {
-                for (let i = 0; i < day.places.length; i++) {
-                  const place = day.places[i];
+              const rawPlaces = (day.places || day.activities || day.items || []) as any[];
+              if (Array.isArray(rawPlaces) && rawPlaces.length > 0) {
+                for (let i = 0; i < rawPlaces.length; i++) {
+                  const place = rawPlaces[i];
                   let placeCacheId = place.placeCacheId ? Number(place.placeCacheId) : null;
+                  const placeName = (place.aiPlaceName || place.name || place.placeName || place.title || '').trim();
 
                   if (!placeCacheId && place.googlePlaceId) {
                     const cache = await tx.placeCache.findUnique({
@@ -549,14 +551,22 @@ export class AiConversationService {
                     if (cache) placeCacheId = cache.id;
                   }
 
-                  if (!placeCacheId && (place.name || place.aiPlaceName || place.title)) {
-                    const searchName = (place.name || place.aiPlaceName || place.title).trim();
+                  if (!placeCacheId && placeName) {
                     const cacheByName = await tx.placeCache.findFirst({
                       where: {
-                        name: { contains: searchName, mode: 'insensitive' },
+                        name: { contains: placeName, mode: 'insensitive' },
                       },
                     });
                     if (cacheByName) placeCacheId = cacheByName.id;
+                  }
+
+                  let arrivalTime: Date | null = null;
+                  if (place.startTime && typeof place.startTime === 'string' && place.startTime.includes(':')) {
+                    const baseDate = tripDay.dayStartTime || new Date('2027-01-01T08:00:00+07:00');
+                    const [h, m] = place.startTime.split(':').map((v: string) => parseInt(v, 10));
+                    arrivalTime = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m, 0);
+                  } else if (place.arrivalTime) {
+                    arrivalTime = new Date(place.arrivalTime);
                   }
 
                   await tx.tripPlace.create({
@@ -564,10 +574,10 @@ export class AiConversationService {
                       tripDayId: tripDay.id,
                       tripId,
                       orderIndex: typeof place.orderIndex === 'number' ? place.orderIndex : i,
-                      aiPlaceName: place.aiPlaceName ?? place.name ?? place.title,
-                      aiDescription: place.aiDescription ?? place.description ?? place.note,
+                      aiPlaceName: placeName || 'Địa điểm',
+                      aiDescription: place.aiDescription ?? place.description ?? place.note ?? null,
                       placeCacheId,
-                      arrivalTime: null,
+                      arrivalTime,
                       duration: place.duration ? Number(place.duration) : 60,
                       estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : null,
                       transportation: place.transportation ?? null,

@@ -134,6 +134,17 @@ function parseItineraryAndSuggestions(
     try {
       const parsed = JSON.parse(jsonStr);
       if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
+        parsed.days.forEach((day: any) => {
+          if ((!day.places || !day.places.length) && Array.isArray(day.activities)) {
+            day.places = day.activities.map((a: any) => ({
+              aiPlaceName: a.placeName || a.name || a.title,
+              name: a.placeName || a.name || a.title,
+              arrivalTime: a.startTime || a.arrivalTime,
+              duration: a.duration,
+              description: a.description,
+            }));
+          }
+        });
         itinerary = parsed;
         remainingText = content
           .replace(/```(?:json)?\s*[\s\S]*?\s*```/g, '')
@@ -1369,12 +1380,12 @@ export default function TripAiChatScreen() {
                     key={msg.id}
                     style={[
                       styles.aiBubbleContainer,
-                      (hasSuggestions || hasDayPlanOptions) && { maxWidth: '100%', width: '100%' },
+                      (hasSuggestions || hasDayPlanOptions || !!itinerary) && { maxWidth: '100%', width: '100%' },
                     ]}
                   >
                     {/* 1. Lời dẫn giới thiệu (nếu có) */}
                     {introText ? (
-                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions) && { alignSelf: 'flex-start', maxWidth: '85%' }]}>
+                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions || !!itinerary) && { alignSelf: 'flex-start', maxWidth: '85%' }]}>
                         <ChatBubbleContent content={introText} isUser={false} />
                         {!hasSuggestions && !hasDayPlanOptions && !outroText && !itinerary && timeStr ? (
                           <Text style={styles.aiTimeText}>{timeStr}</Text>
@@ -1456,7 +1467,7 @@ export default function TripAiChatScreen() {
 
                     {/* 3. Lời kết / câu hỏi thêm */}
                     {outroText ? (
-                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions) && { alignSelf: 'flex-start', maxWidth: '85%', marginTop: 4 }]}>
+                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions || !!itinerary) && { alignSelf: 'flex-start', maxWidth: '85%', marginTop: 4 }]}>
                         <ChatBubbleContent content={outroText} isUser={false} />
                         {!itinerary && timeStr ? (
                           <Text style={styles.aiTimeText}>{timeStr}</Text>
@@ -1494,8 +1505,8 @@ export default function TripAiChatScreen() {
                       </View>
                     )}
 
-                    {/* Hiển thị timestamp ở dưới nếu có suggestions/dayPlanOptions và chưa render timestamp */}
-                    {(hasSuggestions || hasDayPlanOptions) && timeStr && (
+                    {/* Hiển thị timestamp ở dưới nếu có suggestions/dayPlanOptions/itinerary và chưa render timestamp */}
+                    {(hasSuggestions || hasDayPlanOptions || !!itinerary) && timeStr && (
                       <Text style={[styles.aiTimeText, { alignSelf: 'flex-start', marginLeft: 4, marginTop: 2 }]}>
                         {timeStr}
                       </Text>
@@ -1953,139 +1964,152 @@ const styles = StyleSheet.create({
     elevation: 0,
   },
   itineraryCard: {
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#FFFFFF',
     borderRadius: 16,
     overflow: 'hidden',
     marginTop: 8,
     marginBottom: 4,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    width: '100%',
+    shadowColor: '#0052B4',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 3,
   },
   itineraryCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  itineraryHeaderIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itineraryCardTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: 0.2,
+  },
+  itineraryCardSubtitle: {
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.9)',
+    marginTop: 2,
+    fontWeight: '500',
+  },
+  itineraryDaysList: {
+    padding: 10,
+    gap: 8,
+  },
+  itineraryDayBlock: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  itineraryDayHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 8,
   },
-  itineraryHeaderIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itineraryCardTitle: {
-    fontSize: FontSize.xs + 1,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  itineraryCardSubtitle: {
-    fontSize: FontSize.xs - 2,
-    color: 'rgba(255,255,255,0.85)',
-    marginTop: 1,
-  },
-  itineraryDaysList: {
-    padding: 8,
-    gap: 6,
-  },
-  itineraryDayBlock: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#F1F5F9',
-    overflow: 'hidden',
-  },
-  itineraryDayHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    gap: 6,
-  },
   itineraryDayBadge: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    backgroundColor: '#0052B4',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 6,
   },
   itineraryDayBadgeText: {
-    fontSize: FontSize.xs - 1,
+    fontSize: 11,
     fontWeight: '700',
-    color: '#0052B4',
+    color: '#FFFFFF',
   },
   itineraryDayTitle: {
     flex: 1,
-    fontSize: FontSize.xs,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
     color: '#0F172A',
   },
   itineraryPlacesCount: {
-    fontSize: FontSize.xs - 2,
+    fontSize: 12,
     color: '#64748B',
+    fontWeight: '600',
   },
   itineraryPlacesList: {
     borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    gap: 6,
+    borderTopColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 10,
   },
   itineraryPlaceItem: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 6,
+    alignItems: 'center',
+    gap: 10,
   },
   itineraryPlaceBullet: {
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: '#EFF6FF',
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 2,
   },
   itineraryPlaceNameRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   itineraryPlaceName: {
-    fontSize: FontSize.xs,
+    fontSize: 13,
     fontWeight: '600',
     color: '#1E293B',
     flex: 1,
   },
   itineraryPlaceTime: {
-    fontSize: FontSize.xs - 2,
+    fontSize: 12,
     color: '#0052B4',
-    fontWeight: '600',
-    marginLeft: 4,
+    fontWeight: '700',
+    backgroundColor: '#F0F9FF',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 4,
   },
   itineraryPlaceDuration: {
-    fontSize: FontSize.xs - 2,
+    fontSize: 11,
     color: '#64748B',
-    marginTop: 1,
+    marginTop: 2,
   },
   itineraryPlaceNote: {
-    fontSize: FontSize.xs - 2,
+    fontSize: 11,
     color: '#64748B',
     fontStyle: 'italic',
-    marginTop: 1,
+    marginTop: 2,
   },
   viewDetailBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 9,
-    backgroundColor: '#EFF6FF',
+    paddingVertical: 12,
+    backgroundColor: '#F0F9FF',
     borderTopWidth: 1,
-    borderTopColor: '#DBEAFE',
-    gap: 4,
+    borderTopColor: '#E0F2FE',
+    gap: 6,
   },
   viewDetailBtnText: {
-    fontSize: FontSize.xs,
+    fontSize: 13,
     fontWeight: '700',
     color: '#0052B4',
   },
