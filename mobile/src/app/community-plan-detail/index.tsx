@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,10 +18,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import BottomNavBar from '@/components/BottomNavBar';
+import { UserAvatar } from '@/components/UserAvatar';
 import { Colors, FontSize, Spacing } from '@/lib/theme';
 import { communityApi } from '@/features/community/api/community.api';
 import type { CommentItem, CommunityPostDetail } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { toast } from '@/components/ui/Toast';
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 
@@ -59,7 +60,7 @@ export default function CommunityPlanDetailScreen() {
       setLikesCountNum(detail.likeCount);
       setComments(commentsRes.data || []);
     } catch (err) {
-      Alert.alert('Lỗi', getFriendlyErrorMessage(err));
+      toast.error(getFriendlyErrorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -74,9 +75,7 @@ export default function CommunityPlanDetailScreen() {
   const tourTitle = postDetail?.title || params.title || 'Hành trình khám phá';
   const authorName = postDetail?.user?.fullName || params.author || 'Thành viên WEGO';
   const heroImage = postDetail?.coverImage || params.image || null;
-  const authorAvatar =
-    postDetail?.user?.avatarUrl ||
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop';
+  const authorAvatar = postDetail?.user?.avatarUrl || null;
 
   const realPlacePhotos = useMemo(() => {
     const list: string[] = [];
@@ -133,7 +132,7 @@ export default function CommunityPlanDetailScreen() {
       setComments((prev) => [created, ...prev]);
       setNewComment('');
     } catch (err) {
-      Alert.alert('Lỗi gửi bình luận', getFriendlyErrorMessage(err));
+      toast.error(getFriendlyErrorMessage(err), 'Lỗi gửi bình luận');
     } finally {
       setSubmittingComment(false);
     }
@@ -142,12 +141,11 @@ export default function CommunityPlanDetailScreen() {
   const handleSavePlan = () => {
     setIsSaved((prev) => {
       const next = !prev;
-      Alert.alert(
-        next ? 'Đã lưu bài viết' : 'Đã bỏ lưu',
-        next
-          ? `Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`
-          : `Đã bỏ lưu bài viết "${tourTitle}".`
-      );
+      if (next) {
+        toast.success(`Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`, 'Đã lưu bài viết');
+      } else {
+        toast.info(`Đã bỏ lưu bài viết "${tourTitle}".`, 'Đã bỏ lưu');
+      }
       return next;
     });
   };
@@ -165,19 +163,13 @@ export default function CommunityPlanDetailScreen() {
     try {
       setCloning(true);
       const res = await communityApi.cloneTrip(postId);
-      Alert.alert('Thành công! 🎉', 'Lịch trình đã được sao chép vào danh sách chuyến đi của bạn.', [
-        {
-          text: 'Mở chuyến đi ngay',
-          onPress: () =>
-            router.push({
-              pathname: '/trip-plan-detail' as any,
-              params: { id: String(res.clonedTripId) },
-            }),
-        },
-        { text: 'Đóng', style: 'cancel' },
-      ]);
+      toast.success('Lịch trình đã được sao chép vào danh sách chuyến đi của bạn.');
+      router.push({
+        pathname: '/trip-plan-detail' as any,
+        params: { id: String(res.clonedTripId) },
+      });
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.message || 'Không thể sao chép lịch trình này.');
+      toast.error(err?.message || 'Không thể sao chép lịch trình này.');
     } finally {
       setCloning(false);
     }
@@ -190,7 +182,7 @@ export default function CommunityPlanDetailScreen() {
         title: tourTitle,
       });
     } catch {
-      Alert.alert('Chia sẻ', 'Không thể chia sẻ bài viết này lúc này.');
+      toast.warning('Không thể chia sẻ bài viết này lúc này.', 'Chia sẻ');
     }
   };
 
@@ -260,7 +252,7 @@ export default function CommunityPlanDetailScreen() {
                 <View style={styles.heroInfoOverlay}>
                   <Text style={styles.heroTitle}>{tourTitle}</Text>
                   <View style={styles.creatorRow}>
-                    <Image source={{ uri: authorAvatar }} style={styles.creatorAvatar} />
+                    <UserAvatar url={authorAvatar} name={authorName} size={36} style={styles.creatorAvatar} />
                     <View style={styles.creatorInfo}>
                       <Text style={styles.creatorName}>{authorName}</Text>
                       <Text style={styles.creatorDate}>{formattedDate}</Text>
@@ -472,12 +464,10 @@ export default function CommunityPlanDetailScreen() {
                 ) : (
                   comments.map((comment) => (
                     <View key={comment.id} style={styles.commentItem}>
-                      <Image
-                        source={{
-                          uri:
-                            comment.user?.avatarUrl ||
-                            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop',
-                        }}
+                      <UserAvatar
+                        url={comment.user?.avatarUrl}
+                        name={comment.user?.fullName}
+                        size={32}
                         style={styles.commentAvatar}
                       />
                       <View style={styles.commentBody}>

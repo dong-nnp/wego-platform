@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { reviewsApi } from '@/features/reviews/api/reviews.api';
 import { usersApi } from '@/features/profile/api/users.api';
 import { router } from '@/lib/navigation';
+import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { FILTER_TABS } from './data';
 
@@ -309,15 +310,12 @@ export default function ReviewsListScreen() {
                   {/* Review Header (User info or My rating info) */}
                   <View style={styles.reviewHeaderRow}>
                     {!review.place && (
-                      review.user?.avatarUrl ? (
-                        <Image source={{ uri: review.user.avatarUrl }} style={styles.userAvatar} />
-                      ) : (
-                        <View style={[styles.userAvatar, styles.avatarPlaceholder]}>
-                          <Text style={styles.avatarLetter}>
-                            {review.user?.fullName?.charAt(0) || 'U'}
-                          </Text>
-                        </View>
-                      )
+                      <UserAvatar
+                        url={review.user?.avatarUrl}
+                        name={review.user?.fullName}
+                        size={36}
+                        style={styles.userAvatar}
+                      />
                     )}
                     <View style={styles.userInfo}>
                       {!review.place && (

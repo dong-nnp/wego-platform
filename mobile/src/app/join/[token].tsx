@@ -4,8 +4,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,10 +13,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
-import { useAuth } from '@/lib/auth-store';
 import { router } from '@/lib/navigation';
 import { FontSize, Spacing } from '@/lib/theme';
 import type { TripPreviewResponse } from '@/lib/types/api.types';
+import { toast } from '@/components/ui/Toast';
+import { UserAvatar } from '@/components/UserAvatar';
 
 function formatDate(dateStr?: string | null): string {
   if (!dateStr) return '';
@@ -40,7 +39,6 @@ function formatDate(dateStr?: string | null): string {
 export default function JoinTripScreen() {
   const params = useLocalSearchParams<{ token?: string }>();
   const token = params.token?.trim() || '';
-  const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
@@ -85,23 +83,17 @@ export default function JoinTripScreen() {
     try {
       setJoining(true);
       const res = await tripsApi.acceptInvite(token);
-      Alert.alert('Thành công! 🎉', res.message || 'Bạn đã tham gia chuyến đi thành công.', [
-        {
-          text: 'Xem kế hoạch',
-          onPress: () => {
-            router.replace({
-              pathname: '/trip-plan-detail' as any,
-              params: { tripId: String(res.tripId) },
-            });
-          },
-        },
-      ]);
+      toast.success(res.message || 'Bạn đã tham gia chuyến đi thành công.');
+      router.replace({
+        pathname: '/trip-plan-detail' as any,
+        params: { tripId: String(res.tripId) },
+      });
     } catch (err: any) {
       const msg =
         getFriendlyErrorMessage(err) ||
         err?.message ||
         'Không thể tham gia chuyến đi. Vui lòng thử lại.';
-      Alert.alert('Không thể tham gia', typeof msg === 'string' ? msg : JSON.stringify(msg));
+      toast.error(typeof msg === 'string' ? msg : 'Không thể tham gia chuyến đi.', 'Không thể tham gia');
     } finally {
       setJoining(false);
     }
@@ -169,15 +161,12 @@ export default function JoinTripScreen() {
 
               {/* Creator row */}
               <View style={styles.ownerRow}>
-                {preview.owner?.avatarUrl ? (
-                  <Image source={{ uri: preview.owner.avatarUrl }} style={styles.ownerAvatar} />
-                ) : (
-                  <View style={styles.ownerAvatarFallback}>
-                    <Text style={styles.ownerAvatarInitial}>
-                      {(preview.owner?.fullName || 'U').charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
+                <UserAvatar
+                  url={preview.owner?.avatarUrl}
+                  name={preview.owner?.fullName}
+                  size={44}
+                  style={styles.ownerAvatar}
+                />
                 <View>
                   <Text style={styles.ownerLabel}>Người tạo chuyến đi</Text>
                   <Text style={styles.ownerName}>{preview.owner?.fullName || 'Trưởng nhóm'}</Text>

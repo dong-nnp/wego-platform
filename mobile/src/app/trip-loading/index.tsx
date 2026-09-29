@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi } from '@/features/trips/api/trips.api';
+import { toast } from '@/components/ui/Toast';
 import { AI_LOADING_STEPS } from './data';
 
 export default function TripLoadingScreen() {
@@ -176,35 +177,18 @@ export default function TripLoadingScreen() {
         } else if (status === 'GENERATION_FAILED') {
           if (pollTimer) clearInterval(pollTimer);
           hasNavigatedRef.current = true;
-          Alert.alert(
-            'Tạo chuyến đi thất bại',
+          toast.error(
             'Hệ thống AI không thể tạo lịch trình vào lúc này. Vui lòng thử lại sau.',
-            [
-              {
-                text: 'Quay lại',
-                onPress: () => router.replace('/(main)/trip' as any),
-              },
-            ]
+            'Tạo chuyến đi thất bại'
           );
+          router.replace('/(main)/trip' as any);
         } else if (pollCount >= maxPolls) {
           if (pollTimer) clearInterval(pollTimer);
-          Alert.alert(
-            'Lịch trình đang được xử lý',
-            'AI đã tạo xong hoặc đang hoàn thiện các điểm đến. Bạn có thể xem lịch trình ngay bây giờ.',
-            [
-              {
-                text: 'Xem chi tiết kế hoạch',
-                onPress: () => navigateToDetail(),
-              },
-              {
-                text: 'Danh sách chuyến đi',
-                onPress: () => {
-                  hasNavigatedRef.current = true;
-                  router.replace('/(main)/trip' as any);
-                },
-              },
-            ]
+          toast.info(
+            'Lịch trình đang được xử lý. Đang mở chi tiết chuyến đi...',
+            'Đang hoàn tất'
           );
+          navigateToDetail();
         }
       } catch (err: any) {
         consecutiveErrors++;
@@ -220,18 +204,12 @@ export default function TripLoadingScreen() {
         ) {
           if (pollTimer) clearInterval(pollTimer);
           hasNavigatedRef.current = true;
-          Alert.alert(
-            'Thông báo',
+          toast.warning(
             errMsg.includes('403')
               ? 'Bạn không có quyền truy cập chuyến đi này.'
-              : 'Không tìm thấy thông tin chuyến đi.',
-            [
-              {
-                text: 'Quay lại',
-                onPress: () => router.replace('/(main)/trip' as any),
-              },
-            ]
+              : 'Không tìm thấy thông tin chuyến đi.'
           );
+          router.replace('/(main)/trip' as any);
           return;
         }
 

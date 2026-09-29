@@ -20,6 +20,7 @@ import { aiApi } from '@/features/ai/api/ai.api';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
+import { toast } from '@/components/ui/Toast';
 import {
   ChatBubbleContent,
   DayPlanOptionCard,
@@ -973,9 +974,9 @@ export default function TripAiChatScreen() {
       const fullConv = await aiApi.getConversation(conv.id);
       setMessages(fullConv.messages || []);
     } catch (err: any) {
-      Alert.alert(
-        'Lỗi khởi tạo',
-        err?.response?.data?.message || 'Không thể tải phòng trò chuyện AI.'
+      toast.error(
+        err?.response?.data?.message || 'Không thể tải phòng trò chuyện AI.',
+        'Lỗi khởi tạo'
       );
     } finally {
       setInitialLoading(false);
@@ -1029,9 +1030,9 @@ export default function TripAiChatScreen() {
         tripsApi.getTripDetail(tripId).then(setTrip).catch(() => { });
       }
     } catch (err: any) {
-      Alert.alert(
-        'Lỗi phản hồi',
-        err?.response?.data?.message || 'AI chưa thể hoàn thành yêu cầu. Vui lòng thử lại.'
+      toast.error(
+        err?.response?.data?.message || 'AI chưa thể hoàn thành yêu cầu. Vui lòng thử lại.',
+        'Lỗi phản hồi'
       );
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id));
     } finally {
@@ -1045,11 +1046,11 @@ export default function TripAiChatScreen() {
     try {
       setConverting(true);
       const res = await tripsApi.convertCreditToEdits(tripId);
-      Alert.alert('Thành công', res.message || 'Đã thêm lượt chỉnh sửa AI thành công!');
+      toast.success(res.message || 'Đã thêm lượt chỉnh sửa AI thành công!');
       const updatedTrip = await tripsApi.getTripDetail(tripId);
       setTrip(updatedTrip);
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.response?.data?.message || 'Không đủ credit để quy đổi.');
+      toast.error(err?.response?.data?.message || 'Không đủ credit để quy đổi.');
     } finally {
       setConverting(false);
     }
@@ -1076,9 +1077,9 @@ export default function TripAiChatScreen() {
                 const fullConv = await aiApi.getConversation(conversationId);
                 setMessages(fullConv.messages || []);
               }
-              Alert.alert('Thành công', 'Đã khôi phục lại lịch trình trước đó!');
+              toast.success('Đã khôi phục lại lịch trình trước đó!');
             } catch (err: any) {
-              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể hoàn tác lịch trình.');
+              toast.error(err?.response?.data?.message || 'Không thể hoàn tác lịch trình.');
             } finally {
               setUndoing(false);
             }
@@ -1115,7 +1116,7 @@ export default function TripAiChatScreen() {
       // ignore
     }
 
-    Alert.alert('Thông báo', `Không tìm thấy chi tiết địa điểm "${item.title}" trên Google Maps.`);
+    toast.warning(`Không tìm thấy chi tiết địa điểm "${item.title}" trên Google Maps.`);
   };
 
   const handleResetConversation = () => {
@@ -1139,8 +1140,8 @@ export default function TripAiChatScreen() {
               );
               setConversationId(conv.id);
               setMessages([]);
-            } catch (err: any) {
-              Alert.alert('Lỗi', 'Không thể khởi tạo đoạn chat mới.');
+            } catch {
+              toast.error('Không thể khởi tạo đoạn chat mới.');
             } finally {
               setInitialLoading(false);
             }
@@ -1224,10 +1225,10 @@ export default function TripAiChatScreen() {
         setMessages((prev) => [...prev, res.message!]);
       }
       setSelectedCards({});
-      Alert.alert('Thành công', `Đã áp dụng thành công ${res.appliedCount} thay đổi vào lịch trình!`);
+      toast.success(`Đã áp dụng thành công ${res.appliedCount} thay đổi vào lịch trình!`);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
     } catch (err: any) {
-      Alert.alert('Lỗi áp dụng', err?.response?.data?.message || 'Không thể áp dụng các thay đổi.');
+      toast.error(err?.response?.data?.message || 'Không thể áp dụng các thay đổi.', 'Lỗi áp dụng');
     } finally {
       setApplyingBatch(false);
     }
@@ -1272,15 +1273,14 @@ export default function TripAiChatScreen() {
                 setMessages((prev) => [...prev, res.message!]);
               }
               setViewingDayPlanOption(null);
-              Alert.alert(
-                'Thành công',
+              toast.success(
                 `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`
               );
               setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
             } catch (err: any) {
-              Alert.alert(
-                'Không thể áp dụng',
-                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng phương án.'
+              toast.error(
+                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng phương án.',
+                'Không thể áp dụng'
               );
             } finally {
               setApplyingDayPlan(false);
@@ -1337,15 +1337,14 @@ export default function TripAiChatScreen() {
                 return updated;
               });
 
-              Alert.alert(
-                'Thành công',
+              toast.success(
                 'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.'
               );
               setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
             } catch (err: any) {
-              Alert.alert(
-                'Không thể áp dụng',
-                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng đề xuất.'
+              toast.error(
+                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng đề xuất.',
+                'Không thể áp dụng'
               );
             } finally {
               setApplyingProposalId(null);
@@ -1733,7 +1732,7 @@ export default function TripAiChatScreen() {
             <Pressable
               style={styles.inlineIconBtn}
               onPress={() =>
-                Alert.alert('Nhận diện giọng nói', 'Bạn có thể nói trực tiếp qua bàn phím của điện thoại.')
+                toast.info('Bạn có thể nói trực tiếp qua bàn phím của điện thoại.', 'Nhận diện giọng nói')
               }
               hitSlop={6}
             >

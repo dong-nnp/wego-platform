@@ -4,7 +4,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   KeyboardAvoidingView,
   Platform,
@@ -21,6 +20,7 @@ import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { router } from '@/lib/navigation';
 import { FontSize, Spacing } from '@/lib/theme';
 import type { ConversationMessageItem } from '@/lib/types/api.types';
+import { toast } from '@/components/ui/Toast';
 import { SUGGESTION_CARDS, type ChatSuggestion } from './data';
 import {
   ChatBubbleContent,
@@ -73,7 +73,7 @@ export default function ChatScreen() {
       const conv = await aiApi.getConversation(id);
       setMessages(conv.messages || []);
     } catch (err: any) {
-      Alert.alert('Lỗi', getFriendlyErrorMessage(err) || 'Không thể tải cuộc trò chuyện.');
+      toast.error(getFriendlyErrorMessage(err) || 'Không thể tải cuộc trò chuyện.');
     } finally {
       setInitialLoading(false);
     }
@@ -89,7 +89,7 @@ export default function ChatScreen() {
     const content = (textToSend ?? input).trim();
     if (!content || sending) return;
     if (content.length > 1000) {
-      Alert.alert('Tin nhắn quá dài', 'Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.');
+      toast.warning('Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.', 'Tin nhắn quá dài');
       return;
     }
     setInput('');
@@ -132,9 +132,9 @@ export default function ChatScreen() {
         ];
       });
     } catch (err: any) {
-      Alert.alert(
-        'Lỗi gửi tin',
-        getFriendlyErrorMessage(err) || err?.message || 'Không thể kết nối với trợ lý AI. Vui lòng thử lại.'
+      toast.error(
+        getFriendlyErrorMessage(err) || err?.message || 'Không thể kết nối với trợ lý AI. Vui lòng thử lại.',
+        'Lỗi gửi tin'
       );
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id));
     } finally {
@@ -165,7 +165,7 @@ export default function ChatScreen() {
 
   const handleCreatePlanFromChat = useCallback(async () => {
     if (!conversationId) {
-      Alert.alert('Thông báo', 'Hãy trò chuyện với AI một vài câu để có thông tin chuyến đi.');
+      toast.info('Hãy trò chuyện với AI một vài câu để có thông tin chuyến đi.');
       return;
     }
 
@@ -199,9 +199,9 @@ export default function ChatScreen() {
         },
       });
     } catch (err: any) {
-      Alert.alert(
-        'Lỗi tạo lịch trình',
-        getFriendlyErrorMessage(err) || err?.message || 'Không đủ thông tin để tạo lịch trình từ cuộc trò chuyện này.'
+      toast.error(
+        getFriendlyErrorMessage(err) || err?.message || 'Không đủ thông tin để tạo lịch trình từ cuộc trò chuyện này.',
+        'Lỗi tạo lịch trình'
       );
     } finally {
       setBuildingTrip(false);
@@ -337,9 +337,9 @@ export default function ChatScreen() {
                   <Pressable
                     style={styles.settingBtn}
                     onPress={() =>
-                      Alert.alert(
-                        'Cài đặt AI Assistant',
-                        'Mô hình: Groq AI Llama 3.3 Turbo\nChế độ: Tư vấn du lịch thông minh, gợi ý địa điểm & tối ưu chi phí.'
+                      toast.info(
+                        'Mô hình: Groq AI Llama 3.3 Turbo. Chế độ: Tư vấn du lịch thông minh, gợi ý địa điểm & tối ưu chi phí.',
+                        'Cài đặt AI Assistant'
                       )
                     }
                   >
@@ -510,7 +510,7 @@ export default function ChatScreen() {
             <Pressable
               style={styles.inlineIconBtn}
               onPress={() =>
-                Alert.alert('Nhận diện giọng nói', 'Bạn có thể nói trực tiếp qua bàn phím của điện thoại.')
+                toast.info('Bạn có thể nói trực tiếp qua bàn phím của điện thoại.', 'Nhận diện giọng nói')
               }
               hitSlop={6}
             >

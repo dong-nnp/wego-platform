@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { placesApi } from '@/features/places/api/places.api';
+import { toast } from '@/components/ui/Toast';
 import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { Colors, FontSize, Spacing } from '@/lib/theme';
@@ -52,8 +53,9 @@ export function SavedPlacesList() {
             try {
               await placesApi.toggleFavorite(item.place.googlePlaceId);
               setFavorites((prev) => prev.filter((f) => f.id !== item.id));
+              toast.info('Đã bỏ lưu địa điểm.');
             } catch (err: any) {
-              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể thao tác.');
+              toast.error(err?.response?.data?.message || 'Không thể lưu địa điểm. Vui lòng thử lại.');
             }
           },
         },
