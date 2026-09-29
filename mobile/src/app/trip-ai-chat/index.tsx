@@ -26,6 +26,7 @@ import {
   DayPlanDetailModal,
 } from '@/features/ai/components';
 import { router } from '@/lib/navigation';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { FontSize, Spacing } from '@/lib/theme';
 import type {
   ConversationMessageItem,
@@ -200,11 +201,25 @@ function parseItineraryAndSuggestions(
         }
       }
 
-      // 2. Tìm dayNumber từ time hoặc replaceTarget
+      // 2. Tìm dayNumber từ field day, time, replaceTarget hoặc header gần nhất trước thẻ
+      const dayField = getField(['day', 'ngày']);
       let dayNumber: number | undefined;
-      const dayMatch = (time + ' ' + replaceTargetRaw).match(/(?:ngày|day)\s*(\d+)/i);
-      if (dayMatch) {
-        dayNumber = parseInt(dayMatch[1], 10);
+      if (dayField && /^\d+$/.test(dayField)) {
+        dayNumber = parseInt(dayField, 10);
+      } else {
+        const dayMatch = (dayField + ' ' + time + ' ' + replaceTargetRaw).match(/(?:ngày|day)\s*(\d+)/i);
+        if (dayMatch) {
+          dayNumber = parseInt(dayMatch[1], 10);
+        }
+      }
+
+      if (!dayNumber && m.index !== undefined) {
+        const textBefore = remainingText.substring(0, m.index);
+        const headerMatches = Array.from(textBefore.matchAll(/(?:ngày|day)\s*(\d+)/gi));
+        if (headerMatches.length > 0) {
+          const lastHeaderMatch = headerMatches[headerMatches.length - 1];
+          dayNumber = parseInt(lastHeaderMatch[1], 10);
+        }
       }
 
       // 3. Làm sạch replaceTarget: bỏ "(Ngày X)"
@@ -597,6 +612,8 @@ function SuggestionCard({
   onViewDetail,
   disabled,
   compactBadge,
+  isApplied,
+  isExpired,
 }: {
   item: ParsedSuggestionCard;
   isSelected: boolean;
@@ -604,15 +621,24 @@ function SuggestionCard({
   onViewDetail: (item: ParsedSuggestionCard) => void;
   disabled: boolean;
   compactBadge?: boolean;
+  isApplied?: boolean;
+  isExpired?: boolean;
 }) {
   const displayBadge = compactBadge && item.badge
     ? item.badge.replace(/^NGÀY\s*\d+\s*•\s*/i, '').trim()
     : item.badge;
 
+  const isDisabled = disabled || isApplied || isExpired;
+
   return (
-    <View style={[styles.suggestionCard, isSelected && styles.suggestionCardActive]}>
+    <View style={[
+      styles.suggestionCard,
+      isSelected && styles.suggestionCardActive,
+      isApplied && { borderColor: '#A7F3D0', backgroundColor: '#F0FDF4' },
+      isExpired && { opacity: 0.65 },
+    ]}>
       <Pressable
-        onPress={() => onToggleSelect(item)}
+        onPress={() => !isDisabled ? onToggleSelect(item) : onViewDetail(item)}
         style={({ pressed }) => [pressed && { opacity: 0.9 }]}
       >
         <SmartImage
@@ -638,12 +664,16 @@ function SuggestionCard({
       </Pressable>
 
       <View style={styles.suggestionBody}>
-        <Pressable onPress={() => onToggleSelect(item)}>
+        <Pressable onPress={() => !isDisabled && onToggleSelect(item)}>
           <View style={styles.suggestionTitleRow}>
-            <Text style={styles.suggestionTitle} numberOfLines={1}>
+            <Text style={[styles.suggestionTitle, isExpired && { color: '#64748B' }]} numberOfLines={1}>
               {item.title}
             </Text>
-            {displayBadge ? (
+            {isApplied ? (
+              <View style={[styles.suggestionBadge, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 }]}>
+                <Text style={[styles.suggestionBadgeText, { color: '#059669', fontWeight: '700' }]}>ĐÃ ÁP DỤNG</Text>
+              </View>
+            ) : displayBadge ? (
               <View style={styles.suggestionBadge}>
                 <Text style={styles.suggestionBadgeText}>{displayBadge}</Text>
               </View>
@@ -670,7 +700,7 @@ function SuggestionCard({
           </View>
         ) : null}
 
-        <Text style={styles.suggestionDescription} numberOfLines={2}>
+        <Text style={[styles.suggestionDescription, isExpired && { color: '#94A3B8' }]} numberOfLines={2}>
           {item.description}
         </Text>
 
@@ -690,29 +720,45 @@ function SuggestionCard({
             <Text style={styles.suggestionDetailBtnText}>Chi tiết</Text>
           </Pressable>
 
-          <Pressable
-            style={[
-              styles.suggestionSelectBtn,
-              isSelected && styles.suggestionSelectBtnActive,
-              disabled && { opacity: 0.6 },
-            ]}
-            onPress={() => onToggleSelect(item)}
-            disabled={disabled}
-          >
-            <Ionicons
-              name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
-              size={14}
-              color={isSelected ? '#FFFFFF' : '#0060A9'}
-            />
-            <Text
+          {isApplied ? (
+            <View style={[styles.suggestionSelectBtn, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 }]}>
+              <Ionicons name="checkmark-circle" size={14} color="#059669" />
+              <Text style={[styles.suggestionSelectBtnText, { color: '#059669', fontWeight: '700' }]}>
+                Đã áp dụng
+              </Text>
+            </View>
+          ) : isExpired ? (
+            <View style={[styles.suggestionSelectBtn, { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', borderWidth: 1 }]}>
+              <Ionicons name="ban-outline" size={14} color="#94A3B8" />
+              <Text style={[styles.suggestionSelectBtnText, { color: '#94A3B8' }]}>
+                Hết hiệu lực
+              </Text>
+            </View>
+          ) : (
+            <Pressable
               style={[
-                styles.suggestionSelectBtnText,
-                isSelected && styles.suggestionSelectBtnTextActive,
+                styles.suggestionSelectBtn,
+                isSelected && styles.suggestionSelectBtnActive,
+                disabled && { opacity: 0.6 },
               ]}
+              onPress={() => onToggleSelect(item)}
+              disabled={disabled}
             >
-              {isSelected ? 'Đã chọn' : 'Chọn'}
-            </Text>
-          </Pressable>
+              <Ionicons
+                name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
+                size={14}
+                color={isSelected ? '#FFFFFF' : '#0060A9'}
+              />
+              <Text
+                style={[
+                  styles.suggestionSelectBtnText,
+                  isSelected && styles.suggestionSelectBtnTextActive,
+                ]}
+              >
+                {isSelected ? 'Đã chọn' : 'Chọn'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </View>
@@ -899,6 +945,56 @@ function ItineraryPreviewCard({
   );
 }
 
+function getMessageActionStatus(
+  msg: ConversationMessageItem,
+  msgIdx: number,
+  allMessages: ConversationMessageItem[],
+  appliedDayPlans: Record<number, string>,
+  appliedBatchMessages: Record<number, boolean>,
+  appliedProposalMessages: Record<number, boolean>,
+) {
+  // Check if any confirmation message with itinerarySnapshot exists AFTER this message
+  const newerSnapshotExists = allMessages
+    .slice(msgIdx + 1)
+    .some((m) => m.itinerarySnapshot !== null && m.itinerarySnapshot !== undefined);
+
+  // Check if a newer AI message proposing actions exists after this message
+  const newerAiWithActionsExists = allMessages.slice(msgIdx + 1).some((m) => {
+    const isAi = m.role === 'assistant';
+    const hasOptions = Array.isArray(m.dayPlanOptions) && m.dayPlanOptions.length > 0;
+    const hasCards = m.content && m.content.includes(':::place-card');
+    const hasProp = !!m.itineraryProposal;
+    return isAi && (hasOptions || hasCards || hasProp);
+  });
+
+  // Did this specific message have a day plan applied?
+  let appliedDayPlanOptionId = appliedDayPlans[msg.id];
+  if (!appliedDayPlanOptionId && newerSnapshotExists) {
+    const nextMsg = allMessages.slice(msgIdx + 1).find((m) => m.itinerarySnapshot);
+    if (nextMsg && nextMsg.content) {
+      const match = nextMsg.content.match(/phương án \*\*"([^"]+)"\*\*/i);
+      if (match) {
+        appliedDayPlanOptionId = match[1];
+      }
+    }
+  }
+
+  const isDayPlanAppliedInThisMsg = !!appliedDayPlanOptionId;
+  const isBatchAppliedInThisMsg = !!appliedBatchMessages[msg.id] || (newerSnapshotExists && !isDayPlanAppliedInThisMsg);
+  const isProposalAppliedInThisMsg = !!appliedProposalMessages[msg.id] || (newerSnapshotExists && !isDayPlanAppliedInThisMsg && !isBatchAppliedInThisMsg);
+
+  // If this message or any action after it was applied, or a newer AI action message exists:
+  const isSuperseded = newerSnapshotExists || newerAiWithActionsExists;
+
+  return {
+    appliedDayPlanOptionId,
+    isDayPlanAppliedInThisMsg,
+    isBatchAppliedInThisMsg,
+    isProposalAppliedInThisMsg,
+    isSuperseded,
+  };
+}
+
 export default function TripAiChatScreen() {
   const params = useLocalSearchParams<{
     tripId?: string;
@@ -922,6 +1018,9 @@ export default function TripAiChatScreen() {
   const [applyingBatch, setApplyingBatch] = useState(false);
   const [applyingDayPlan, setApplyingDayPlan] = useState(false);
   const [applyingProposalId, setApplyingProposalId] = useState<number | null>(null);
+  const [appliedDayPlans, setAppliedDayPlans] = useState<Record<number, string>>({});
+  const [appliedBatchMessages, setAppliedBatchMessages] = useState<Record<number, boolean>>({});
+  const [appliedProposalMessages, setAppliedProposalMessages] = useState<Record<number, boolean>>({});
   const [viewingDayPlanOption, setViewingDayPlanOption] = useState<{
     option: DayPlanOption;
     messageId: number;
@@ -1224,10 +1323,19 @@ export default function TripAiChatScreen() {
         setMessages((prev) => [...prev, res.message!]);
       }
       setSelectedCards({});
+      setAppliedBatchMessages((prev) => {
+        const next = { ...prev };
+        messages.forEach((m) => {
+          if (m.role === 'assistant') {
+            next[m.id] = true;
+          }
+        });
+        return next;
+      });
       Alert.alert('Thành công', `Đã áp dụng thành công ${res.appliedCount} thay đổi vào lịch trình!`);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
     } catch (err: any) {
-      Alert.alert('Lỗi áp dụng', err?.response?.data?.message || 'Không thể áp dụng các thay đổi.');
+      Alert.alert('Lỗi áp dụng', getFriendlyErrorMessage(err) || err?.message || 'Không thể áp dụng các thay đổi.');
     } finally {
       setApplyingBatch(false);
     }
@@ -1271,6 +1379,10 @@ export default function TripAiChatScreen() {
               if (res.message) {
                 setMessages((prev) => [...prev, res.message!]);
               }
+              setAppliedDayPlans((prev) => ({
+                ...prev,
+                [messageId]: option.optionId || option.title,
+              }));
               setViewingDayPlanOption(null);
               Alert.alert(
                 'Thành công',
@@ -1325,6 +1437,10 @@ export default function TripAiChatScreen() {
               if (res.trip) {
                 setTrip(res.trip);
               }
+              setAppliedProposalMessages((prev) => ({
+                ...prev,
+                [messageId]: true,
+              }));
               setMessages((prev) => {
                 const updated = prev.map((m) =>
                   m.id === messageId
@@ -1480,7 +1596,7 @@ export default function TripAiChatScreen() {
                 </View>
               </View>
             ) : (
-              messages.map((msg) => {
+              messages.map((msg, idx) => {
                 const isUser = msg.role === 'user';
                 const timeStr = msg.createdAt
                   ? new Date(msg.createdAt).toLocaleTimeString('vi-VN', {
@@ -1516,6 +1632,14 @@ export default function TripAiChatScreen() {
                 const isApplied = hasSnapshot;
 
                 const hasSuggestions = suggestions.length > 0;
+                const actionStatus = getMessageActionStatus(
+                  msg,
+                  idx,
+                  messages,
+                  appliedDayPlans,
+                  appliedBatchMessages,
+                  appliedProposalMessages,
+                );
 
                 return (
                   <View
@@ -1579,8 +1703,10 @@ export default function TripAiChatScreen() {
                                     isSelected={!!selectedCards[item.id]}
                                     onToggleSelect={handleToggleSelectCard}
                                     onViewDetail={(sug) => handleViewPlaceDetail(sug)}
-                                    disabled={sending || applyingBatch}
+                                    disabled={sending || applyingBatch || actionStatus.isBatchAppliedInThisMsg || actionStatus.isSuperseded}
                                     compactBadge={isMultiGroup || !!group.dayNumber}
+                                    isApplied={actionStatus.isBatchAppliedInThisMsg}
+                                    isExpired={!actionStatus.isBatchAppliedInThisMsg && actionStatus.isSuperseded}
                                   />
                                 ))}
                               </ScrollView>
@@ -1593,17 +1719,26 @@ export default function TripAiChatScreen() {
                     {/* 2b. Dải thẻ Phương án lịch trình trọn ngày (DayPlanOptions) */}
                     {hasDayPlanOptions && (
                       <View style={{ width: '100%', marginVertical: 6, gap: 10 }}>
-                        {msg.dayPlanOptions!.map((planOpt, optIdx) => (
-                          <DayPlanOptionCard
-                            key={planOpt.optionId || `plan-opt-${optIdx}`}
-                            option={planOpt}
-                            onViewDetail={(opt) =>
-                              setViewingDayPlanOption({ option: opt, messageId: msg.id })
-                            }
-                            onApply={(opt) => handleApplyDayPlan(opt, msg.id)}
-                            disabled={sending || applyingBatch || applyingDayPlan}
-                          />
-                        ))}
+                        {msg.dayPlanOptions!.map((planOpt, optIdx) => {
+                          const isOptionApplied =
+                            actionStatus.appliedDayPlanOptionId === (planOpt.optionId || planOpt.title);
+                          const isOptionExpired =
+                            !isOptionApplied && (actionStatus.isDayPlanAppliedInThisMsg || actionStatus.isSuperseded);
+
+                          return (
+                            <DayPlanOptionCard
+                              key={planOpt.optionId || `plan-opt-${optIdx}`}
+                              option={planOpt}
+                              onViewDetail={(opt) =>
+                                setViewingDayPlanOption({ option: opt, messageId: msg.id })
+                              }
+                              onApply={(opt) => handleApplyDayPlan(opt, msg.id)}
+                              disabled={sending || applyingBatch || applyingDayPlan}
+                              isApplied={isOptionApplied}
+                              isExpired={isOptionExpired}
+                            />
+                          );
+                        })}
                       </View>
                     )}
 
@@ -1621,7 +1756,7 @@ export default function TripAiChatScreen() {
                     {itinerary ? (
                       <ItineraryPreviewCard
                         itinerary={itinerary}
-                        isApplied={isApplied}
+                        isApplied={isApplied || actionStatus.isProposalAppliedInThisMsg}
                         onApply={() => handleApplyItineraryProposal(msg.id)}
                         isApplying={applyingProposalId === msg.id}
                         onViewDetail={() => router.back()}
@@ -1774,6 +1909,35 @@ export default function TripAiChatScreen() {
           }
         }}
         isApplying={applyingDayPlan}
+        isApplied={(() => {
+          if (!viewingDayPlanOption) return false;
+          const targetMsg = messages.find((m) => m.id === viewingDayPlanOption.messageId);
+          if (!targetMsg) return false;
+          const st = getMessageActionStatus(
+            targetMsg,
+            messages.indexOf(targetMsg),
+            messages,
+            appliedDayPlans,
+            appliedBatchMessages,
+            appliedProposalMessages,
+          );
+          return st.appliedDayPlanOptionId === (viewingDayPlanOption.option.optionId || viewingDayPlanOption.option.title);
+        })()}
+        isExpired={(() => {
+          if (!viewingDayPlanOption) return false;
+          const targetMsg = messages.find((m) => m.id === viewingDayPlanOption.messageId);
+          if (!targetMsg) return false;
+          const st = getMessageActionStatus(
+            targetMsg,
+            messages.indexOf(targetMsg),
+            messages,
+            appliedDayPlans,
+            appliedBatchMessages,
+            appliedProposalMessages,
+          );
+          const isApp = st.appliedDayPlanOptionId === (viewingDayPlanOption.option.optionId || viewingDayPlanOption.option.title);
+          return !isApp && (st.isDayPlanAppliedInThisMsg || st.isSuperseded);
+        })()}
         onPlacePress={(place) => {
           if (place.googlePlaceId) {
             router.push({

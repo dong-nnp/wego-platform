@@ -226,6 +226,7 @@ ${list}
 
 QUY TẮC CHO ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH:
 - TẤT CẢ các địa điểm trên PHẢI xuất hiện trong lịch trình, phân bổ vào ngày và khung giờ phù hợp nhất (ví dụ: điểm tham quan vào ban ngày, quán ăn vào khung giờ ăn uống).
+- QUAN TRỌNG: MỖI ĐỊA ĐIỂM CHỈ XUẤT HIỆN DUY NHẤT 1 LẦN trong toàn bộ chuyến đi (chọn 1 ngày và 1 khung giờ thích hợp nhất để ghé thăm). TUYỆT ĐỐI KHÔNG lặp lại cùng một địa điểm ở nhiều ngày khác nhau (ví dụ: TUYỆT ĐỐI KHÔNG lặp lại địa điểm này vào cả Ngày 1, Ngày 2, Ngày 3, Ngày 4)!
 - Trong trường "aiPlaceName", BẮT BUỘC giữ nguyên tên chính xác như đã liệt kê ở trên.
 `;
   }
@@ -253,7 +254,7 @@ QUY TẮC BẮT BUỘC VỀ ĐỊA ĐIỂM (CHỐNG BỊA ĐẶT ĐỊA DANH / H
   return [
     {
       role: 'system',
-      content: `Bạn là WeGo AI — hệ thống lên lịch trình du lịch chuyên nghiệp tại Việt Nam.
+      content: `Bạn là WeGo AI — hệ thống lên lịch trình du lịch chuyên nghiệp tại Việt Nam. Bạn PHẢI phản hồi bằng một đối tượng JSON hợp lệ (valid JSON object) tuân thủ chính xác cấu trúc được cung cấp.
 
 THÔNG TIN CHUYẾN ĐI:
 - Điểm đến: ${dto.destination ?? 'Chưa xác định'}
@@ -314,6 +315,9 @@ QUY TẮC BẮT BUỘC:
    ${budgetTierGuidance ? `- Định hướng lựa chọn địa điểm theo mức chi tiêu: ${budgetTierGuidance}` : ''}
 5. ${firstDayRule}
 6. ${lastDayRule}
+7. QUY TẮC KHÔNG TRÙNG LẶP ĐỊA ĐIỂM:
+   - Toàn bộ các địa điểm tham quan, vui chơi, ăn uống, quán cà phê CHỈ XUẤT HIỆN DUY NHẤT 1 LẦN trong suốt cả chuyến đi ${dto.numberOfDays ?? 3} ngày.
+   - TUYỆT ĐỐI KHÔNG xếp cùng một địa điểm (dù là địa điểm người dùng chỉ định hay AI tự gợi ý) lặp đi lặp lại ở nhiều ngày khác nhau (ngoại trừ khách sạn lưu trú nghỉ đêm nếu có). Mọi ngày phải có trải nghiệm mới mẻ, phong phú và khác biệt.
 
 QUY TẮC ƯU TIÊN DU LỊCH CỦA NGƯỜI DÙNG:
 - NGUYÊN TẮC: Các mục người dùng chọn là ƯU TIÊN TRỌNG TÂM, KHÔNG PHẢI bộ lọc loại trừ. Bắt buộc vẫn phải bố trí đầy đủ các bữa ăn chính (sáng - trưa - tối) theo đúng khung giờ sinh học bất kể sở thích nào được chọn.
@@ -593,6 +597,8 @@ export class AiTripPlannerService {
 
       // 2. Insert TripDay + TripPlace trong transaction
       await this.prisma.$transaction(async (tx) => {
+        const seenPlaceKeys = new Set<string>();
+
         for (const day of days) {
           let dayStartTime: Date | null = null;
           if (day.places && Array.isArray(day.places) && day.places.length > 0 && day.places[0].arrivalTime) {
@@ -614,9 +620,11 @@ export class AiTripPlannerService {
 
           let dayEstimatedCost = 0;
           if (day.places && Array.isArray(day.places)) {
+            let currentDayOrder = 0;
             for (const place of day.places) {
               const aiRawName = (place.aiPlaceName ?? '').trim();
               const aiNorm = stripDiacritics(aiRawName);
+              if (!aiNorm) continue;
 
               // 1. Match trong pool known places (selected + grounded từ Google)
               let matchedPlace = allKnownPlaces.find((kp) => {
@@ -668,6 +676,15 @@ export class AiTripPlannerService {
                 }
               }
 
+              // Deduplication Guard: Ngăn chặn trùng lặp cùng 1 địa điểm qua nhiều ngày
+              const isLodging = matchedTypes?.toLowerCase().includes('lodging') || matchedTypes?.toLowerCase().includes('hotel');
+              const dedupKey = placeCacheId ? `id:${placeCacheId}` : `name:${aiNorm}`;
+              if (!isLodging && seenPlaceKeys.has(dedupKey)) {
+                this.logger.warn(`[generate] Skipping duplicate place "${aiRawName}" in Day ${day.dayNumber}`);
+                continue;
+              }
+              seenPlaceKeys.add(dedupKey);
+
               // 4. Override chi phí thực tế theo loại hình địa điểm (Type-based cost config)
               // Không để LLM tự tính tiền, mà tính chuẩn hóa cho cả đoàn (số người)
               const finalEstimatedCost = estimateCostForType(
@@ -681,7 +698,7 @@ export class AiTripPlannerService {
                 data: {
                   tripDayId: tripDay.id,
                   tripId,
-                  orderIndex: place.orderIndex ?? 0,
+                  orderIndex: currentDayOrder++,
                   placeCacheId,
                   aiPlaceName: place.aiPlaceName,
                   aiDescription: place.aiDescription,

@@ -241,6 +241,8 @@ export class AiTripsController {
             placeCache: place.placeCache
               ? {
                   ...place.placeCache,
+                  latitude: place.placeCache.latitude != null ? Number(place.placeCache.latitude) : null,
+                  longitude: place.placeCache.longitude != null ? Number(place.placeCache.longitude) : null,
                   photos: AiTripsController.mapPhotos(place.placeCache.photos),
                 }
               : null,

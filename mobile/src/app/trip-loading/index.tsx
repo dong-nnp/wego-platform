@@ -26,6 +26,8 @@ export default function TripLoadingScreen() {
     transport?: string;
     companion?: string;
     interests?: string;
+    startDate?: string;
+    selectedPlaceIds?: string;
   }>();
 
   const destination = params.destination || 'Đà Lạt';
@@ -176,13 +178,32 @@ export default function TripLoadingScreen() {
         } else if (status === 'GENERATION_FAILED') {
           if (pollTimer) clearInterval(pollTimer);
           hasNavigatedRef.current = true;
+          // Xóa dọn dẹp bản ghi trip lỗi để không xuất hiện trong danh sách chuyến đi
+          tripsApi.deleteTrip(tripId).catch(() => null);
+
           Alert.alert(
-            'Tạo chuyến đi thất bại',
-            'Hệ thống AI không thể tạo lịch trình vào lúc này. Vui lòng thử lại sau.',
+            'Tạo chuyến đi chưa thành công',
+            'Hệ thống AI gặp sự cố kết nối tạm thời. Toàn bộ thông tin bạn vừa nhập đã được giữ lại để bạn kiểm tra và thử lại ngay.',
             [
               {
-                text: 'Quay lại',
-                onPress: () => router.replace('/(main)/trip' as any),
+                text: 'Quay lại chỉnh sửa',
+                onPress: () => {
+                  const p = paramsRef.current;
+                  router.replace({
+                    pathname: '/(main)/trip' as any,
+                    params: {
+                      view: 'create',
+                      destination: p.destination || destination,
+                      days: p.days || '',
+                      budget: p.budget || '',
+                      numberOfPeople: p.peopleCount || '',
+                      travelCompanion: p.companion || '',
+                      interests: p.interests || '',
+                      startDate: p.startDate || '',
+                      selectedPlaceIds: p.selectedPlaceIds || '',
+                    },
+                  });
+                },
               },
             ]
           );

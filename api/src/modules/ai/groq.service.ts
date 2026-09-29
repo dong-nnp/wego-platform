@@ -98,8 +98,8 @@ export class GroqService {
    */
   async jsonCompletion(
     messages: ChatMessage[],
-    temperature = 0.5,
-    maxTokens = 6000,
+    temperature = 0.4,
+    maxTokens = 8192,
   ): Promise<Record<string, unknown>> {
     const response = await this.chatCompletion(messages, {
       temperature,
@@ -200,6 +200,32 @@ export class GroqService {
 
       await this.sleep(waitSec * 1000);
       return this.callWithRetry(messages, opts, attempt + 1);
+    }
+
+    // Xử lý riêng lỗi json_validate_failed của Groq:
+    // Thử lại ở chế độ Text (jsonMode: false) để vượt qua validator nội bộ của Groq và parse bằng Regex
+    const errCode = (axiosErr.response?.data?.error as any)?.code;
+    if (
+      (errCode === 'json_validate_failed' ||
+        errMsg.includes('json_validate_failed') ||
+        errMsg.includes('Failed to validate JSON')) &&
+      opts.jsonMode &&
+      attempt <= this.MAX_RETRIES
+    ) {
+      this.logger.warn(
+        `Groq json_validate_failed (400). Thử lại ở chế độ Text Fallback (attempt ${attempt}/${this.MAX_RETRIES})...`,
+      );
+      await this.sleep(800 * attempt);
+      return this.callWithRetry(
+        messages,
+        {
+          ...opts,
+          jsonMode: false,
+          temperature: Math.max(0.1, opts.temperature - 0.2),
+          maxTokens: Math.max(opts.maxTokens, 8192),
+        },
+        attempt + 1,
+      );
     }
 
     if (axiosErr.code === 'ECONNABORTED' || axiosErr.code === 'ETIMEDOUT') {
