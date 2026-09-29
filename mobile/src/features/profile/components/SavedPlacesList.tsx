@@ -42,7 +42,7 @@ export function SavedPlacesList() {
   const handleDeleteFavorite = (item: FavoritePlaceItem) => {
     Alert.alert(
       'Bỏ lưu địa điểm',
-      `Bạn có chắc muốn bỏ lưu "${item.placeCache.name}" khỏi danh sách yêu thích?`,
+      `Bạn có chắc muốn bỏ lưu "${item.place.name}" khỏi danh sách yêu thích?`,
       [
         { text: 'Hủy', style: 'cancel' },
         {
@@ -50,7 +50,7 @@ export function SavedPlacesList() {
           style: 'destructive',
           onPress: async () => {
             try {
-              await placesApi.toggleFavorite(item.placeCache.googlePlaceId);
+              await placesApi.toggleFavorite(item.place.googlePlaceId);
               setFavorites((prev) => prev.filter((f) => f.id !== item.id));
             } catch (err: any) {
               Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể thao tác.');
@@ -65,7 +65,7 @@ export function SavedPlacesList() {
     const normalizedQuery = query.trim().toLowerCase();
     if (!normalizedQuery) return favorites;
     return favorites.filter((fav) =>
-      `${fav.placeCache.name} ${fav.placeCache.formattedAddress || ''}`
+      `${fav.place.name} ${fav.place.formattedAddress || ''}`
         .toLowerCase()
         .includes(normalizedQuery)
     );
@@ -133,10 +133,7 @@ export function SavedPlacesList() {
         ) : (
           <View style={styles.placeList}>
             {filteredPlaces.map((fav) => {
-              const rawPhotoUrl =
-                fav.placeCache.photos && fav.placeCache.photos.length > 0
-                  ? fav.placeCache.photos[0].photoUrl
-                  : null;
+              const rawPhotoUrl = fav.place.coverPhoto;
 
               return (
                 <Pressable
@@ -146,8 +143,8 @@ export function SavedPlacesList() {
                     router.push({
                       pathname: '/place-detail' as any,
                       params: {
-                        id: fav.placeCache.googlePlaceId,
-                        name: fav.placeCache.name,
+                        id: fav.place.googlePlaceId,
+                        name: fav.place.name,
                       },
                     })
                   }
@@ -155,8 +152,7 @@ export function SavedPlacesList() {
                   <SmartImage
                     source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
                     categoryInfo={{
-                      name: fav.placeCache.name,
-                      primaryType: fav.placeCache.primaryType,
+                      name: fav.place.name,
                     }}
                     style={styles.placeImage}
                     resizeMode="cover"
@@ -165,13 +161,10 @@ export function SavedPlacesList() {
                   />
                   <View style={styles.placeBody}>
                     <View style={styles.placeCopy}>
-                      {fav.placeCache.primaryType ? (
-                        <Text style={styles.category}>{fav.placeCache.primaryType}</Text>
-                      ) : null}
                       <Text style={styles.placeTitle} numberOfLines={1}>
-                        {fav.placeCache.name}
+                        {fav.place.name}
                       </Text>
-                      {fav.placeCache.formattedAddress ? (
+                      {fav.place.formattedAddress ? (
                         <View style={styles.locationRow}>
                           <Ionicons
                             name="location-outline"
@@ -179,13 +172,13 @@ export function SavedPlacesList() {
                             color={Colors.textMuted}
                           />
                           <Text style={styles.location} numberOfLines={1}>
-                            {fav.placeCache.formattedAddress}
+                            {fav.place.formattedAddress}
                           </Text>
                         </View>
                       ) : null}
                     </View>
                     <Pressable
-                      accessibilityLabel={`Bỏ lưu ${fav.placeCache.name}`}
+                      accessibilityLabel={`Bỏ lưu ${fav.place.name}`}
                       accessibilityRole="button"
                       hitSlop={8}
                       style={styles.deleteButton}
@@ -242,7 +235,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   placeCopy: { flex: 1, gap: 2, marginRight: 8 },
-  category: { fontSize: 10, fontWeight: '700', color: '#0060A9', textTransform: 'uppercase' },
   placeTitle: { fontSize: FontSize.sm + 0.5, fontWeight: '700', color: '#0F172A' },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   location: { fontSize: FontSize.xs, color: '#64748B', flex: 1 },
