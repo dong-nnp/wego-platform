@@ -56,8 +56,8 @@ function formatVND(amount: number): string {
 
 export default function PricingScreen() {
   const { user, updateUser } = useAuth();
-  const [packages, setPackages] = useState<TripPackage[]>(FALLBACK_PACKAGES);
-  const [loading, setLoading] = useState(false);
+  const [packages, setPackages] = useState<TripPackage[]>([]);
+  const [loading, setLoading] = useState(true);
   const [checkingOutId, setCheckingOutId] = useState<number | null>(null);
   const updateUserRef = React.useRef(updateUser);
   updateUserRef.current = updateUser;

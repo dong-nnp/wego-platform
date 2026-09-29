@@ -20,7 +20,6 @@ import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
-import { RATING_CATEGORIES } from './data';
 
 export default function RestaurantDetailScreen() {
   const params = useLocalSearchParams<{
@@ -207,18 +206,37 @@ export default function RestaurantDetailScreen() {
             </View>
           )}
 
-          {/* Criteria Ratings Grid */}
+          {/* Real Metrics Grid */}
           <View style={styles.section}>
             <View style={styles.ratingGrid}>
-              {RATING_CATEGORIES.map((cat, idx) => (
+              {[
+                {
+                  label: 'Điểm đánh giá',
+                  value: place.rating ? `${place.rating.toFixed(1)} / 5.0` : 'Chưa có',
+                  icon: 'star-outline',
+                },
+                {
+                  label: 'Lượt đánh giá',
+                  value: place.userRatingsTotal ? `${place.userRatingsTotal}+ lượt` : 'Mới',
+                  icon: 'people-outline',
+                },
+                {
+                  label: 'Mức giá',
+                  value: place.priceLevel ? '$$'.repeat(place.priceLevel) : 'Bình dân',
+                  icon: 'cash-outline',
+                },
+                {
+                  label: 'Trạng thái',
+                  value: place.businessStatus === 'OPERATIONAL' ? 'Đang mở cửa' : 'Tạm nghỉ',
+                  icon: 'time-outline',
+                },
+              ].map((metric, idx) => (
                 <View key={idx} style={styles.ratingCard}>
                   <View style={styles.ratingIconWrapper}>
-                    <Ionicons name={cat.icon as any} size={20} color="#1E293B" />
+                    <Ionicons name={metric.icon as any} size={20} color="#1E293B" />
                   </View>
-                  <Text style={styles.ratingCardLabel}>{cat.label}</Text>
-                  <Text style={styles.ratingCardScore}>
-                    {place.rating ? `${place.rating.toFixed(1)}/5.0` : 'Tốt'}
-                  </Text>
+                  <Text style={styles.ratingCardLabel}>{metric.label}</Text>
+                  <Text style={styles.ratingCardScore}>{metric.value}</Text>
                 </View>
               ))}
             </View>

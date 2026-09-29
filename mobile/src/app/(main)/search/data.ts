@@ -1,10 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 
-export const INITIAL_HISTORY = [
-  'Phú Quốc 4 ngày 3 đêm',
-  'Khách sạn view biển Vũng Tàu',
-  'Tour trekking Hà Giang',
-];
+export const INITIAL_HISTORY: string[] = [];
 
 export const SUGGESTIONS = [
   { label: 'Đà Lạt', trend: true },

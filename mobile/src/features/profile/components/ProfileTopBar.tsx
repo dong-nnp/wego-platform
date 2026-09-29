@@ -1,12 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { WegoLogo } from '@/components/WegoLogo';
 import { router } from '@/lib/navigation';
 import { Colors, Spacing } from '@/lib/theme';
-import { profile } from '../data';
+import { useAuth } from '@/lib/auth-store';
 
 export function ProfileTopBar() {
+  const { user } = useAuth();
+  const avatarUrl = user?.avatarUrl;
+  const initial = (user?.fullName || user?.email || 'U').charAt(0).toUpperCase();
+
   return (
     <View style={styles.topBar}>
       <WegoLogo variant="blue" size="md" />
@@ -32,7 +36,13 @@ export function ProfileTopBar() {
           accessibilityRole="button"
           onPress={() => router.push('/(main)/profile/settings' as never)}
         >
-          <Image source={profile.settingsAvatar} style={styles.avatar} />
+          {avatarUrl ? (
+            <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, styles.fallbackAvatar]}>
+              <Text style={styles.initialText}>{initial}</Text>
+            </View>
+          )}
         </Pressable>
       </View>
     </View>
@@ -59,5 +69,15 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 2,
     borderColor: Colors.blue500,
+  },
+  fallbackAvatar: {
+    backgroundColor: Colors.blue500,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  initialText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

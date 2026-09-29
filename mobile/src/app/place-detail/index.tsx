@@ -20,7 +20,63 @@ import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
-import { HIGHLIGHTS } from './data';
+
+const PLACE_TYPE_VIETNAMESE: Record<string, string> = {
+  cafe: 'Quán Cafe',
+  coffee_shop: 'Tiệm cà phê',
+  restaurant: 'Nhà hàng ẩm thực',
+  tourist_attraction: 'Điểm du lịch',
+  point_of_interest: 'Điểm tham quan',
+  museum: 'Bảo tàng',
+  park: 'Công viên',
+  place_of_worship: 'Chùa / Đền / Nhà thờ',
+  lodging: 'Khách sạn / Lưu trú',
+  hotel: 'Khách sạn',
+  resort_hotel: 'Khu nghỉ dưỡng',
+  beach: 'Bãi biển',
+  amusement_park: 'Khu vui chơi',
+  shopping_mall: 'Mua sắm',
+  market: 'Chợ địa phương',
+  food: 'Ẩm thực',
+  bakery: 'Tiệm bánh',
+  bar: 'Quán bar / Pub',
+  spa: 'Spa / Thư giãn',
+};
+
+function getPlaceHighlights(place: PlaceCacheItem): string[] {
+  const tags: string[] = [];
+
+  if (place.primaryType) {
+    const key = place.primaryType.toLowerCase();
+    tags.push(PLACE_TYPE_VIETNAMESE[key] || place.primaryType);
+  }
+
+  if (place.rating && place.rating >= 4.5) {
+    tags.push('Đánh giá xuất sắc ⭐');
+  } else if (place.rating && place.rating >= 4.0) {
+    tags.push('Được yêu thích');
+  }
+
+  if (place.userRatingsTotal && place.userRatingsTotal >= 200) {
+    tags.push('Rất phổ biến');
+  } else if (place.userRatingsTotal && place.userRatingsTotal >= 50) {
+    tags.push('Nhiều lượt ghé thăm');
+  }
+
+  if (place.priceLevel === 1) {
+    tags.push('Giá bình dân');
+  } else if (place.priceLevel === 2) {
+    tags.push('Giá vừa phải');
+  } else if (place.priceLevel && place.priceLevel >= 3) {
+    tags.push('Cao cấp');
+  }
+
+  if (place.businessStatus === 'OPERATIONAL') {
+    tags.push('Đang hoạt động');
+  }
+
+  return tags.length > 0 ? tags : ['Điểm tham quan'];
+}
 
 
 function formatSpendingRange(range?: string | null): string | null {
@@ -246,7 +302,7 @@ export default function PlaceDetailScreen() {
             contentContainerStyle={styles.tagsRow}
             style={styles.tagsScroll}
           >
-            {HIGHLIGHTS.map((tag) => (
+            {getPlaceHighlights(place).map((tag) => (
               <View key={tag} style={styles.tag}>
                 <Text style={styles.tagText}>{tag}</Text>
               </View>

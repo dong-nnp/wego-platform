@@ -59,10 +59,15 @@ export function ProfileSettings() {
     >
       <View style={styles.hero}>
         <View style={styles.avatarWrap}>
-          <Image
-            source={user?.avatarUrl ? { uri: user.avatarUrl } : profile.settingsAvatar}
-            style={styles.avatar}
-          />
+          {user?.avatarUrl ? (
+            <Image source={{ uri: user.avatarUrl }} style={styles.avatar} />
+          ) : (
+            <View style={[styles.avatar, styles.fallbackAvatar]}>
+              <Text style={styles.fallbackInitial}>
+                {(user?.fullName || user?.email || 'U').charAt(0).toUpperCase()}
+              </Text>
+            </View>
+          )}
           <Pressable
             accessibilityLabel="Chỉnh sửa hồ sơ"
             accessibilityRole="button"
@@ -134,6 +139,8 @@ const styles = StyleSheet.create({
   hero: { alignItems: 'center', paddingVertical: Spacing.sm },
   avatarWrap: { width: 104, height: 104 },
   avatar: { width: 96, height: 96, borderRadius: 48, borderWidth: 4, borderColor: Colors.white, ...Shadow.card },
+  fallbackAvatar: { backgroundColor: Colors.blue500, alignItems: 'center', justifyContent: 'center' },
+  fallbackInitial: { color: '#FFFFFF', fontSize: 36, fontWeight: '700' },
   editButton: {
     position: 'absolute',
     right: 4,

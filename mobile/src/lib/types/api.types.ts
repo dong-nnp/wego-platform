@@ -738,5 +738,44 @@ export interface AcceptInviteResponse {
   tripId: number;
 }
 
+// --- NOTIFICATIONS ---
+export type NotificationType =
+  | 'SYSTEM'
+  | 'LIKE'
+  | 'COMMENT'
+  | 'INVITE'
+  | 'BADGE'
+  | 'PROMOTION'
+  | 'TRIP_UPDATE';
+
+export type ReferenceType = 'TRIP' | 'POST' | 'PLACE' | 'BADGE';
+
+export interface NotificationSenderItem {
+  id: number;
+  fullName: string;
+  avatarUrl: string | null;
+}
+
+export interface NotificationItemResponse {
+  id: number;
+  userId: number;
+  senderId: number | null;
+  type: NotificationType;
+  referenceType: ReferenceType | null;
+  referenceId: number | null;
+  title: string;
+  content: string;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+  sender: NotificationSenderItem | null;
+}
+
+export interface NotificationListResponse {
+  data: NotificationItemResponse[];
+  unreadCount: number;
+  total: number;
+}
+
 
 

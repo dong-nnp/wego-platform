@@ -92,11 +92,8 @@ export function ProfileOverview() {
 
   const displayName = profileData?.fullName || user?.fullName || 'Người dùng';
   const displayEmail = profileData?.email || user?.email || '';
-  const avatarSource = profileData?.avatarUrl
-    ? { uri: profileData.avatarUrl }
-    : user?.avatarUrl
-      ? { uri: user.avatarUrl }
-      : profile.avatar;
+  const avatarUri = profileData?.avatarUrl || user?.avatarUrl || null;
+  const initial = displayName.charAt(0).toUpperCase();
 
   const currentStats = [
     { value: `${profileData?.stats?.tripsCount ?? 0}`, label: 'Chuyến đi' },
@@ -142,7 +139,13 @@ export function ProfileOverview() {
           style={styles.profileHeader}
         >
           <View style={styles.avatarWrap}>
-            <Image source={avatarSource} style={styles.avatar} />
+            {avatarUri ? (
+              <Image source={{ uri: avatarUri }} style={styles.avatar} />
+            ) : (
+              <View style={[styles.avatar, styles.fallbackAvatar]}>
+                <Text style={styles.fallbackInitial}>{initial}</Text>
+              </View>
+            )}
             <Image source={profile.verifiedBadge} style={styles.badge} resizeMode="contain" />
           </View>
           <Text style={styles.name}>{displayName}</Text>
@@ -356,6 +359,16 @@ const styles = StyleSheet.create({
     borderWidth: 4,
     borderColor: Colors.white,
     ...Shadow.card,
+  },
+  fallbackAvatar: {
+    backgroundColor: Colors.blue500,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fallbackInitial: {
+    color: '#FFFFFF',
+    fontSize: 36,
+    fontWeight: '700',
   },
   badge: { position: 'absolute', width: 28, height: 28, right: 2, bottom: 7 },
   name: { marginTop: Spacing.sm, fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary },

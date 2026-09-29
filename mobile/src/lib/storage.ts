@@ -6,7 +6,53 @@ const KEYS = {
   AUTH_TOKEN: '@wego/auth_token',
   REFRESH_TOKEN: '@wego/refresh_token',
   USER_PROFILE: '@wego/user_profile',
+  SEARCH_HISTORY: '@wego/search_history',
 } as const;
+
+const MAX_SEARCH_HISTORY = 10;
+
+export async function getSearchHistory(): Promise<string[]> {
+  try {
+    const val = await AsyncStorage.getItem(KEYS.SEARCH_HISTORY);
+    if (!val) return [];
+    const parsed = JSON.parse(val);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSearchKeyword(keyword: string): Promise<string[]> {
+  const trimmed = keyword.trim();
+  if (!trimmed) return await getSearchHistory();
+  try {
+    const current = await getSearchHistory();
+    const updated = [trimmed, ...current.filter((k) => k !== trimmed)].slice(0, MAX_SEARCH_HISTORY);
+    await AsyncStorage.setItem(KEYS.SEARCH_HISTORY, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return [];
+  }
+}
+
+export async function removeSearchKeyword(keyword: string): Promise<string[]> {
+  try {
+    const current = await getSearchHistory();
+    const updated = current.filter((k) => k !== keyword);
+    await AsyncStorage.setItem(KEYS.SEARCH_HISTORY, JSON.stringify(updated));
+    return updated;
+  } catch {
+    return [];
+  }
+}
+
+export async function clearSearchHistory(): Promise<void> {
+  try {
+    await AsyncStorage.removeItem(KEYS.SEARCH_HISTORY);
+  } catch {
+    // silent fail
+  }
+}
 
 export async function hasSeenOnboarding(): Promise<boolean> {
   try {

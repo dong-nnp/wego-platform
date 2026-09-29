@@ -51,26 +51,12 @@ export interface SettingsGroup {
 }
 
 export const profile = {
-  name: 'Tú Anh',
-  fullName: 'Nguyễn Tú Anh',
-  email: 'tuanhcute@wego.vn',
-  bio: 'Khám phá thế giới.\nChuyên gia lên kế hoạch các chuyến đi AI.',
-  editBio: 'Hướng nội và cutie\nChâm ngôn: Đi để trải nghiệm.',
-  avatar: require('../../../assets/profile/avatar.png') as ImageSourcePropType,
-  editAvatar: require('../../../assets/profile/edit-profile-avatar.png') as ImageSourcePropType,
-  settingsAvatar: require('../../../assets/profile/settings-avatar.png') as ImageSourcePropType,
   verifiedBadge: require('../../../assets/profile/verified-badge.png') as ImageSourcePropType,
 };
 
-export const stats: ProfileStat[] = [
-  { value: '12', label: 'Chuyến đi' },
-  { value: '45', label: 'Đánh giá' },
-  { value: '1.2k', label: 'Người theo dõi' },
-];
-
 export const primaryPlan = {
   title: 'Kế hoạch của tôi',
-  subtitle: '3 chuyến đi sắp tới',
+  subtitle: 'Lên kế hoạch các chuyến đi AI',
   cta: 'Xem tất cả',
   icon: require('../../../assets/profile/map.png') as ImageSourcePropType,
 };
@@ -79,33 +65,20 @@ export const profileActions: ProfileAction[] = [
   {
     id: 'reviews',
     title: 'Đánh giá',
-    subtitle: '45 bài viết',
+    subtitle: '0 bài viết',
     icon: require('../../../assets/profile/review.png') as ImageSourcePropType,
     iconBackground: '#7BBAFE',
   },
   {
     id: 'saved',
     title: 'Đã lưu',
-    subtitle: '128 địa điểm',
+    subtitle: '0 địa điểm',
     icon: require('../../../assets/profile/saved.png') as ImageSourcePropType,
     iconBackground: '#006B5F',
   },
 ];
 
-export const recentActivities: ActivityItem[] = [
-  {
-    id: 'cloud-cafe',
-    title: 'The Cloud Café',
-    subtitle: 'Đã đánh giá 5 sao • 2 ngày trước',
-    image: require('../../../assets/profile/cloud-cafe.png') as ImageSourcePropType,
-  },
-  {
-    id: 'sapa-retreat',
-    title: 'Sapa Eco Retreat',
-    subtitle: 'Lên kế hoạch bởi AI • Tuần trước',
-    image: require('../../../assets/profile/sapa-retreat.png') as ImageSourcePropType,
-  },
-];
+export const recentActivities: ActivityItem[] = [];
 
 export const savedCollections: SavedCollection[] = [];
 export const savedPlaces: SavedPlace[] = [];

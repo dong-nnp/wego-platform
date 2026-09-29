@@ -13,7 +13,7 @@ import {
 
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import type { TopDestinationResponse } from '@/lib/types/api.types';
-import { ALL_INTEREST_OPTIONS, favoriteDestination, profile, travelStyles } from '../data';
+import { ALL_INTEREST_OPTIONS, favoriteDestination, travelStyles } from '../data';
 
 interface EditProfileFormProps {
   fullName: string;
@@ -54,8 +54,6 @@ export function EditProfileForm({
     );
   };
 
-  const avatarSource = avatarUrl ? { uri: avatarUrl } : profile.editAvatar;
-
   return (
     <ScrollView
       style={styles.scrollView}
@@ -75,7 +73,13 @@ export function EditProfileForm({
       )}
 
       <View style={styles.avatarSection}>
-        <Image source={avatarSource} style={styles.avatar} />
+        {avatarUrl ? (
+          <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+        ) : (
+          <View style={[styles.avatar, styles.fallbackAvatar]}>
+            <Text style={styles.fallbackInitial}>{(fullName || 'U').charAt(0).toUpperCase()}</Text>
+          </View>
+        )}
         <Pressable accessibilityLabel="Đổi ảnh đại diện" accessibilityRole="button" style={styles.editAvatarButton}>
           <Ionicons name="pencil" size={15} color={Colors.white} />
         </Pressable>
@@ -213,6 +217,8 @@ const styles = StyleSheet.create({
   description: { marginTop: 4, fontSize: FontSize.xs, color: Colors.textMuted, lineHeight: 18 },
   avatarSection: { alignItems: 'center', marginTop: Spacing.xs },
   avatar: { width: 92, height: 92, borderRadius: 46 },
+  fallbackAvatar: { backgroundColor: Colors.blue500, alignItems: 'center', justifyContent: 'center' },
+  fallbackInitial: { color: '#FFFFFF', fontSize: 36, fontWeight: '700' },
   editAvatarButton: {
     position: 'absolute',
     right: '37%',

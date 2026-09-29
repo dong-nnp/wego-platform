@@ -19,6 +19,12 @@ import { SmartImage } from '@/components/SmartImage';
 import type { PlaceSearchResultItem } from '@/lib/types/api.types';
 import { Colors, Spacing } from '@/lib/theme';
 import {
+  clearSearchHistory,
+  getSearchHistory,
+  removeSearchKeyword,
+  saveSearchKeyword,
+} from '@/lib/storage';
+import {
   CATEGORIES,
   DISTANCE_OPTIONS,
   INITIAL_HISTORY,
@@ -31,8 +37,20 @@ import {
 export default function SearchScreen() {
   const params = useLocalSearchParams<{ q?: string }>();
   const [searchQuery, setSearchQuery] = useState(params.q || '');
-  const [history, setHistory] = useState(INITIAL_HISTORY);
+  const [history, setHistory] = useState<string[]>(INITIAL_HISTORY);
   const [showFilterModal, setShowFilterModal] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    getSearchHistory().then((stored) => {
+      if (isMounted && stored.length > 0) {
+        setHistory(stored);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Search Results States
   const [searchResults, setSearchResults] = useState<PlaceSearchResultItem[]>([]);
@@ -146,6 +164,9 @@ export default function SearchScreen() {
           tags: activeTags.length > 0 ? activeTags.join(',') : undefined,
         });
         setSearchResults(Array.isArray(results) ? results : (results as any)?.data || []);
+        if (trimmed && trimmed.length >= 2) {
+          saveSearchKeyword(trimmed).then(setHistory).catch(() => null);
+        }
       } catch {
         setSearchError('Không thể tìm kiếm địa điểm lúc này. Vui lòng thử lại.');
       } finally {
@@ -172,19 +193,23 @@ export default function SearchScreen() {
     return () => clearTimeout(timer);
   }, [searchQuery, executeSearch, activeFiltersCount]);
 
-  const removeHistoryItem = (index: number) => {
-    setHistory((prev) => prev.filter((_, i) => i !== index));
+  const removeHistoryItem = async (index: number) => {
+    const item = history[index];
+    if (item) {
+      const updated = await removeSearchKeyword(item);
+      setHistory(updated);
+    }
   };
 
-  const clearAllHistory = () => {
+  const clearAllHistory = async () => {
+    await clearSearchHistory();
     setHistory([]);
   };
 
-  const handleSelectKeyword = (keyword: string) => {
+  const handleSelectKeyword = async (keyword: string) => {
     setSearchQuery(keyword);
-    if (!history.includes(keyword)) {
-      setHistory((prev) => [keyword, ...prev.slice(0, 4)]);
-    }
+    const updated = await saveSearchKeyword(keyword);
+    setHistory(updated);
   };
 
   // Toggle Category selection
