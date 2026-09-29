@@ -123,20 +123,28 @@ export class PaymentsService {
   }
 
   async getPayment(userId: number, paymentId: number): Promise<PaymentResponseDto> {
-    const payment = await this.prisma.payment.findFirst({
-      where: { id: paymentId, userId },
-      include: paymentInclude,
-    });
-    if (!payment) throw new NotFoundException('Payment not found');
+    const payment = await this.findOwnedPayment(userId, paymentId);
+
+    // Webhooks are the primary completion path, but they can be delayed or missed when the
+    // configured URL is temporarily unreachable. A client polling this endpoint should still
+    // converge to the authoritative payOS state without needing a separate recovery flow.
+    if (payment.status === PaymentStatus.PENDING) {
+      try {
+        return await this.syncPayment(userId, paymentId);
+      } catch (error) {
+        // Status polling must remain available during a temporary payOS outage. The explicit
+        // POST /:id/sync endpoint remains strict and surfaces reconciliation errors to callers.
+        this.logger.warn(
+          `Could not auto-sync payment ${paymentId}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
     return this.toResponse(payment);
   }
 
   async syncPayment(userId: number, paymentId: number): Promise<PaymentResponseDto> {
-    const payment = await this.prisma.payment.findFirst({
-      where: { id: paymentId, userId },
-      include: paymentInclude,
-    });
-    if (!payment) throw new NotFoundException('Payment not found');
+    const payment = await this.findOwnedPayment(userId, paymentId);
     if (payment.status === PaymentStatus.SUCCESS || payment.status === PaymentStatus.REFUNDED) {
       return this.toResponse(payment);
     }
@@ -161,7 +169,7 @@ export class PaymentsService {
       });
     }
 
-    return this.getPayment(userId, paymentId);
+    return this.toResponse(await this.findOwnedPayment(userId, paymentId));
   }
 
   async handleWebhook(payload: unknown): Promise<PaymentWebhookResponseDto> {
@@ -296,6 +304,15 @@ export class PaymentsService {
     ) {
       throw new BadGatewayException('payOS returned payment data that does not match the order');
     }
+  }
+
+  private async findOwnedPayment(userId: number, paymentId: number): Promise<PaymentWithPackage> {
+    const payment = await this.prisma.payment.findFirst({
+      where: { id: paymentId, userId },
+      include: paymentInclude,
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    return payment;
   }
 
   private toResponse(payment: PaymentWithPackage): PaymentResponseDto {
