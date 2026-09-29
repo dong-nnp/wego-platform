@@ -612,9 +612,11 @@ export default function TripScreen() {
           destination,
           peopleCount: peopleCount.toString(),
           days: numberOfDays.toString(),
-          budget: `${budget} triệu VNĐ`,
+          budget: budget.toString(),
           companion,
-          interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : 'Lịch trình cân bằng',
+          interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : '',
+          startDate: startDateStr,
+          selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds.join(',') : '',
         },
       });
     } catch (err) {

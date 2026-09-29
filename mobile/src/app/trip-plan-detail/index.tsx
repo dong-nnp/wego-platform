@@ -22,9 +22,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import BottomNavBar from '@/components/BottomNavBar';
 import { SmartImage } from '@/components/SmartImage';
-import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
+import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
+import { TripDayMapView } from '@/features/trips/components/TripDayMapView';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-store';
 import type {
@@ -157,6 +158,7 @@ export default function TripPlanDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<typeof PLAN_TABS[number]>('Timeline');
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
+  const [timelineViewMode, setTimelineViewMode] = useState<'timeline' | 'map'>('timeline');
   const [confirming, setConfirming] = useState(false);
   const [inviteModalVisible, setInviteModalVisible] = useState(false);
   const [inviteData, setInviteData] = useState<TripInviteResponse | null>(null);
@@ -1075,160 +1077,242 @@ export default function TripPlanDetailScreen() {
               <Text style={styles.dayPlacesCount}>{places.length} địa điểm</Text>
             </View>
 
-            {/* Places Timeline */}
-            <View style={styles.timelineSection}>
-              {places.length === 0 ? (
-                <View style={styles.emptyDayContainer}>
-                  <Ionicons name="map-outline" size={36} color="#94A3B8" />
-                  <Text style={styles.emptyDayText}>
-                    Chưa có địa điểm nào trong ngày này.
-                  </Text>
-                  <Pressable
-                    style={styles.addPlaceBtn}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/trip-ai-chat' as any,
-                        params: {
-                          tripId: String(trip.id),
-                          destination: params.destination || trip.title,
-                        },
-                      })
-                    }
+            {/* View Mode Toggle: Lịch trình vs Bản đồ */}
+            <View style={styles.viewModeToggleRow}>
+              <Text style={styles.viewModeHintText}>
+                {timelineViewMode === 'timeline' ? 'Xem theo dòng thời gian' : 'Xem vị trí trực quan trên bản đồ'}
+              </Text>
+              <View style={styles.viewModeToggle}>
+                <Pressable
+                  style={[
+                    styles.viewModeBtn,
+                    timelineViewMode === 'timeline' && styles.viewModeBtnActive,
+                  ]}
+                  onPress={() => setTimelineViewMode('timeline')}
+                >
+                  <Ionicons
+                    name="list-outline"
+                    size={14}
+                    color={timelineViewMode === 'timeline' ? '#FFFFFF' : '#64748B'}
+                  />
+                  <Text
+                    style={[
+                      styles.viewModeBtnText,
+                      timelineViewMode === 'timeline' && styles.viewModeBtnTextActive,
+                    ]}
                   >
-                    <Ionicons name="sparkles" size={14} color="#FFFFFF" />
-                    <Text style={styles.addPlaceBtnText}>Nhờ AI gợi ý thêm điểm</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                places.map((place: TripPlaceItem, index: number) => {
-                  const isFirst = index === 0;
-                  const timeText = formatPlaceTime(place, index);
+                    Lịch trình
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  style={[
+                    styles.viewModeBtn,
+                    timelineViewMode === 'map' && styles.viewModeBtnActive,
+                  ]}
+                  onPress={() => setTimelineViewMode('map')}
+                >
+                  <Ionicons
+                    name="map-outline"
+                    size={14}
+                    color={timelineViewMode === 'map' ? '#FFFFFF' : '#64748B'}
+                  />
+                  <Text
+                    style={[
+                      styles.viewModeBtnText,
+                      timelineViewMode === 'map' && styles.viewModeBtnTextActive,
+                    ]}
+                  >
+                    Bản đồ
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {timelineViewMode === 'map' ? (
+              <TripDayMapView
+                places={places}
+                dayNumber={selectedDayIndex + 1}
+                dayTitle={currentDay?.title || undefined}
+                onSwitchToTimeline={() => setTimelineViewMode('timeline')}
+                onOpenPlaceDetail={(place) => {
+                  const googlePlaceId = place.placeCache?.googlePlaceId;
                   const placeName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
-                  const placeAddress = place.placeCache?.formattedAddress || place.aiDescription || place.note;
-                  const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
+                  if (googlePlaceId) {
+                    router.push({
+                      pathname: '/place-detail',
+                      params: {
+                        googlePlaceId,
+                        id: place.placeCacheId ? String(place.placeCacheId) : undefined,
+                        name: placeName,
+                      },
+                    });
+                  } else {
+                    router.push({
+                      pathname: '/(main)/search',
+                      params: {
+                        query: placeName,
+                      },
+                    });
+                  }
+                }}
+              />
+            ) : (
+              /* Places Timeline */
+              <View style={styles.timelineSection}>
+                {places.length === 0 ? (
+                  <View style={styles.emptyDayContainer}>
+                    <Ionicons name="map-outline" size={36} color="#94A3B8" />
+                    <Text style={styles.emptyDayText}>
+                      Chưa có địa điểm nào trong ngày này.
+                    </Text>
+                    <Pressable
+                      style={styles.addPlaceBtn}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/trip-ai-chat' as any,
+                          params: {
+                            tripId: String(trip.id),
+                            destination: params.destination || trip.title,
+                          },
+                        })
+                      }
+                    >
+                      <Ionicons name="sparkles" size={14} color="#FFFFFF" />
+                      <Text style={styles.addPlaceBtnText}>Nhờ AI gợi ý thêm điểm</Text>
+                    </Pressable>
+                  </View>
+                ) : (
+                  places.map((place: TripPlaceItem, index: number) => {
+                    const isFirst = index === 0;
+                    const timeText = formatPlaceTime(place, index);
+                    const placeName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
+                    const placeAddress = place.placeCache?.formattedAddress || place.aiDescription || place.note;
+                    const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
 
-                  return (
-                    <View key={place.id} style={styles.timelineRow}>
-                      <View style={styles.timelineTrackCol}>
-                        <View
-                          style={[
-                            styles.timelineNode,
-                            isFirst ? styles.timelineNodeActive : styles.timelineNodeMuted,
-                          ]}
-                        />
-                        {index < places.length - 1 && <View style={styles.timelineLine} />}
-                      </View>
-
-                      <View style={styles.timelineContentCol}>
-                        <View style={styles.timelineHeaderRow}>
+                    return (
+                      <View key={place.id} style={styles.timelineRow}>
+                        <View style={styles.timelineTrackCol}>
                           <View
                             style={[
-                              styles.timelineTimeBadge,
-                              isFirst ? styles.timeBadgeActive : styles.timeBadgeMuted,
+                              styles.timelineNode,
+                              isFirst ? styles.timelineNodeActive : styles.timelineNodeMuted,
                             ]}
-                          >
-                            <Ionicons
-                              name="time-outline"
-                              size={12}
-                              color={isFirst ? '#0052B4' : '#64748B'}
-                              style={{ marginRight: 4 }}
-                            />
-                            <Text
-                              style={[
-                                styles.timelineTimeText,
-                                isFirst ? styles.timeTextActive : styles.timeTextMuted,
-                              ]}
-                            >
-                              {timeText}
-                            </Text>
-                          </View>
-
-                          {trip.isOwner && (
-                            <Pressable
-                              style={styles.itemMenuBtn}
-                              onPress={() =>
-                                Alert.alert('Tùy chọn', placeName, [
-                                  {
-                                    text: 'Xóa địa điểm',
-                                    style: 'destructive',
-                                    onPress: () => handleDeletePlace(place.id, placeName),
-                                  },
-                                  { text: 'Đóng', style: 'cancel' },
-                                ])
-                              }
-                              hitSlop={8}
-                            >
-                              <Ionicons name="ellipsis-vertical" size={16} color="#94A3B8" />
-                            </Pressable>
-                          )}
+                          />
+                          {index < places.length - 1 && <View style={styles.timelineLine} />}
                         </View>
 
-                        <Pressable
-                          style={({ pressed }) => [
-                            styles.activityCard,
-                            pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
-                          ]}
-                          onPress={() => {
-                            const googlePlaceId = place.placeCache?.googlePlaceId;
-                            if (googlePlaceId) {
-                              router.push({
-                                pathname: '/place-detail',
-                                params: {
-                                  googlePlaceId,
-                                  id: place.placeCacheId ? String(place.placeCacheId) : undefined,
-                                  name: placeName,
-                                },
-                              });
-                            } else {
-                              router.push({
-                                pathname: '/(main)/search',
-                                params: {
-                                  query: placeName,
-                                },
-                              });
-                            }
-                          }}
-                        >
-                          <SmartImage
-                            source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
-                            categoryInfo={{
-                              name: placeName,
-                              primaryType: place.placeCache?.primaryType,
-                            }}
-                            style={styles.activityThumb}
-                            resizeMode="cover"
-                            showIllustrationBadge={true}
-                            badgeSize="small"
-                            badgePosition="top-left"
-                          />
-                          <View style={styles.activityInfo}>
-                            <Text style={styles.activityTitle} numberOfLines={2}>
-                              {placeName}
-                            </Text>
-                            {placeAddress ? (
-                              <View style={styles.locationRow}>
-                                <Ionicons name="location-outline" size={13} color="#64748B" />
-                                <Text style={styles.locationText} numberOfLines={1}>
-                                  {placeAddress}
-                                </Text>
-                              </View>
-                            ) : null}
-                            {place.note ? (
-                              <Text style={styles.placeNoteText} numberOfLines={2}>
-                                💡 {place.note}
+                        <View style={styles.timelineContentCol}>
+                          <View style={styles.timelineHeaderRow}>
+                            <View
+                              style={[
+                                styles.timelineTimeBadge,
+                                isFirst ? styles.timeBadgeActive : styles.timeBadgeMuted,
+                              ]}
+                            >
+                              <Ionicons
+                                name="time-outline"
+                                size={12}
+                                color={isFirst ? '#0052B4' : '#64748B'}
+                                style={{ marginRight: 4 }}
+                              />
+                              <Text
+                                style={[
+                                  styles.timelineTimeText,
+                                  isFirst ? styles.timeTextActive : styles.timeTextMuted,
+                                ]}
+                              >
+                                {timeText}
                               </Text>
-                            ) : null}
+                            </View>
+
+                            {trip.isOwner && (
+                              <Pressable
+                                style={styles.itemMenuBtn}
+                                onPress={() =>
+                                  Alert.alert('Tùy chọn', placeName, [
+                                    {
+                                      text: 'Xóa địa điểm',
+                                      style: 'destructive',
+                                      onPress: () => handleDeletePlace(place.id, placeName),
+                                    },
+                                    { text: 'Đóng', style: 'cancel' },
+                                  ])
+                                }
+                                hitSlop={8}
+                              >
+                                <Ionicons name="ellipsis-vertical" size={16} color="#94A3B8" />
+                              </Pressable>
+                            )}
                           </View>
-                          <View style={{ justifyContent: 'center', paddingRight: 2 }}>
-                            <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
-                          </View>
-                        </Pressable>
+
+                          <Pressable
+                            style={({ pressed }) => [
+                              styles.activityCard,
+                              pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
+                            ]}
+                            onPress={() => {
+                              const googlePlaceId = place.placeCache?.googlePlaceId;
+                              if (googlePlaceId) {
+                                router.push({
+                                  pathname: '/place-detail',
+                                  params: {
+                                    googlePlaceId,
+                                    id: place.placeCacheId ? String(place.placeCacheId) : undefined,
+                                    name: placeName,
+                                  },
+                                });
+                              } else {
+                                router.push({
+                                  pathname: '/(main)/search',
+                                  params: {
+                                    query: placeName,
+                                  },
+                                });
+                              }
+                            }}
+                          >
+                            <SmartImage
+                              source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
+                              categoryInfo={{
+                                name: placeName,
+                                primaryType: place.placeCache?.primaryType,
+                              }}
+                              style={styles.activityThumb}
+                              resizeMode="cover"
+                              showIllustrationBadge={true}
+                              badgeSize="small"
+                              badgePosition="top-left"
+                            />
+                            <View style={styles.activityInfo}>
+                              <Text style={styles.activityTitle} numberOfLines={2}>
+                                {placeName}
+                              </Text>
+                              {placeAddress ? (
+                                <View style={styles.locationRow}>
+                                  <Ionicons name="location-outline" size={13} color="#64748B" />
+                                  <Text style={styles.locationText} numberOfLines={1}>
+                                    {placeAddress}
+                                  </Text>
+                                </View>
+                              ) : null}
+                              {place.note ? (
+                                <Text style={styles.placeNoteText} numberOfLines={2}>
+                                  💡 {place.note}
+                                </Text>
+                              ) : null}
+                            </View>
+                            <View style={{ justifyContent: 'center', paddingRight: 2 }}>
+                              <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                            </View>
+                          </Pressable>
+                        </View>
                       </View>
-                    </View>
-                  );
-                })
-              )}
-            </View>
+                    );
+                  })
+                )}
+              </View>
+            )}
           </View>
         )}
 
@@ -2725,6 +2809,49 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     color: '#64748B',
     fontWeight: '500',
+  },
+
+  // View Mode Toggle (Lịch trình / Bản đồ)
+  viewModeToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  viewModeHintText: {
+    fontSize: 11,
+    color: '#64748B',
+    flex: 1,
+  },
+  viewModeToggle: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: BorderRadius.full,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  viewModeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+  },
+  viewModeBtnActive: {
+    backgroundColor: '#0058A8',
+    ...Shadow.card,
+  },
+  viewModeBtnText: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  viewModeBtnTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
   },
 
   // 6. Timeline

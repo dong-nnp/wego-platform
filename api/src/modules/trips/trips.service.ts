@@ -558,6 +558,8 @@ export class TripsService {
 
     if (query.status) {
       where.status = query.status;
+    } else {
+      where.status = { not: 'GENERATION_FAILED' };
     }
 
     if (query.role === TripRoleFilter.OWNER) {

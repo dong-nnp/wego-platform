@@ -48,20 +48,30 @@ export async function cascadePlacesInDay(
     }
   }
 
+  const updatePromises = [];
   for (let i = 0; i < places.length; i++) {
     const place = places[i];
     if (place.orderIndex < fromOrderIndex) {
       continue;
     }
 
-    await tx.tripPlace.update({
-      where: { id: place.id },
-      data: { arrivalTime: new Date(cursor) },
-    });
+    const newArrival = new Date(cursor);
+    if (!place.arrivalTime || Math.abs(new Date(place.arrivalTime).getTime() - newArrival.getTime()) > 1000) {
+      updatePromises.push(
+        tx.tripPlace.update({
+          where: { id: place.id },
+          data: { arrivalTime: newArrival },
+        }),
+      );
+    }
 
-    place.arrivalTime = new Date(cursor);
+    place.arrivalTime = newArrival;
     const duration = place.duration ?? 60;
     cursor = new Date(cursor.getTime() + (duration + 20) * 60000);
+  }
+
+  if (updatePromises.length > 0) {
+    await Promise.all(updatePromises);
   }
 
   // Kiểm tra tràn ngày (Overflow Check)

@@ -20,6 +20,8 @@ interface DayPlanDetailModalProps {
   onClose: () => void;
   onApply: (option: DayPlanOption) => void;
   isApplying?: boolean;
+  isApplied?: boolean;
+  isExpired?: boolean;
   onPlacePress?: (place: DayPlanPlaceItem) => void;
 }
 
@@ -29,9 +31,12 @@ export function DayPlanDetailModal({
   onClose,
   onApply,
   isApplying = false,
+  isApplied = false,
+  isExpired = false,
   onPlacePress,
 }: DayPlanDetailModalProps) {
   if (!option) return null;
+  const isDisabled = isApplying || isApplied || isExpired;
 
   return (
     <Modal
@@ -168,16 +173,36 @@ export function DayPlanDetailModal({
         {/* Footer */}
         <View style={styles.footer}>
           <Text style={styles.footerNotice}>
-            Áp dụng sẽ thay thế toàn bộ lịch trình Ngày {option.dayNumber} và trừ 1 lượt sửa AI.
+            {isApplied
+              ? 'Phương án này đã được áp dụng vào lịch trình chuyến đi của bạn.'
+              : isExpired
+              ? 'Phương án này đã hết hiệu lực. Muốn thử phương án mới, vui lòng chat yêu cầu mới.'
+              : `Áp dụng sẽ thay thế toàn bộ lịch trình Ngày ${option.dayNumber} và trừ 1 lượt sửa AI.`}
           </Text>
 
           <Pressable
-            style={({ pressed }) => [styles.applyFullBtn, pressed && { opacity: 0.9 }, isApplying && { opacity: 0.6 }]}
-            onPress={() => onApply(option)}
-            disabled={isApplying}
+            style={({ pressed }) => [
+              styles.applyFullBtn,
+              pressed && !isDisabled && { opacity: 0.9 },
+              isApplied && { backgroundColor: '#059669' },
+              isExpired && { backgroundColor: '#94A3B8' },
+              isDisabled && !isApplied && !isExpired && { opacity: 0.6 },
+            ]}
+            onPress={() => !isDisabled && onApply(option)}
+            disabled={isDisabled}
           >
             {isApplying ? (
               <ActivityIndicator color="#FFFFFF" size="small" />
+            ) : isApplied ? (
+              <>
+                <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                <Text style={styles.applyFullBtnText}>✓ Đã áp dụng vào lịch trình</Text>
+              </>
+            ) : isExpired ? (
+              <>
+                <Ionicons name="ban-outline" size={18} color="#FFFFFF" />
+                <Text style={styles.applyFullBtnText}>Phương án đã hết hiệu lực</Text>
+              </>
             ) : (
               <>
                 <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />

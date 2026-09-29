@@ -9,6 +9,8 @@ interface DayPlanOptionCardProps {
   onViewDetail: (option: DayPlanOption) => void;
   onApply: (option: DayPlanOption) => void;
   disabled?: boolean;
+  isApplied?: boolean;
+  isExpired?: boolean;
 }
 
 export function DayPlanOptionCard({
@@ -16,6 +18,8 @@ export function DayPlanOptionCard({
   onViewDetail,
   onApply,
   disabled,
+  isApplied,
+  isExpired,
 }: DayPlanOptionCardProps) {
   const getPaceColor = (pace?: string) => {
     if (pace?.includes('Ít')) return { bg: '#ECFDF5', text: '#059669', icon: 'leaf-outline' as const };
@@ -24,16 +28,17 @@ export function DayPlanOptionCard({
   };
 
   const paceStyle = getPaceColor(option.paceBadge);
+  const isDisabled = disabled || isApplied || isExpired;
 
   return (
-    <View style={styles.card}>
+    <View style={[styles.card, isApplied && styles.cardApplied, isExpired && styles.cardExpired]}>
       {/* 1. Header: Tiêu đề phương án + Badge nhịp độ */}
       <View style={styles.headerRow}>
         <View style={styles.titleWrap}>
-          <View style={styles.optionNumBadge}>
-            <Text style={styles.optionNumText}>Phương án</Text>
+          <View style={[styles.optionNumBadge, isApplied && { backgroundColor: '#059669' }, isExpired && { backgroundColor: '#94A3B8' }]}>
+            <Text style={styles.optionNumText}>{isApplied ? 'ĐÃ CHỌN' : 'Phương án'}</Text>
           </View>
-          <Text style={styles.titleText} numberOfLines={1}>
+          <Text style={[styles.titleText, isExpired && { color: '#64748B' }]} numberOfLines={1}>
             {option.title}
           </Text>
         </View>
@@ -49,8 +54,8 @@ export function DayPlanOptionCard({
       </View>
 
       {/* 2. Tóm tắt luồng di chuyển */}
-      <View style={styles.summaryBox}>
-        <Text style={styles.summaryText} numberOfLines={2}>
+      <View style={[styles.summaryBox, isApplied && { borderLeftColor: '#059669' }, isExpired && { borderLeftColor: '#CBD5E1' }]}>
+        <Text style={[styles.summaryText, isExpired && { color: '#94A3B8' }]} numberOfLines={2}>
           {option.summary}
         </Text>
       </View>
@@ -59,9 +64,9 @@ export function DayPlanOptionCard({
       {option.highlights && option.highlights.length > 0 && (
         <View style={styles.highlightsRow}>
           {option.highlights.slice(0, 3).map((hl, idx) => (
-            <View key={idx} style={styles.highlightChip}>
-              <Ionicons name="location-outline" size={10} color="#0052B4" />
-              <Text style={styles.highlightText} numberOfLines={1}>
+            <View key={idx} style={[styles.highlightChip, isExpired && { backgroundColor: '#F1F5F9' }]}>
+              <Ionicons name="location-outline" size={10} color={isExpired ? '#94A3B8' : '#0052B4'} />
+              <Text style={[styles.highlightText, isExpired && { color: '#94A3B8' }]} numberOfLines={1}>
                 {hl}
               </Text>
             </View>
@@ -88,12 +93,30 @@ export function DayPlanOptionCard({
           </Pressable>
 
           <Pressable
-            style={({ pressed }) => [styles.applyBtn, pressed && { opacity: 0.85 }, disabled && { opacity: 0.5 }]}
-            onPress={() => onApply(option)}
-            disabled={disabled}
+            style={({ pressed }) => [
+              styles.applyBtn,
+              pressed && !isDisabled && { opacity: 0.85 },
+              isApplied && styles.applyBtnApplied,
+              isExpired && styles.applyBtnExpired,
+              disabled && !isApplied && !isExpired && { opacity: 0.5 },
+            ]}
+            onPress={() => !isDisabled && onApply(option)}
+            disabled={isDisabled}
           >
-            <Ionicons name="checkmark-circle-outline" size={13} color="#FFFFFF" />
-            <Text style={styles.applyBtnText}>Áp dụng</Text>
+            <Ionicons
+              name={isApplied ? 'checkmark-circle' : isExpired ? 'ban-outline' : 'checkmark-circle-outline'}
+              size={13}
+              color={isApplied ? '#059669' : isExpired ? '#94A3B8' : '#FFFFFF'}
+            />
+            <Text
+              style={[
+                styles.applyBtnText,
+                isApplied && { color: '#059669' },
+                isExpired && { color: '#94A3B8' },
+              ]}
+            >
+              {isApplied ? 'Đã áp dụng' : isExpired ? 'Hết hiệu lực' : 'Áp dụng'}
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -244,5 +267,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  cardApplied: {
+    borderColor: '#A7F3D0',
+    backgroundColor: '#F0FDF4',
+  },
+  cardExpired: {
+    opacity: 0.65,
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+  },
+  applyBtnApplied: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  applyBtnExpired: {
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
 });
