@@ -1,6 +1,18 @@
-import { IsOptional, IsString, IsInt, IsNumber, Min } from 'class-validator';
+import { IsOptional, IsString, IsInt, IsNumber, Min, IsIn } from 'class-validator';
 
 export class AddTripPlaceDto {
+  @IsOptional()
+  @IsIn(['PLACE', 'ACTIVITY'])
+  itemType?: 'PLACE' | 'ACTIVITY';
+
+  @IsOptional()
+  @IsIn(['LINKED', 'STAY_AT_PREVIOUS', 'UNSPECIFIED'])
+  locationMode?: 'LINKED' | 'STAY_AT_PREVIOUS' | 'UNSPECIFIED';
+
+  @IsOptional()
+  @IsString()
+  activityTitle?: string;
+
   @IsOptional()
   @IsInt()
   placeCacheId?: number;
@@ -51,6 +63,18 @@ export class DismissMealWarningDto {
 }
 
 export class UpdateTripPlaceDto {
+  @IsOptional()
+  @IsIn(['PLACE', 'ACTIVITY'])
+  itemType?: 'PLACE' | 'ACTIVITY';
+
+  @IsOptional()
+  @IsIn(['LINKED', 'STAY_AT_PREVIOUS', 'UNSPECIFIED'])
+  locationMode?: 'LINKED' | 'STAY_AT_PREVIOUS' | 'UNSPECIFIED';
+
+  @IsOptional()
+  @IsString()
+  activityTitle?: string;
+
   @IsOptional()
   @IsString()
   aiPlaceName?: string;

@@ -119,6 +119,18 @@ enum SuggestionStatus {
   DISMISSED
 }
 
+enum TripItemType {
+  PLACE
+  ACTIVITY
+}
+
+enum LocationMode {
+  LINKED
+  STAY_AT_PREVIOUS
+  UNSPECIFIED
+}
+
+
 // =========================
 // AI
 // =========================
@@ -529,9 +541,12 @@ model TripDay {
 }
 
 model TripPlace {
-  id             Int       @id @default(autoincrement())
+  id             Int          @id @default(autoincrement())
   tripDayId      Int
   placeCacheId   Int?
+  itemType       TripItemType @default(PLACE)
+  locationMode   LocationMode @default(LINKED)
+  activityTitle  String?      @db.VarChar(255)
   orderIndex     Int
   arrivalTime    DateTime?
   leaveTime      DateTime?

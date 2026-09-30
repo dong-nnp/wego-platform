@@ -640,6 +640,7 @@ export class AiTripsController {
         data: {
           tripDayId: dayId,
           tripId,
+          itemType: dto.itemType ?? 'PLACE',
           orderIndex: targetIndex,
           placeCacheId: dto.placeCacheId ?? null,
           aiPlaceName: dto.aiPlaceName ?? null,
@@ -825,6 +826,7 @@ export class AiTripsController {
     }
 
     const dataToUpdate: any = {};
+    if (dto.itemType !== undefined) dataToUpdate.itemType = dto.itemType;
     if (dto.aiPlaceName !== undefined) dataToUpdate.aiPlaceName = dto.aiPlaceName;
     if (dto.aiDescription !== undefined) dataToUpdate.aiDescription = dto.aiDescription;
     if (dto.duration !== undefined) dataToUpdate.duration = dto.duration;
@@ -835,6 +837,9 @@ export class AiTripsController {
       dataToUpdate.placeCacheId = dto.placeCacheId;
       if (dto.placeCacheId) {
         dataToUpdate.isVerified = true;
+        dataToUpdate.itemType = 'PLACE';
+      } else {
+        dataToUpdate.isVerified = false;
       }
     }
     if (dto.arrivalTime !== undefined) {
@@ -844,6 +849,17 @@ export class AiTripsController {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Khi liên kết placeCacheId mới: đồng bộ tên từ PlaceCache (tránh ID một đằng tên một nẻo)
+      if (dataToUpdate.placeCacheId) {
+        const linkedPlace = await tx.placeCache.findUnique({
+          where: { id: dataToUpdate.placeCacheId },
+          select: { name: true },
+        });
+        if (linkedPlace) {
+          dataToUpdate.aiPlaceName = linkedPlace.name;
+        }
+      }
+
       // Nếu user chủ động sửa giờ của điểm ở vị trí 0 -> cập nhật luôn dayStartTime cho ngày đó
       if (place.orderIndex === 0 && dataToUpdate.arrivalTime) {
         await tx.tripDay.update({

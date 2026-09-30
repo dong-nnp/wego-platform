@@ -1178,8 +1178,36 @@ export default function TripPlanDetailScreen() {
                   places.map((place: TripPlaceItem, index: number) => {
                     const isFirst = index === 0;
                     const timeText = formatPlaceTime(place, index);
-                    const placeName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
-                    const placeAddress = place.placeCache?.formattedAddress || place.aiDescription || place.note;
+                    const isActivity = place.itemType === 'ACTIVITY';
+                    const isUnspecified = isActivity && place.locationMode === 'UNSPECIFIED';
+                    const isStayAtPrevious = isActivity && place.locationMode === 'STAY_AT_PREVIOUS';
+                    const isLinkedActivity = isActivity && place.locationMode === 'LINKED';
+                    const isLegacyUnlinked = !isActivity && !place.placeCacheId;
+
+                    let displayName = '';
+                    let displaySubtitle = '';
+                    let displayLocation = '';
+                    let locationIconName: 'location-outline' | 'help-circle-outline' | 'bed-outline' = 'location-outline';
+
+                    if (isUnspecified) {
+                      displayName = place.activityTitle || place.note || place.aiPlaceName || 'Thời gian tự do';
+                      displayLocation = 'Chưa chốt địa điểm';
+                      locationIconName = 'help-circle-outline';
+                    } else if (isStayAtPrevious) {
+                      displayName = place.activityTitle || 'Nghỉ tại chỗ';
+                      const prevPlace = index > 0 ? places[index - 1] : null;
+                      const prevPlaceName = place.placeCache?.name || prevPlace?.placeCache?.name || prevPlace?.aiPlaceName;
+                      displayLocation = prevPlaceName ? `Nghỉ tại: ${prevPlaceName}` : 'Nghỉ tại điểm trước';
+                      locationIconName = 'bed-outline';
+                    } else if (isLinkedActivity) {
+                      displayName = place.activityTitle || place.aiPlaceName || 'Hoạt động';
+                      displaySubtitle = place.placeCache?.name || '';
+                      displayLocation = place.placeCache?.formattedAddress || '';
+                    } else {
+                      displayName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
+                      displayLocation = place.placeCache?.formattedAddress || '';
+                    }
+
                     const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
 
                     return (
@@ -1222,11 +1250,11 @@ export default function TripPlanDetailScreen() {
                               <Pressable
                                 style={styles.itemMenuBtn}
                                 onPress={() =>
-                                  Alert.alert('Tùy chọn', placeName, [
+                                  Alert.alert('Tùy chọn', displayName, [
                                     {
                                       text: 'Xóa địa điểm',
                                       style: 'destructive',
-                                      onPress: () => handleDeletePlace(place.id, placeName),
+                                      onPress: () => handleDeletePlace(place.id, displayName),
                                     },
                                     { text: 'Đóng', style: 'cancel' },
                                   ])
@@ -1242,6 +1270,7 @@ export default function TripPlanDetailScreen() {
                             style={({ pressed }) => [
                               styles.activityCard,
                               pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
+                              isUnspecified && { borderStyle: 'dashed', borderColor: '#CBD5E1' },
                             ]}
                             onPress={() => {
                               const googlePlaceId = place.placeCache?.googlePlaceId;
@@ -1251,14 +1280,22 @@ export default function TripPlanDetailScreen() {
                                   params: {
                                     googlePlaceId,
                                     id: place.placeCacheId ? String(place.placeCacheId) : undefined,
-                                    name: placeName,
+                                    name: place.placeCache?.name || displayName,
                                   },
                                 });
-                              } else {
+                              } else if (place.placeCacheId) {
+                                router.push({
+                                  pathname: '/place-detail',
+                                  params: {
+                                    id: String(place.placeCacheId),
+                                    name: place.placeCache?.name || displayName,
+                                  },
+                                });
+                              } else if (isLegacyUnlinked) {
                                 router.push({
                                   pathname: '/(main)/search',
                                   params: {
-                                    query: placeName,
+                                    query: displayName,
                                   },
                                 });
                               }
@@ -1267,7 +1304,7 @@ export default function TripPlanDetailScreen() {
                             <SmartImage
                               source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
                               categoryInfo={{
-                                name: placeName,
+                                name: place.placeCache?.name || displayName,
                                 primaryType: place.placeCache?.primaryType,
                               }}
                               style={styles.activityThumb}
@@ -1277,14 +1314,41 @@ export default function TripPlanDetailScreen() {
                               badgePosition="top-left"
                             />
                             <View style={styles.activityInfo}>
+                              {isActivity && (
+                                <View style={styles.activityBadge}>
+                                  <Ionicons
+                                    name={isStayAtPrevious ? 'bed-outline' : isUnspecified ? 'time-outline' : 'walk-outline'}
+                                    size={11}
+                                    color="#0052B4"
+                                  />
+                                  <Text style={styles.activityBadgeText}>
+                                    {isStayAtPrevious ? 'Nghỉ tại chỗ' : isUnspecified ? 'Thời gian tự do' : 'Hoạt động'}
+                                  </Text>
+                                </View>
+                              )}
                               <Text style={styles.activityTitle} numberOfLines={2}>
-                                {placeName}
+                                {displayName}
                               </Text>
-                              {placeAddress ? (
+                              {displaySubtitle ? (
+                                <Text style={styles.activitySubtitle} numberOfLines={1}>
+                                  📍 {displaySubtitle}
+                                </Text>
+                              ) : null}
+                              {displayLocation ? (
                                 <View style={styles.locationRow}>
-                                  <Ionicons name="location-outline" size={13} color="#64748B" />
-                                  <Text style={styles.locationText} numberOfLines={1}>
-                                    {placeAddress}
+                                  <Ionicons
+                                    name={locationIconName}
+                                    size={13}
+                                    color={isUnspecified ? '#94A3B8' : '#64748B'}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.locationText,
+                                      isUnspecified && { fontStyle: 'italic', color: '#94A3B8' },
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {displayLocation}
                                   </Text>
                                 </View>
                               ) : null}
@@ -1293,9 +1357,27 @@ export default function TripPlanDetailScreen() {
                                   💡 {place.note}
                                 </Text>
                               ) : null}
+                              {isLegacyUnlinked && (
+                                <Pressable
+                                  style={styles.linkPlaceChip}
+                                  onPress={() =>
+                                    router.push({
+                                      pathname: '/(main)/search',
+                                      params: {
+                                        query: displayName,
+                                      },
+                                    })
+                                  }
+                                >
+                                  <Ionicons name="link-outline" size={12} color="#B45309" />
+                                  <Text style={styles.linkPlaceChipText}>Liên kết địa điểm</Text>
+                                </Pressable>
+                              )}
                             </View>
                             <View style={{ justifyContent: 'center', paddingRight: 2 }}>
-                              <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                              {(place.placeCache?.googlePlaceId || place.placeCacheId || isLegacyUnlinked) && (
+                                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                              )}
                             </View>
                           </Pressable>
                         </View>
@@ -2963,6 +3045,46 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#475569',
     fontStyle: 'italic',
+  },
+  activityBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: '#EFF6FF',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 2,
+  },
+  activityBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#0052B4',
+    textTransform: 'uppercase',
+  },
+  activitySubtitle: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  linkPlaceChip: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 0.5,
+    borderColor: '#F59E0B',
+    marginTop: 4,
+  },
+  linkPlaceChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#B45309',
   },
 
   // 7. Members Section

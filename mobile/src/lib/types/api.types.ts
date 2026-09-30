@@ -274,6 +274,9 @@ export interface PlaceCacheItem {
 export interface TripPlaceItem {
   id: number;
   tripDayId: number;
+  itemType?: 'PLACE' | 'ACTIVITY';
+  locationMode?: 'LINKED' | 'STAY_AT_PREVIOUS' | 'UNSPECIFIED';
+  activityTitle?: string | null;
   placeCacheId: number | null;
   orderIndex: number;
   arrivalTime: string | null;
@@ -285,6 +288,7 @@ export interface TripPlaceItem {
   aiPlaceName?: string | null;
   aiDescription?: string | null;
   estimatedCost?: number | null;
+  isVerified?: boolean;
   placeCache: PlaceCacheItem | null;
 }
 

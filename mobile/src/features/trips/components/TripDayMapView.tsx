@@ -69,6 +69,11 @@ export function TripDayMapView({
   const validPlaces: PlaceWithCoords[] = useMemo(() => {
     const list: PlaceWithCoords[] = [];
     places.forEach((p, idx) => {
+      // 1. Khoảng thời gian tự do (UNSPECIFIED) không tạo ghim giả hay tuyến đường
+      if (p.itemType === 'ACTIVITY' && p.locationMode === 'UNSPECIFIED') {
+        return;
+      }
+
       const rawLat = (p.placeCache as any)?.latitude ?? (p as any)?.latitude ?? (p as any)?.lat;
       const rawLng = (p.placeCache as any)?.longitude ?? (p as any)?.longitude ?? (p as any)?.lng;
 
@@ -83,7 +88,15 @@ export function TripDayMapView({
         return;
       }
 
-      const name = p.placeCache?.name || p.aiPlaceName || `Địa điểm ${idx + 1}`;
+      let name = p.placeCache?.name || p.aiPlaceName || `Địa điểm ${idx + 1}`;
+      if (p.itemType === 'ACTIVITY') {
+        if (p.activityTitle && p.placeCache?.name) {
+          name = `${p.activityTitle} (${p.placeCache.name})`;
+        } else if (p.activityTitle) {
+          name = p.activityTitle;
+        }
+      }
+
       const address = p.placeCache?.formattedAddress || p.note || undefined;
       const photoUrl = p.placeCache?.photos?.[0]?.photoUrl;
 
@@ -108,7 +121,9 @@ export function TripDayMapView({
     return list;
   }, [places]);
 
-  const missingCoordsCount = places.length - validPlaces.length;
+  // Chỉ tính các địa điểm (PLACE) bị thiếu toạ độ, không tính các hoạt động tự do (ACTIVITY)
+  const placeItemsCount = places.filter((p) => p.itemType !== 'ACTIVITY').length;
+  const missingCoordsCount = Math.max(0, placeItemsCount - validPlaces.length);
 
   const [selectedPlaceId, setSelectedPlaceId] = useState<number | null>(
     validPlaces.length > 0 ? validPlaces[0].place.id : null
@@ -230,7 +245,10 @@ export function TripDayMapView({
             });
 
             markers[p.id] = marker;
-            latLngs.push([p.lat, p.lng]);
+            const lastCoord = latLngs[latLngs.length - 1];
+            if (!lastCoord || Math.abs(lastCoord[0] - p.lat) > 0.00001 || Math.abs(lastCoord[1] - p.lng) > 0.00001) {
+              latLngs.push([p.lat, p.lng]);
+            }
           });
 
           // Draw dashed polyline connecting points

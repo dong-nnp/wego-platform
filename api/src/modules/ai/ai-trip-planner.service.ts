@@ -10,6 +10,33 @@ import { estimateCostForType } from './constants/place-cost.config';
 import { mapConcurrent, PipelineTimer } from './utils/concurrency.util';
 import { resolveAiPlaceCandidate } from './utils/place-matcher.util';
 
+/**
+ * Kiểm tra xem tên có chứa các từ khóa đặc trưng cho địa điểm kinh doanh cụ thể không
+ * (ngăn chặn hành vi lách luật đưa quán xá vào ACTIVITY)
+ */
+export function isDisguisedBusinessPlace(name: string): boolean {
+  const lower = name.toLowerCase();
+  const businessIndicators = [
+    'quán', 'nhà hàng', 'restaurant', 'cafe', 'cà phê', 'coffee', 'tiệm',
+    'bar', 'pub', 'bảo tàng', 'museum', 'chùa', 'đền', 'bà nà', 'vinwonders',
+    'safari', 'chợ đêm', 'khu du lịch'
+  ];
+  return businessIndicators.some((ind) => lower.includes(ind));
+}
+
+/**
+ * Kiểm tra xem tên có phải là hoạt động tự do thực sự không
+ */
+export function isGenericActivity(name: string): boolean {
+  const lower = name.toLowerCase();
+  const activityIndicators = [
+    'nghỉ ngơi', 'nghỉ trưa', 'thời gian tự do', 'tự do', 'tự túc', 'ăn sáng tự túc',
+    'đi dạo', 'dạo bộ', 'tắm biển', 'ngắm hoàng hôn', 'ngắm bình minh',
+    'check-in khách sạn', 'nhận phòng', 'trả phòng', 'di chuyển'
+  ];
+  return activityIndicators.some((act) => lower.includes(act));
+}
+
 // ─── Prompt A — Extract context từ chat history ──────────────────────────────
 
 function buildExtractContextPrompt(messages: { sender: string; content: string }[]): ChatMessage[] {
@@ -153,8 +180,8 @@ export function parsePriorities(interests?: string[]): ParsedPriorities {
 
 function buildGenerateTripPrompt(
   dto: GenerateTripDto,
-  selectedPlaces?: Array<{ name: string; formattedAddress?: string | null; types?: string | null }>,
-  groundedPlaces?: Array<{ name: string; formattedAddress?: string | null; types?: string | null }>,
+  selectedPlaces?: Array<{ id?: number; name: string; formattedAddress?: string | null; types?: string | null }>,
+  groundedPlaces?: Array<{ id?: number; name: string; formattedAddress?: string | null; types?: string | null }>,
 ): ChatMessage[] {
   const companion: Record<string, string> = {
     SOLO: 'Đi một mình',
@@ -217,9 +244,10 @@ function buildGenerateTripPrompt(
   let selectedPlacesSection = '';
   if (selectedPlaces && selectedPlaces.length > 0) {
     const list = selectedPlaces
-      .map((p, idx) => {
-        const details = [p.types, p.formattedAddress].filter(Boolean).join(', ');
-        return `${idx + 1}. ${p.name}${details ? ` (${details})` : ''}`;
+      .map((p) => {
+        const details = [p.types, p.formattedAddress].filter(Boolean).join(' | ');
+        const idPrefix = p.id != null ? `[ID: ${p.id}] ` : '';
+        return `- ${idPrefix}Tên: "${p.name}" (${details})`;
       })
       .join('\n');
     selectedPlacesSection = `
@@ -227,29 +255,54 @@ function buildGenerateTripPrompt(
 ${list}
 
 QUY TẮC CHO ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH:
-- TẤT CẢ các địa điểm trên PHẢI xuất hiện trong lịch trình, phân bổ vào ngày và khung giờ phù hợp nhất (ví dụ: điểm tham quan vào ban ngày, quán ăn vào khung giờ ăn uống).
-- QUAN TRỌNG: MỖI ĐỊA ĐIỂM CHỈ XUẤT HIỆN DUY NHẤT 1 LẦN trong toàn bộ chuyến đi (chọn 1 ngày và 1 khung giờ thích hợp nhất để ghé thăm). TUYỆT ĐỐI KHÔNG lặp lại cùng một địa điểm ở nhiều ngày khác nhau (ví dụ: TUYỆT ĐỐI KHÔNG lặp lại địa điểm này vào cả Ngày 1, Ngày 2, Ngày 3, Ngày 4)!
-- Trong trường "aiPlaceName", BẮT BUỘC giữ nguyên tên chính xác như đã liệt kê ở trên.
+- TẤT CẢ các địa điểm trên PHẢI xuất hiện trong lịch trình, phân bổ vào ngày và khung giờ phù hợp nhất.
+- BẮT BUỘC đặt "itemType": "PLACE" và điền đúng "placeCacheId": ID tương ứng trong [ID: ...].
+- MỖI ĐỊA ĐIỂM CHỈ XUẤT HIỆN DUY NHẤT 1 LẦN trong toàn bộ chuyến đi.
 `;
   }
 
   let groundedPlacesSection = '';
   if (groundedPlaces && groundedPlaces.length > 0) {
     const list = groundedPlaces
-      .map((p, idx) => {
-        const details = [p.types, p.formattedAddress].filter(Boolean).join(', ');
-        return `[G${idx + 1}] ${p.name}${details ? ` (${details})` : ''}`;
+      .map((p) => {
+        const details = [p.types, p.formattedAddress].filter(Boolean).join(' | ');
+        const idPrefix = p.id != null ? `[ID: ${p.id}] ` : '';
+        return `- ${idPrefix}Tên: "${p.name}" (${details})`;
       })
       .join('\n');
     groundedPlacesSection = `
-DANH SÁCH ĐỊA ĐIỂM THỰC TẾ ĐÃ XÁC MINH TRÊN GOOGLE MAPS TẠI ${dto.destination ?? 'ĐIỂM ĐẾN'}:
+DANH SÁCH ĐỊA ĐIỂM THỰC TẾ ĐÃ XÁC MINH CÓ TOẠ ĐỘ GPS TẠI ${dto.destination ?? 'ĐIỂM ĐẾN'}:
 ${list}
 
-QUY TẮC BẮT BUỘC VỀ ĐỊA ĐIỂM (CHỐNG BỊA ĐẶT ĐỊA DANH / HALLUCINATION):
-1. Ưu tiên cao nhất: Chọn các địa điểm từ danh sách trên để đưa vào từng bữa ăn, điểm tham quan, cà phê, hoạt động.
-2. TUYỆT ĐỐI KHÔNG tự bịa ra tên quán ăn, nhà hàng, quán cà phê hoặc địa điểm không có thật (như tên ghép mơ hồ, không tồn tại ngoài đời).
-3. "aiPlaceName" PHẢI ghi chính xác tên địa điểm thực tế (ví dụ đúng tên trong danh sách hoặc các danh thắng lớn có thật 100% tại địa phương).
-4. KHÔNG ĐƯỢC ghi chung chung như "Quán ăn địa phương", "Ăn trưa hải sản", "Quán cafe ngắm cảnh", "Chợ đêm". Phải có tên thương hiệu / cơ sở kinh doanh cụ thể.
+QUY TẮC BẮT BUỘC VỀ ĐỊA ĐIỂM VÀ HOẠT ĐỘNG (XÁC ĐỊNH VỊ TRÍ CHUẨN XÁC):
+Mỗi mục trong lịch trình bao gồm:
+- "itemType": "PLACE" | "ACTIVITY"
+- "locationMode": "LINKED" | "STAY_AT_PREVIOUS" | "UNSPECIFIED"
+- "placeCacheId": ID số nguyên từ danh sách ứng viên (hoặc null nếu UNSPECIFIED/STAY_AT_PREVIOUS)
+- "activityTitle": Tiêu đề hoạt động (nếu là ACTIVITY) hoặc null (nếu là PLACE)
+- "aiPlaceName": Tên địa điểm chính thức tương ứng từ danh sách ứng viên (hoặc null nếu UNSPECIFIED)
+
+4 TRƯỜNG HỢP:
+1. ĐỊA ĐIỂM CỤ THỂ (Nhà hàng, quán ăn, quán cafe, bảo tàng, danh thắng, khu vui chơi, chợ):
+   - "itemType": "PLACE", "locationMode": "LINKED"
+   - BẮT BUỘC chọn ID từ danh sách [ID: ...] ở trên, điền vào "placeCacheId" (ví dụ: "placeCacheId": 101).
+   - "aiPlaceName" ghi đúng tên địa điểm trong danh sách ứng viên.
+   - TUYỆT ĐỐI KHÔNG tự bịa ra tên quán ăn, nhà hàng, cafe ngoài danh sách ứng viên.
+
+2. HOẠT ĐỘNG TẠI NƠI CỤ THỂ (Dạo phố cổ ngắm đèn lồng, ngắm hoàng hôn sông Hoài, tắm biển...):
+   - "itemType": "ACTIVITY", "locationMode": "LINKED"
+   - BẮT BUỘC chọn ID nơi diễn ra từ danh sách [ID: ...], điền vào "placeCacheId".
+   - "activityTitle": Mô tả việc làm (ví dụ: "Dạo phố cổ ngắm đèn lồng").
+   - "aiPlaceName": Ghi đúng tên địa điểm tương ứng trong danh sách.
+
+3. NGHỈ TẠI ĐỊA ĐIỂM NGAY TRƯỚC ĐÓ (Nghỉ ngơi, tiếp tục thư giãn tại cùng chỗ):
+   - "itemType": "ACTIVITY", "locationMode": "STAY_AT_PREVIOUS", "placeCacheId": null.
+   - "activityTitle": "Nghỉ ngơi tại chỗ" (hoặc mô tả việc làm).
+
+4. KHOẢNG THỜI GIAN TỰ DO, CHƯA CHỐT NƠI ĐẾN:
+   - "itemType": "ACTIVITY", "locationMode": "UNSPECIFIED", "placeCacheId": null.
+   - "activityTitle": "Thời gian tự do khám phá" (hoặc "Ăn sáng tự túc").
+   - KHÔNG ĐƯỢC chứa tên một quán ăn, khách sạn hoặc điểm cụ thể chưa xác minh.
 `;
   }
 
@@ -280,7 +333,11 @@ LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác
       "places": [
         {
           "orderIndex": 0,
-          "aiPlaceName": "Tên địa điểm cụ thể",
+          "itemType": "PLACE",
+          "locationMode": "LINKED",
+          "placeCacheId": 101,
+          "activityTitle": null,
+          "aiPlaceName": "Tên địa điểm từ danh sách ứng viên",
           "aiDescription": "Mô tả ngắn 1-2 câu",
           "arrivalTime": "08:00",
           "duration": 90,
@@ -470,33 +527,45 @@ export class AiTripPlannerService {
         googlePlaceId: string;
         name: string;
         formattedAddress?: string | null;
+        latitude?: number | null;
+        longitude?: number | null;
         types?: string | null;
       }> = [];
 
       if (dto.selectedPlaceIds && dto.selectedPlaceIds.length > 0) {
-        selectedPlaces = await this.prisma.placeCache.findMany({
+        const foundSelected = await this.prisma.placeCache.findMany({
           where: {
             googlePlaceId: { in: dto.selectedPlaceIds },
+            businessStatus: { not: 'CLOSED_PERMANENTLY' },
           },
           select: {
             id: true,
             googlePlaceId: true,
             name: true,
             formattedAddress: true,
+            latitude: true,
+            longitude: true,
             types: true,
           },
         });
+        selectedPlaces = foundSelected.map((p) => ({
+          ...p,
+          latitude: p.latitude ? parseFloat(String(p.latitude)) : null,
+          longitude: p.longitude ? parseFloat(String(p.longitude)) : null,
+        }));
         this.logger.log(
           `[generate] Trip #${tripId} — resolved ${selectedPlaces.length}/${dto.selectedPlaceIds.length} selected places from PlaceCache`,
         );
       }
 
-      // 0.5. Google Grounding: Pre-fetch real places từ Google Places theo điểm đến
+      // 0.5. Pre-fetch real places từ Google Places theo điểm đến (Rule 1 & 5: pool động, kiểm tra toạ độ + không đóng cửa)
       let groundedPlaces: Array<{
         id: number;
         googlePlaceId: string;
         name: string;
         formattedAddress?: string | null;
+        latitude?: number | null;
+        longitude?: number | null;
         types?: string | null;
       }> = [];
 
@@ -537,7 +606,7 @@ export class AiTripPlannerService {
             searchQueries.push(`quán cafe view đẹp ${dest}`);
           }
 
-          this.logger.log(`[generate] Pre-fetching real Google Places for destination: "${dest}" with ${searchQueries.length} tailored priority queries...`);
+          this.logger.log(`[generate] Pre-fetching real places for destination: "${dest}" with ${searchQueries.length} tailored priority queries...`);
 
           const searchResults = await mapConcurrent(
             searchQueries,
@@ -545,16 +614,37 @@ export class AiTripPlannerService {
             (query) => this.placesService.search(query, 8),
           );
 
+          // Dung lượng pool động theo số ngày và sở thích (Rule 5)
+          const targetCount = Math.max(16, (dto.numberOfDays ?? 3) * 6);
           const groundedMap = new Map<number, typeof groundedPlaces[0]>();
+
           for (const res of searchResults) {
             if (res.status === 'fulfilled' && res.value?.data) {
               for (const p of res.value.data) {
-                if (!groundedMap.has(p.id)) {
+                const lat = p.latitude != null ? parseFloat(String(p.latitude)) : null;
+                const lng = p.longitude != null ? parseFloat(String(p.longitude)) : null;
+                // Rule: Tọa độ là số hữu hạn, latitude trong [-90, 90], longitude trong [-180, 180] (không loại chỉ vì giá trị bằng 0)
+                const hasValidCoords =
+                  lat != null &&
+                  lng != null &&
+                  !isNaN(lat) &&
+                  !isNaN(lng) &&
+                  isFinite(lat) &&
+                  isFinite(lng) &&
+                  lat >= -90 &&
+                  lat <= 90 &&
+                  lng >= -180 &&
+                  lng <= 180;
+                const isNotClosed = p.businessStatus !== 'CLOSED_PERMANENTLY';
+
+                if (p.id && p.name && hasValidCoords && isNotClosed && !groundedMap.has(p.id)) {
                   groundedMap.set(p.id, {
                     id: p.id,
                     googlePlaceId: p.googlePlaceId,
                     name: p.name,
                     formattedAddress: p.formattedAddress,
+                    latitude: lat,
+                    longitude: lng,
                     types: Array.isArray(p.types) ? p.types.join(', ') : p.types,
                   });
                 }
@@ -562,8 +652,8 @@ export class AiTripPlannerService {
             }
           }
 
-          groundedPlaces = Array.from(groundedMap.values()).slice(0, 18);
-          this.logger.log(`[generate] Successfully grounded ${groundedPlaces.length} real places from Google Maps for "${dest}"`);
+          groundedPlaces = Array.from(groundedMap.values()).slice(0, targetCount);
+          this.logger.log(`[generate] Successfully grounded ${groundedPlaces.length} real places with valid coordinates for "${dest}" (target: ${targetCount})`);
         } catch (groundErr: any) {
           this.logger.warn(`[generate] Pre-fetching grounded places failed: ${groundErr.message}. Continuing with fallback.`);
         } finally {
@@ -590,6 +680,10 @@ export class AiTripPlannerService {
         title: string;
         places: Array<{
           orderIndex: number;
+          itemType?: 'PLACE' | 'ACTIVITY';
+          locationMode?: 'LINKED' | 'STAY_AT_PREVIOUS' | 'UNSPECIFIED';
+          placeCacheId?: number | null;
+          activityTitle?: string | null;
           aiPlaceName: string;
           aiDescription: string;
           arrivalTime?: string;
@@ -664,77 +758,156 @@ export class AiTripPlannerService {
           let dayEstimatedCost = 0;
           if (day.places && Array.isArray(day.places)) {
             let currentDayOrder = 0;
+            let previousPlaceInDay: {
+              placeCacheId: number | null;
+              aiPlaceName: string;
+              isVerified: boolean;
+              matchedTypes: string | null;
+            } | null = null;
+
             for (const place of day.places) {
               const aiRawName = (place.aiPlaceName ?? '').trim();
               const aiNorm = stripDiacritics(aiRawName);
-              if (!aiNorm) continue;
+              if (!aiNorm && !place.placeCacheId && !place.activityTitle) continue;
 
-              // So khớp ứng viên ID-first và kiểm tra whitelist nghiêm ngặt
-              const matchResult = resolveAiPlaceCandidate(
-                place,
-                allKnownPlaces,
-                preloadedPlaceCaches,
-                dest,
-              );
+              let itemType: 'PLACE' | 'ACTIVITY' =
+                (place as any).itemType === 'ACTIVITY' ? 'ACTIVITY' : 'PLACE';
+              let locationMode: 'LINKED' | 'STAY_AT_PREVIOUS' | 'UNSPECIFIED' =
+                (place as any).locationMode === 'STAY_AT_PREVIOUS' ? 'STAY_AT_PREVIOUS' :
+                (place as any).locationMode === 'UNSPECIFIED' ? 'UNSPECIFIED' : 'LINKED';
+              let activityTitle: string | null =
+                (place as any).activityTitle || (itemType === 'ACTIVITY' ? aiRawName || null : null);
 
-              let placeCacheId = matchResult.placeCacheId;
-              let isVerified = matchResult.isVerified;
-              let matchedTypes = matchResult.matchedTypes;
+              // 1. Ràng buộc: PLACE chỉ được dùng LINKED
+              if (itemType === 'PLACE') {
+                locationMode = 'LINKED';
+                activityTitle = null;
+              }
 
-              if (matchResult.isIdRejected) {
-                this.logger.warn(`[generate] Từ chối cặp ID cho địa điểm '${aiRawName}': ${matchResult.rejectReason}. Chặn fallback theo tên.`);
-              } else if (!placeCacheId && aiRawName.length >= 3 && dest && !matchResult.matchedPlace) {
-                // Fallback tìm kiếm ngoài chỉ khi hoàn toàn không có ID
-                try {
-                  const quickSearch = await this.placesService.search(`${aiRawName} ${dest}`, 1);
-                  if (quickSearch?.data && quickSearch.data.length > 0) {
-                    const top = quickSearch.data[0];
-                    const topNorm = stripDiacritics(top.name);
-                    // Chỉ link nếu tên trả về tương đối khớp
-                    if (topNorm.includes(aiNorm) || aiNorm.includes(topNorm)) {
-                      placeCacheId = top.id;
-                      matchedTypes = Array.isArray(top.types) ? top.types.join(', ') : (top.types ?? null);
-                      isVerified = true;
+              let placeCacheId: number | null = null;
+              let finalPlaceName = aiRawName;
+              let isVerified = false;
+              let matchedTypes: string | null = null;
+
+              // 2. Xử lý theo từng locationMode
+              if (locationMode === 'STAY_AT_PREVIOUS') {
+                // Nghỉ tại địa điểm ngay trước đó
+                if (previousPlaceInDay && previousPlaceInDay.placeCacheId) {
+                  placeCacheId = previousPlaceInDay.placeCacheId;
+                  finalPlaceName = previousPlaceInDay.aiPlaceName;
+                  isVerified = previousPlaceInDay.isVerified;
+                  matchedTypes = previousPlaceInDay.matchedTypes;
+                } else {
+                  // Không xác định được điểm trước đó -> chuyển sang UNSPECIFIED
+                  locationMode = 'UNSPECIFIED';
+                  placeCacheId = null;
+                  finalPlaceName = 'Chưa chốt địa điểm';
+                  isVerified = false;
+                }
+              } else if (locationMode === 'UNSPECIFIED') {
+                // Khoảng thời gian tự do, chưa chốt nơi đến
+                placeCacheId = null;
+                isVerified = false;
+                finalPlaceName = 'Chưa chốt địa điểm';
+                if (!activityTitle) {
+                  activityTitle = aiRawName || 'Thời gian tự do khám phá';
+                }
+              } else {
+                // LINKED: Bắt buộc kiểm tra ID trong danh sách ứng viên
+                const matchResult = resolveAiPlaceCandidate(
+                  place,
+                  allKnownPlaces,
+                  preloadedPlaceCaches,
+                  dest,
+                );
+
+                if (matchResult.isVerified && matchResult.matchedPlace) {
+                  placeCacheId = matchResult.matchedPlace.id;
+                  finalPlaceName = matchResult.matchedPlace.name || aiRawName;
+                  matchedTypes = matchResult.matchedTypes;
+                  isVerified = true;
+                } else {
+                  // ID sai hoặc không hợp lệ -> tìm ứng viên thay thế phù hợp trong pool
+                  const arrivalHour = place.arrivalTime ? parseInt(place.arrivalTime.split(':')[0], 10) : 12;
+                  const candidateReplacement = allKnownPlaces.find((cand) => {
+                    if (seenPlaceKeys.has(`id:${cand.id}`)) return false;
+                    const typesStr = (cand.types || '').toLowerCase();
+                    if (arrivalHour < 10) {
+                      return typesStr.includes('cafe') || typesStr.includes('restaurant') || typesStr.includes('food') || typesStr.includes('bakery');
+                    } else if (arrivalHour >= 11 && arrivalHour <= 13) {
+                      return typesStr.includes('restaurant') || typesStr.includes('food');
+                    } else if (arrivalHour >= 14 && arrivalHour <= 17) {
+                      return typesStr.includes('attraction') || typesStr.includes('interest') || typesStr.includes('museum') || typesStr.includes('park') || typesStr.includes('cafe');
+                    } else if (arrivalHour >= 18 && arrivalHour <= 21) {
+                      return typesStr.includes('restaurant') || typesStr.includes('food') || typesStr.includes('market');
                     }
+                    return true;
+                  }) || allKnownPlaces.find((cand) => !seenPlaceKeys.has(`id:${cand.id}`));
+
+                  if (candidateReplacement) {
+                    placeCacheId = candidateReplacement.id;
+                    finalPlaceName = candidateReplacement.name || aiRawName;
+                    matchedTypes = candidateReplacement.types ?? null;
+                    isVerified = true;
+                    this.logger.log(`[generate] Đã thay thế địa điểm không hợp lệ "${aiRawName}" bằng ứng viên xác thực "${finalPlaceName}" (ID ${placeCacheId})`);
+                  } else {
+                    // Không tìm được ứng viên thật phù hợp: không lưu PLACE thiếu xác minh
+                    itemType = 'ACTIVITY';
+                    locationMode = 'UNSPECIFIED';
+                    placeCacheId = null;
+                    finalPlaceName = 'Chưa chốt địa điểm';
+                    activityTitle = activityTitle || 'Thời gian tự do trải nghiệm';
+                    isVerified = false;
                   }
-                } catch {
-                  // ignore search error during generation
                 }
               }
 
-              // Deduplication Guard: Ngăn chặn trùng lặp cùng 1 địa điểm qua nhiều ngày
-              const isLodging = matchedTypes?.toLowerCase().includes('lodging') || matchedTypes?.toLowerCase().includes('hotel');
-              const dedupKey = placeCacheId ? `id:${placeCacheId}` : `name:${aiNorm}`;
-              if (!isLodging && seenPlaceKeys.has(dedupKey)) {
-                this.logger.warn(`[generate] Skipping duplicate place "${aiRawName}" in Day ${day.dayNumber}`);
-                continue;
+              // Deduplication Guard: Ngăn chặn trùng lặp cùng 1 địa điểm qua nhiều ngày (không áp dụng cho STAY_AT_PREVIOUS)
+              if (placeCacheId && locationMode !== 'STAY_AT_PREVIOUS') {
+                const isLodging = matchedTypes?.toLowerCase().includes('lodging') || matchedTypes?.toLowerCase().includes('hotel');
+                const dedupKey = `id:${placeCacheId}`;
+                if (!isLodging && seenPlaceKeys.has(dedupKey)) {
+                  this.logger.warn(`[generate] Bỏ qua địa điểm trùng lặp "${finalPlaceName}" trong Ngày ${day.dayNumber}`);
+                  continue;
+                }
+                seenPlaceKeys.add(dedupKey);
               }
-              seenPlaceKeys.add(dedupKey);
 
               // 4. Override chi phí thực tế theo loại hình địa điểm (Type-based cost config)
-              // Không để LLM tự tính tiền, mà tính chuẩn hóa cho cả đoàn (số người)
-              const finalEstimatedCost = estimateCostForType(
-                matchedTypes,
-                dto.numberOfPeople ?? 2,
-                place.aiPlaceName ?? '',
-              );
+              const finalEstimatedCost = locationMode === 'UNSPECIFIED'
+                ? 0
+                : estimateCostForType(
+                    matchedTypes,
+                    dto.numberOfPeople ?? 2,
+                    finalPlaceName,
+                  );
               dayEstimatedCost += finalEstimatedCost;
 
               await tx.tripPlace.create({
                 data: {
                   tripDayId: tripDay.id,
                   tripId,
+                  itemType,
+                  locationMode,
+                  activityTitle,
                   orderIndex: currentDayOrder++,
                   placeCacheId,
-                  aiPlaceName: place.aiPlaceName,
+                  aiPlaceName: finalPlaceName,
                   aiDescription: place.aiDescription,
                   arrivalTime: place.arrivalTime ? new Date(`2027-01-01T${place.arrivalTime}:00+07:00`) : null,
-                  duration: place.duration ?? null,
+                  duration: place.duration ?? (itemType === 'ACTIVITY' ? 60 : 90),
                   estimatedCost: finalEstimatedCost,
                   transportation: place.transportation ?? null,
                   isVerified,
                 },
               });
+
+              previousPlaceInDay = {
+                placeCacheId,
+                aiPlaceName: finalPlaceName,
+                isVerified,
+                matchedTypes,
+              };
             }
           }
 

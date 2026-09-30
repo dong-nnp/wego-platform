@@ -17,6 +17,7 @@ import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
 import { ApplyItineraryProposalDto } from './dto/apply-itinerary-proposal.dto';
 import { SseStreamEmitter } from './types/ai-stream.types';
 import { StreamTextFilter } from './utils/stream-filter.util';
+import { isDisguisedBusinessPlace, isGenericActivity } from './ai-trip-planner.service';
 
 function parseSafeDayStartTime(val: any, fallbackStr = '2027-01-01T08:00:00+07:00'): Date {
   const fallback = new Date(fallbackStr);
@@ -2256,7 +2257,7 @@ export class AiConversationService {
         for (let sIdx = 0; sIdx < dto.suggestions.length; sIdx++) {
           const item = dto.suggestions[sIdx];
           const placeCacheId = resolvedCacheIds[sIdx] ?? null;
-          const cleanItemTitle = item.title.replace(/\s*[\-–—]\s*.*$/, '').trim() || item.title.trim();
+          let cleanItemTitle = item.title.replace(/\s*[\-–—]\s*.*$/, '').trim() || item.title.trim();
           const cleanReplaceTarget = item.replaceTarget
             ? item.replaceTarget.replace(/\s*\([^)]*ngày[^)]*\)/i, '').trim()
             : '';
@@ -2322,23 +2323,50 @@ export class AiConversationService {
 
           const oldPlaceName = targetPlace?.placeCache?.name || targetPlace?.aiPlaceName || 'điểm cũ';
 
+          let finalItemType: 'PLACE' | 'ACTIVITY' = 'PLACE';
+          let isVerified = false;
+          if (placeCacheId) {
+            const cached = await tx.placeCache.findUnique({
+              where: { id: placeCacheId },
+              select: { name: true },
+            });
+            if (cached) {
+              cleanItemTitle = cached.name;
+              isVerified = true;
+              finalItemType = 'PLACE';
+            }
+          } else {
+            if (isGenericActivity(cleanItemTitle)) {
+              finalItemType = 'ACTIVITY';
+              isVerified = false;
+            } else if (isDisguisedBusinessPlace(cleanItemTitle)) {
+              finalItemType = 'PLACE';
+              isVerified = false;
+            } else {
+              finalItemType = 'ACTIVITY';
+              isVerified = false;
+            }
+          }
+
           if (targetPlace) {
             // Thay thế place đã có
             await tx.tripPlace.update({
               where: { id: targetPlace.id },
               data: {
+                itemType: finalItemType,
                 placeCacheId: placeCacheId ?? null,
                 aiPlaceName: cleanItemTitle,
                 aiDescription: item.description ?? targetPlace.aiDescription,
                 duration: item.duration ?? targetPlace.duration ?? 60,
-                isVerified: !!placeCacheId,
+                isVerified,
               },
             });
 
             // Cập nhật lại state trong bộ nhớ cho vòng lặp kế tiếp
+            targetPlace.itemType = finalItemType;
             targetPlace.placeCacheId = placeCacheId ?? null;
             targetPlace.aiPlaceName = cleanItemTitle;
-            targetPlace.isVerified = !!placeCacheId;
+            targetPlace.isVerified = isVerified;
 
             appliedSummary.push(
               `- Ngày ${targetDay.dayNumber}: Đổi sang **${cleanItemTitle}** (thay cho ${oldPlaceName})`,
@@ -2353,12 +2381,13 @@ export class AiConversationService {
               data: {
                 tripDayId: targetDay.id,
                 tripId,
+                itemType: finalItemType,
                 orderIndex: maxOrder,
                 placeCacheId: placeCacheId ?? null,
                 aiPlaceName: cleanItemTitle,
                 aiDescription: item.description ?? null,
                 duration: item.duration ?? 60,
-                isVerified: !!placeCacheId,
+                isVerified,
               },
             });
 
@@ -2645,20 +2674,58 @@ export class AiConversationService {
             }
           }
 
+          const rawName = p.placeName || '';
+          let itemType: 'PLACE' | 'ACTIVITY' = (p as any).itemType === 'ACTIVITY' ? 'ACTIVITY' : 'PLACE';
+          if (itemType === 'ACTIVITY' && isDisguisedBusinessPlace(rawName)) {
+            itemType = 'PLACE';
+          }
+          if (itemType === 'PLACE' && isGenericActivity(rawName)) {
+            itemType = 'ACTIVITY';
+          }
+
+          let isVerified = false;
+          let placeCacheId = p.placeCacheId ?? null;
+          let finalName = rawName;
+
+          if (itemType === 'ACTIVITY') {
+            placeCacheId = null;
+            isVerified = false;
+          } else if (placeCacheId) {
+            const cached = await tx.placeCache.findUnique({
+              where: { id: placeCacheId },
+              select: { name: true, latitude: true, longitude: true },
+            });
+            if (cached && cached.latitude && cached.longitude) {
+              finalName = cached.name;
+              isVerified = true;
+            } else {
+              itemType = 'ACTIVITY';
+              placeCacheId = null;
+              finalName = rawName || 'Thời gian tự do';
+              isVerified = false;
+            }
+          } else {
+            itemType = 'ACTIVITY';
+            placeCacheId = null;
+            finalName = 'Thời gian tự do trải nghiệm địa phương';
+            isVerified = false;
+          }
+
           await tx.tripPlace.create({
             data: {
               tripDayId: targetDay.id,
               tripId,
+              itemType,
               orderIndex: i,
-              placeCacheId: p.placeCacheId ?? null,
-              aiPlaceName: p.placeName,
+              placeCacheId,
+              aiPlaceName: finalName,
               aiDescription: p.description,
               arrivalTime,
               duration: typeof p.duration === 'number' && !isNaN(p.duration) ? p.duration : 60,
               estimatedCost: null,
               transportation: null,
               note: p.mealType ? `Bữa: ${p.mealType}` : null,
-              isVerified: p.isVerified ?? false,
+              isVerified,
             },
           });
         }

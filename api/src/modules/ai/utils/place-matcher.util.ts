@@ -7,9 +7,14 @@ export interface PlaceCandidate {
   formattedAddress?: string | null;
   types?: string | null;
   searchText?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface AiPlaceInput {
+  itemType?: string | null;
+  locationMode?: string | null;
+  activityTitle?: string | null;
   aiPlaceName?: string | null;
   aiDescription?: string | null;
   placeCacheId?: any;
