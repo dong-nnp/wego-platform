@@ -7,6 +7,7 @@ import { GenerateTripDto } from './dto/generate-trip.dto';
 import { PlacesService } from '../places/places.service';
 import { stripDiacritics } from '../places/utils/text.util';
 import { estimateCostForType } from './constants/place-cost.config';
+import { mapConcurrent, PipelineTimer } from './utils/concurrency.util';
 
 // ─── Prompt A — Extract context từ chat history ──────────────────────────────
 
@@ -458,6 +459,7 @@ export class AiTripPlannerService {
    * Nếu lỗi → GENERATION_FAILED + refund credit
    */
   async generateTripItinerary(tripId: number, dto: GenerateTripDto): Promise<void> {
+    const timer = new PipelineTimer('GenerateTripPlan', this.logger);
     try {
       this.logger.log(`[generate] Trip #${tripId} — calling Groq Prompt B...`);
 
@@ -499,6 +501,7 @@ export class AiTripPlannerService {
 
       const dest = dto.destination?.trim();
       if (dest) {
+        timer.start('t_grounding');
         try {
           const priorities = parsePriorities(dto.interests);
           const searchQueries: string[] = [
@@ -535,8 +538,10 @@ export class AiTripPlannerService {
 
           this.logger.log(`[generate] Pre-fetching real Google Places for destination: "${dest}" with ${searchQueries.length} tailored priority queries...`);
 
-          const searchResults = await Promise.allSettled(
-            searchQueries.map((query) => this.placesService.search(query, 8)),
+          const searchResults = await mapConcurrent(
+            searchQueries,
+            3,
+            (query) => this.placesService.search(query, 8),
           );
 
           const groundedMap = new Map<number, typeof groundedPlaces[0]>();
@@ -560,6 +565,8 @@ export class AiTripPlannerService {
           this.logger.log(`[generate] Successfully grounded ${groundedPlaces.length} real places from Google Maps for "${dest}"`);
         } catch (groundErr: any) {
           this.logger.warn(`[generate] Pre-fetching grounded places failed: ${groundErr.message}. Continuing with fallback.`);
+        } finally {
+          timer.end('t_grounding');
         }
       }
 
@@ -572,8 +579,10 @@ export class AiTripPlannerService {
       }
 
       // 1. Gọi Groq
+      timer.start('t_groq_generation');
       const prompt = buildGenerateTripPrompt(dto, selectedPlaces, groundedPlaces);
       const raw = await this.groqService.jsonCompletion(prompt, 0.3);
+      timer.end('t_groq_generation');
 
       const days = raw['days'] as Array<{
         dayNumber: number;
@@ -597,6 +606,33 @@ export class AiTripPlannerService {
 
       // 2. Insert TripDay + TripPlace trong transaction
       await this.prisma.$transaction(async (tx) => {
+        timer.start('t_batch_place_resolution');
+        // Ưu tiên 3: Batch query PlaceCache cho tất cả các điểm trong plan để tránh N roundtrips vào DB
+        const allPlaceTerms: string[] = [];
+        for (const d of days) {
+          for (const p of d.places || []) {
+            const raw = (p.aiPlaceName ?? '').trim();
+            const norm = stripDiacritics(raw);
+            if (norm && norm.length >= 3) {
+              allPlaceTerms.push(norm);
+            }
+          }
+        }
+
+        const uniqueTerms = Array.from(new Set(allPlaceTerms));
+        let preloadedPlaceCaches: Array<{ id: number; name: string; types: string | null; searchText: string | null }> = [];
+        if (uniqueTerms.length > 0) {
+          preloadedPlaceCaches = await tx.placeCache.findMany({
+            where: {
+              businessStatus: { not: 'CLOSED_PERMANENTLY' },
+              OR: uniqueTerms.map((term) => ({ searchText: { contains: term } })),
+            },
+            select: { id: true, name: true, types: true, searchText: true },
+          });
+        }
+        timer.end('t_batch_place_resolution');
+
+        timer.start('t_db_save');
         const seenPlaceKeys = new Set<string>();
 
         for (const day of days) {
@@ -641,14 +677,12 @@ export class AiTripPlannerService {
 
               let matchedTypes: string | null = matchedPlace?.types ?? null;
 
-              // 2. Nếu chưa match trong grounded pool, query DB PlaceCache xem có sẵn không
+              // 2. Nếu chưa match trong grounded pool, tra cứu từ batch PlaceCache đã preload sẵn
               if (!placeCacheId && aiNorm.length >= 3) {
-                const dbMatch = await tx.placeCache.findFirst({
-                  where: {
-                    searchText: { contains: aiNorm },
-                    businessStatus: { not: 'CLOSED_PERMANENTLY' },
-                  },
-                  select: { id: true, name: true, types: true },
+                const dbMatch = preloadedPlaceCaches.find((cached) => {
+                  const sText = (cached.searchText ?? '').toLowerCase();
+                  const cNorm = stripDiacritics(cached.name ?? '');
+                  return sText.includes(aiNorm.toLowerCase()) || cNorm.includes(aiNorm) || aiNorm.includes(cNorm);
                 });
                 if (dbMatch) {
                   placeCacheId = dbMatch.id;
@@ -726,11 +760,13 @@ export class AiTripPlannerService {
           where: { id: tripId },
           data: { status: 'DRAFT' },
         });
+        timer.end('t_db_save');
       }, {
         maxWait: 15000,
         timeout: 60000,
       });
 
+      timer.logMetrics({ tripId, daysCount: days.length });
       this.logger.log(`[generate] Trip #${tripId} → DRAFT (${days.length} days, AI pipeline grounded with Google Places)`);
 
       // Log AI recommendation

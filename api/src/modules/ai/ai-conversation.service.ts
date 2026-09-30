@@ -11,6 +11,7 @@ import { Prisma } from '@prisma/client';
 import { GroqService, ChatMessage } from './groq.service';
 import { PlacesService } from '../places/places.service';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
+import { mapConcurrent, PipelineTimer } from './utils/concurrency.util';
 import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
 import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
 import { ApplyItineraryProposalDto } from './dto/apply-itinerary-proposal.dto';
@@ -480,8 +481,11 @@ export class AiConversationService {
       { role: 'user', content: userMessage },
     ];
 
-    const startTime = Date.now();
+    const timer = new PipelineTimer('TripEditChat', this.logger);
+
+    timer.start('t_groq_generation');
     const groqResponse = await this.groqService.chatCompletion(messages, { temperature: 0.4 });
+    timer.end('t_groq_generation');
 
     // 100% PREVIEW-FIRST: Chỉ tạo bản đề xuất (Proposal) hoặc danh sách phương án để user duyệt trước.
     // TUYỆT ĐỐI KHÔNG tự động ghi đè DB và KHÔNG trừ lượt khi user chưa bấm Áp dụng.
@@ -489,6 +493,7 @@ export class AiConversationService {
     let processedDayPlanOptions: any[] = [];
     let parsedItineraryProposal: any = null;
 
+    timer.start('t_json_validation');
     try {
       let jsonStr = '';
       const fenceMatch = groqResponse.content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
@@ -746,6 +751,8 @@ export class AiConversationService {
       }
     } catch (parseErr: any) {
       this.logger.warn(`[sendTripEditMessage] Không thể parse/cập nhật DB từ tin nhắn AI: ${parseErr.message}`);
+    } finally {
+      timer.end('t_json_validation');
     }
 
     // Trích xuất và đối chiếu các địa điểm gợi ý với Google Places thật
@@ -758,6 +765,7 @@ export class AiConversationService {
       formattedAddress?: string | null;
     }> = [];
 
+    timer.start('t_places_lookup');
     try {
       const tripDest = trip.title ? trip.title.replace(/^Chuyến đi\s*/i, '').trim() : 'Đà Lạt';
       const candidateNames: string[] = [];
@@ -804,7 +812,8 @@ export class AiConversationService {
         }
       }
 
-      for (const name of candidateNames.slice(0, 5)) {
+      const targetCandidates = candidateNames.slice(0, 5);
+      const searchResults = await mapConcurrent(targetCandidates, 3, async (name) => {
         // 1. Kiểm tra xem có trong trip hiện tại chưa
         const inTrip = trip.days.flatMap((d) => d.places).find((p) => {
           const pName = p.placeCache?.name || p.aiPlaceName || '';
@@ -815,36 +824,43 @@ export class AiConversationService {
         });
 
         if (inTrip?.placeCache?.googlePlaceId) {
-          suggestedPlaces.push({
+          return {
             placeCacheId: inTrip.placeCache.id,
             googlePlaceId: inTrip.placeCache.googlePlaceId,
             name: inTrip.placeCache.name,
-            rating: inTrip.placeCache.googleRating ? Number(inTrip.placeCache.googleRating) : 4.8,
             photoUrl: inTrip.placeCache.photos?.[0]?.url,
             formattedAddress: inTrip.placeCache.formattedAddress,
-          });
-        } else {
-          // 2. Tìm kiếm trên Google Places (có SWR cache trong PlacesService)
-          try {
-            const searchRes = await this.placesService.search(`${name} ${tripDest}`, 1);
-            if (searchRes && Array.isArray(searchRes.data) && searchRes.data.length > 0) {
-              const top = searchRes.data[0];
-              suggestedPlaces.push({
-                placeCacheId: top.id,
-                googlePlaceId: top.googlePlaceId,
-                name: top.name,
-                rating: top.googleRating ? Number(top.googleRating) : 4.8,
-                photoUrl: top.primaryPhoto?.url || top.photos?.[0]?.photoUrl,
-                formattedAddress: top.formattedAddress,
-              });
-            }
-          } catch (searchErr) {
-            this.logger.warn(`[sendTripEditMessage] Không thể tìm Google Place cho '${name}': ${searchErr}`);
+          };
+        }
+
+        // 2. Tìm kiếm trên Google Places (có SWR cache trong PlacesService)
+        try {
+          const searchRes = await this.placesService.search(`${name} ${tripDest}`, 1);
+          if (searchRes && Array.isArray(searchRes.data) && searchRes.data.length > 0) {
+            const top = searchRes.data[0];
+            return {
+              placeCacheId: top.id,
+              googlePlaceId: top.googlePlaceId,
+              name: top.name,
+              photoUrl: top.primaryPhoto?.url || top.photos?.[0]?.photoUrl,
+              formattedAddress: top.formattedAddress,
+            };
           }
+        } catch (searchErr) {
+          this.logger.warn(`[sendTripEditMessage] Không thể tìm Google Place cho '${name}': ${searchErr}`);
+        }
+        return null;
+      });
+
+      for (const res of searchResults) {
+        if (res.status === 'fulfilled' && res.value) {
+          suggestedPlaces.push(res.value);
         }
       }
     } catch (extractErr) {
       this.logger.warn(`[sendTripEditMessage] Lỗi trích xuất suggestedPlaces: ${extractErr}`);
+    } finally {
+      timer.end('t_places_lookup');
     }
 
     let cleanContent = groqResponse.content;
@@ -864,6 +880,8 @@ export class AiConversationService {
       }
     }
 
+    timer.logMetrics({ tripId, conversationId: conversation.id });
+
     return this.prisma.message.create({
       data: {
         conversationId: conversation.id,
@@ -876,7 +894,7 @@ export class AiConversationService {
         inputTokens: groqResponse.usage?.prompt_tokens,
         outputTokens: groqResponse.usage?.completion_tokens,
         model: groqResponse.model,
-        responseTime: Date.now() - startTime,
+        responseTime: timer.getTotalDuration(),
       },
     });
   }
@@ -1057,12 +1075,16 @@ export class AiConversationService {
       ? { interests: user.interests ?? [], travelStyles: user.travelStyles ?? [] }
       : undefined;
 
+    const timer = new PipelineTimer('FreeChat', this.logger);
+
     // Step 1: Phân tích intent (dùng chatCompletion để lấy usage token)
-    const intentStartTime = Date.now();
+    timer.start('t_intent');
     const intentResponse = await this.groqService.chatCompletion(
       buildIntentAnalysisPrompt(chatHistory, userMessage),
       { temperature: 0.3, jsonMode: true, maxTokens: 600 },
     );
+    timer.end('t_intent');
+
     const intentRaw = this.groqService.parseJsonResponse(intentResponse.content);
     const intent = intentRaw as {
       isOffTopic?: boolean;
@@ -1077,7 +1099,7 @@ export class AiConversationService {
 
     // Task 1.6: Topic Guardrail & Early Cutoff (ngắt sớm khi hỏi ngoài lề)
     if (intent.isOffTopic) {
-      const offTopicResponseTime = Date.now() - intentStartTime;
+      timer.logMetrics({ conversationId: conversation.id, offTopic: true });
       return this.prisma.message.create({
         data: {
           conversationId: conversation.id,
@@ -1087,7 +1109,7 @@ export class AiConversationService {
           model: 'rule-guardrail',
           inputTokens: totalInputTokens,
           outputTokens: totalOutputTokens,
-          responseTime: offTopicResponseTime,
+          responseTime: timer.getTotalDuration(),
         },
       });
     }
@@ -1095,15 +1117,16 @@ export class AiConversationService {
     let realPlaces: Array<{ id: number; googlePlaceId: string; name: string; types: string | null; googleRating: any; formattedAddress: string }> = [];
     let aiContent: string;
     let model = '';
-    let responseTimeMs = 0;
 
     if (intent.needsPlaces && intent.queries && intent.queries.length > 0) {
-      // Step 1.5: Tìm địa điểm thật qua Google Places (qua PlacesService đã có SWR cache)
-      const searchResults = await Promise.allSettled(
-        intent.queries.map((q) =>
-          this.placesService.search(q, 4),
-        ),
+      // Step 1.5: Tìm địa điểm thật qua Google Places có giới hạn song song 3 truy vấn
+      timer.start('t_places_lookup');
+      const searchResults = await mapConcurrent(
+        intent.queries,
+        3,
+        (q) => this.placesService.search(q, 4),
       );
+      timer.end('t_places_lookup');
 
       // Gom kết quả, dedup by id, lấy tối đa 8
       const placeMap = new Map<number, typeof realPlaces[0]>();
@@ -1118,26 +1141,30 @@ export class AiConversationService {
       realPlaces = Array.from(placeMap.values()).slice(0, 8);
 
       // Step 2: Viết response với địa điểm thật (Task 1.4: maxTokens: 800)
+      timer.start('t_groq_generation');
       const groqResponse = await this.groqService.chatCompletion(
         buildFreeChatWithPlacesPrompt(chatHistory, userMessage, realPlaces, userPreferences),
         { temperature: 0.7, maxTokens: 800 },
       );
+      timer.end('t_groq_generation');
+
       aiContent = groqResponse.content;
       totalInputTokens += groqResponse.usage.prompt_tokens;
       totalOutputTokens += groqResponse.usage.completion_tokens;
       model = groqResponse.model;
-      responseTimeMs = groqResponse.responseTimeMs + intentResponse.responseTimeMs;
     } else {
       // Fallback: trả lời trực tiếp (Task 1.4: maxTokens: 800)
+      timer.start('t_groq_generation');
       const groqResponse = await this.groqService.chatCompletion(
         buildDirectAnswerPrompt(chatHistory, userMessage, userPreferences),
         { temperature: 0.7, maxTokens: 800 },
       );
+      timer.end('t_groq_generation');
+
       aiContent = groqResponse.content;
       totalInputTokens += groqResponse.usage.prompt_tokens;
       totalOutputTokens += groqResponse.usage.completion_tokens;
       model = groqResponse.model;
-      responseTimeMs = groqResponse.responseTimeMs + intentResponse.responseTimeMs;
     }
 
     // suggestedPlaces lấy từ Google Places thật, kèm rating nội bộ WEGO và ảnh
@@ -1155,6 +1182,7 @@ export class AiConversationService {
       const placeCacheIds = realPlaces.map((p) => p.id);
 
       // Batch query WEGO reviews và ảnh cho các địa điểm được gợi ý
+      timer.start('t_reviews_batch');
       const [reviewsData, photosData] = await Promise.all([
         this.prisma.placeReview.groupBy({
           by: ['placeCacheId'],
@@ -1172,6 +1200,7 @@ export class AiConversationService {
           orderBy: [{ isPrimary: 'desc' }, { id: 'asc' }],
         }),
       ]);
+      timer.end('t_reviews_batch');
 
       const reviewMap = new Map<number, { wegoRating: number | null; wegoReviewCount: number }>();
       for (const r of reviewsData) {
@@ -1202,6 +1231,8 @@ export class AiConversationService {
       });
     }
 
+    timer.logMetrics({ conversationId: conversation.id, needsPlaces: intent.needsPlaces });
+
     return this.prisma.message.create({
       data: {
         conversationId: conversation.id,
@@ -1211,7 +1242,7 @@ export class AiConversationService {
         inputTokens: totalInputTokens,
         outputTokens: totalOutputTokens,
         model,
-        responseTime: responseTimeMs,
+        responseTime: timer.getTotalDuration(),
       },
     });
   }
