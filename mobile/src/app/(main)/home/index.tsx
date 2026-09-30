@@ -22,7 +22,7 @@ import { placesApi } from '@/features/places/api/places.api';
 import { communityApi } from '@/features/community/api/community.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { CommunityPostSummary, DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
-import { DISCOVERY_CATEGORIES, EXPERIENCE_CATEGORIES, EXPERIENCE_CITIES } from './data';
+import { DISCOVERY_CATEGORIES, EXPERIENCE_CATEGORIES, EXPERIENCE_CITIES, FALLBACK_EXPERIENCES } from './data';
 
 export default function HomeScreen() {
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
@@ -30,7 +30,7 @@ export default function HomeScreen() {
   const [activeCategory, setActiveCategory] = useState('all');
 
   // Trải nghiệm địa phương ("Ăn gì, chơi đâu?")
-  const [experiences, setExperiences] = useState<ExperienceActivityItem[]>([]);
+  const [experiences, setExperiences] = useState<ExperienceActivityItem[]>(FALLBACK_EXPERIENCES as any);
   const [isExperiencesStale, setIsExperiencesStale] = useState(false);
   const [activeExpCity, setActiveExpCity] = useState('all');
   const [activeExpCategory, setActiveExpCategory] = useState('all');
@@ -55,7 +55,7 @@ export default function HomeScreen() {
       setDiscoveryPlaces(discoveryRes?.data || []);
       setIsDiscoveryStale(discoveryRes?.isStale || false);
 
-      setExperiences(expRes?.data || []);
+      setExperiences(expRes?.data && expRes.data.length > 0 ? expRes.data : (FALLBACK_EXPERIENCES as any));
       setIsExperiencesStale(expRes?.isStale || false);
 
       setCommunityPosts(Array.isArray(postsRes?.data) ? postsRes.data : []);
@@ -318,9 +318,8 @@ export default function HomeScreen() {
             )}
 
             {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops (Danh sách dọc, thẻ ngang) */}
-            {experiences.length > 0 && (
-              <View style={styles.section}>
-                <View style={styles.discoveryHeader}>
+            <View style={styles.section}>
+              <View style={styles.discoveryHeader}>
                   <View>
                     <View style={styles.subTitleRow}>
                       <Text style={styles.expSubTitle}>TRẢI NGHIỆM ĐỊA PHƯƠNG</Text>
@@ -523,7 +522,6 @@ export default function HomeScreen() {
                   </View>
                 )}
               </View>
-            )}
 
             {/* Community Plans - Redesigned Cards */}
             <View style={styles.section}>
