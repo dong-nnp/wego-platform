@@ -15,10 +15,12 @@ export const DISCOVERY_CATEGORIES: HomeCategoryOption[] = [
 export const EXPERIENCE_CATEGORIES: HomeCategoryOption[] = [
   { id: 'all', label: 'Tất cả', icon: 'sparkles-outline' },
   { id: 'workshop', label: 'Workshop', icon: 'color-palette-outline' },
-  { id: 'photobooth', label: 'Photobooth', icon: 'camera-outline' },
-  { id: 'cooking', label: 'Ẩm thực', icon: 'restaurant-outline' },
-  { id: 'outdoor', label: 'Ngoài trời', icon: 'bicycle-outline' },
   { id: 'craft', label: 'Thủ công', icon: 'cut-outline' },
+  { id: 'art', label: 'Nghệ thuật', icon: 'brush-outline' },
+  { id: 'sport', label: 'Vận động', icon: 'bicycle-outline' },
+  { id: 'cooking', label: 'Ẩm thực', icon: 'restaurant-outline' },
+  { id: 'outdoor', label: 'Ngoài trời', icon: 'leaf-outline' },
+  { id: 'photobooth', label: 'Photobooth', icon: 'camera-outline' },
 ];
 
 export const EXPERIENCE_CITIES = [

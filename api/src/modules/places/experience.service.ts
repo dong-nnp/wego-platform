@@ -13,9 +13,19 @@ import {
 } from './dto/experience.dto';
 import type { NormalizedSource } from './discovery.service';
 
+export type ExperienceCategory =
+  | 'workshop'
+  | 'craft'
+  | 'art'
+  | 'cooking'
+  | 'sport'
+  | 'outdoor'
+  | 'photobooth'
+  | string;
+
 export interface AIExperienceCandidate {
   activityTitle: string;
-  category: 'workshop' | 'photobooth' | 'cooking' | 'outdoor' | 'craft';
+  category: ExperienceCategory;
   venueName: string;
   city: string;
   district?: string;
@@ -25,6 +35,66 @@ export interface AIExperienceCandidate {
   reason: string;
   sourceIds: string[];
 }
+
+/**
+ * Bộ mẫu truy vấn ngắn được phân nhóm theo từng thể loại và gán theo từng thành phố.
+ * Luân phiên xoay vòng qua các tuần để dữ liệu luôn phong phú, không lặp lại.
+ */
+export const EXPERIENCE_QUERY_GROUPS = {
+  // 1. Khám phá rộng: Phát hiện trend và các hoạt động mới lạ chưa có trong danh sách
+  openDiscovery: [
+    (city: string, year: number) => `hoạt động trải nghiệm mới ${city} ${year}`,
+    (city: string, year: number) => `workshop cuối tuần ${city} ${year}`,
+  ],
+
+  // 2. Thủ công & sáng tạo
+  craft: [
+    (city: string) => `workshop làm gốm ${city}`,
+    (city: string) => `workshop hạt nhựa ủi ${city}`,
+    (city: string) => `workshop làm nến thơm nước hoa ${city}`,
+    (city: string) => `workshop làm trang sức vòng tay ${city}`,
+    (city: string) => `workshop móc len thêu punch needle ${city}`,
+    (city: string) => `workshop làm đồ da tufting ${city}`,
+    (city: string) => `workshop cắm hoa terrarium ${city}`,
+  ],
+
+  // 3. Nghệ thuật & chụp ảnh
+  art: [
+    (city: string) => `workshop vẽ tranh ${city}`,
+    (city: string) => `quán tô tượng ${city}`,
+    (city: string) => `photobooth ${city}`,
+    (city: string) => `trải nghiệm cổ phục chụp ảnh ${city}`,
+    (city: string) => `đêm nhạc acoustic ${city}`,
+    (city: string, year: number, month: number) => `triển lãm nghệ thuật ${city} ${month} ${year}`,
+  ],
+
+  // 4. Ăn uống & tự tay chế biến
+  cooking: [
+    (city: string) => `workshop làm bánh ${city}`,
+    (city: string) => `lớp học nấu ăn ${city}`,
+    (city: string) => `workshop pha cà phê ${city}`,
+    (city: string) => `trải nghiệm thưởng trà ${city}`,
+    (city: string) => `chợ đêm ẩm thực ${city}`,
+    (city: string) => `món ngon địa phương ${city}`,
+  ],
+
+  // 5. Vui chơi & vận động
+  sport: [
+    (city: string) => `board game cafe ${city}`,
+    (city: string) => `escape room ${city}`,
+    (city: string) => `trải nghiệm bắn cung ${city}`,
+    (city: string) => `leo núi trong nhà ${city}`,
+    (city: string) => `sân trượt băng patin ${city}`,
+    (city: string) => `chèo SUP kayak ${city}`,
+  ],
+
+  // 6. Thiên nhiên & dã ngoại
+  nature: [
+    (city: string) => `nông trại trải nghiệm ${city}`,
+    (city: string) => `trải nghiệm hái trái cây ${city}`,
+    (city: string) => `địa điểm picnic cắm trại ${city}`,
+  ],
+};
 
 export interface VerifiedExperienceCandidate extends AIExperienceCandidate {
   googlePlaceId: string;
@@ -175,14 +245,58 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async fetchRecentExperienceContent(): Promise<NormalizedSource[]> {
-    const currentYear = new Date().getFullYear();
-    const queries = [
-      `workshop trải nghiệm sáng tạo hạt nhựa ủi làm gốm làm nến TPHCM Hà Nội ${currentYear}`,
-      `quán cafe chụp photobooth tự chụp studio Hàn Quốc hot gần đây`,
-      `lớp học nấu ăn làm bánh cà phê đặc sản cuối tuần`,
-      `hoạt động vui chơi trải nghiệm ngoài trời chèo SUP bắn cung`,
+  /**
+   * Chọn bộ truy vấn ngắn theo từng thành phố và luân phiên theo nhóm qua các tuần:
+   * 1. Luôn giữ 1-2 truy vấn rộng ("hoạt động trải nghiệm mới", "workshop cuối tuần") để AI tự do phát hiện các ý tưởng mới lạ.
+   * 2. Tách truy vấn ngắn và tìm riêng từng thành phố (TP.HCM, Hà Nội, Đà Lạt, Đà Nẵng).
+   * 3. Luân phiên các nhóm chuyên sâu (thủ công, nghệ thuật, ăn uống, vận động, thiên nhiên) qua từng tuần.
+   */
+  selectRotatedQueries(): string[] {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+    // Dựa vào tuần hiện tại để xoay vòng danh sách
+    const weekIndex = Math.floor(now.getTime() / (7 * 24 * 60 * 60 * 1000));
+
+    const cities = ['TP.HCM', 'Hà Nội', 'Đà Lạt', 'Đà Nẵng'];
+    const selectedQueries: string[] = [];
+
+    // 1. Luôn giữ 1-2 truy vấn rộng để khám phá ý tưởng mới lạ chưa có trong danh sách
+    const openCity1 = cities[weekIndex % 2]; // Tuần này TP.HCM, tuần sau Hà Nội
+    const openCity2 = cities[(weekIndex + 1) % 2];
+    selectedQueries.push(
+      EXPERIENCE_QUERY_GROUPS.openDiscovery[0](openCity1, currentYear),
+      EXPERIENCE_QUERY_GROUPS.openDiscovery[1](openCity2, currentYear),
+    );
+
+    // 2. Chọn luân phiên các nhóm chuyên biệt theo từng thành phố
+    const specificGroups: Array<keyof typeof EXPERIENCE_QUERY_GROUPS> = [
+      'craft',
+      'art',
+      'cooking',
+      'sport',
+      'nature',
     ];
+
+    cities.forEach((city, cityIdx) => {
+      const groupKey = specificGroups[(weekIndex + cityIdx) % specificGroups.length];
+      const templates = EXPERIENCE_QUERY_GROUPS[groupKey];
+      const templateFn = templates[(weekIndex + cityIdx) % templates.length];
+      if (typeof templateFn === 'function') {
+        selectedQueries.push(templateFn(city, currentYear, currentMonth));
+      }
+    });
+
+    this.logger.log(
+      `[Query Rotation] Tuần ${weekIndex}: Đã phân bổ ${selectedQueries.length} truy vấn theo từng thành phố:\n` +
+        selectedQueries.map((q) => `  - "${q}"`).join('\n'),
+    );
+
+    return selectedQueries;
+  }
+
+  async fetchRecentExperienceContent(): Promise<NormalizedSource[]> {
+    const queries = this.selectRotatedQueries();
 
     const results: NormalizedSource[] = [];
     let idCounter = 1;
@@ -232,21 +346,33 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
       snippet: s.snippet,
     }));
 
-    const systemPrompt = `Bạn là chuyên gia phân tích hoạt động trải nghiệm văn hóa, ẩm thực, workshop và vui chơi giải trí bản địa tại Việt Nam cho nền tảng WEGO.
-Nhiệm vụ: Đọc kỹ các nguồn bài viết được cung cấp và trích xuất danh sách 15 đến 20 hoạt động trải nghiệm thực tế cụ thể ("Ăn gì, chơi đâu?").
+    const systemPrompt = `Bạn là chuyên gia phân tích hoạt động trải nghiệm văn hóa, thủ công, ẩm thực, vận động và giải trí bản địa tại Việt Nam cho nền tảng WEGO.
+Nhiệm vụ: Đọc kỹ các bài viết/thông báo được cung cấp và trích xuất danh sách 15 đến 20 hoạt động trải nghiệm thực tế cụ thể ("Ăn gì, chơi đâu?").
 
 QUY TẮC BẮT BUỘC:
-1. Mỗi mục PHẢI là một HOẠT ĐỘNG CỤ THỂ (activityTitle) gắn liền với CƠ SỞ/QUÁN TỔ CHỨC CỤ THỂ (venueName).
+1. Mỗi mục PHẢI là một HOẠT ĐỘNG CỤ THỂ (activityTitle) gắn liền với CƠ SỞ/QUÁN/STUDIO TỔ CHỨC CỤ THỂ (venueName).
    Ví dụ:
-   - activityTitle: "Làm móc khóa hạt nhựa ủi Perler Beads" -> venueName: "Tiệm Cà Phê Họa Sĩ"
-   - activityTitle: "Tự xoay gốm thủ công phong cách mộc" -> venueName: "Vườn Gốm May"
-   - activityTitle: "Chụp ảnh photobooth concept Hàn Quốc 4 góc" -> venueName: "Life Four Cuts"
-   - activityTitle: "Workshop pha chế cà phê trứng truyền thống" -> venueName: "Cà phê Giảng"
-   - activityTitle: "Chèo SUP ngắm hoàng hôn trên sông Sài Gòn" -> venueName: "Saigon Watersports Club"
-2. Phân loại 'category' CHỈ thuộc: 'workshop', 'photobooth', 'cooking', 'outdoor', 'craft'.
-3. Phải xác định rõ 'city' là Tỉnh/Thành phố (ví dụ: "Hồ Chí Minh", "Hà Nội", "Đà Lạt", "Đà Nẵng") và 'district' nếu có.
-4. Trích xuất 'priceRange' và 'duration' nếu có trong bài, hoặc ước tính hợp lý.
-5. 'badge': Đặt nhãn hấp dẫn (ví dụ: "Workshop hot", "Trải nghiệm mới", "Phù hợp cặp đôi", "Thư giãn cuối tuần").
+   - activityTitle: "Làm móc khóa hạt nhựa ủi Perler Beads" -> venueName: "Tiệm Cà Phê Họa Sĩ" (craft)
+   - activityTitle: "Workshop thêu len xù Punch Needle" -> venueName: "Tiệm Len May Mắn" (craft)
+   - activityTitle: "Workshop làm đồ da thủ công & Tufting súng len" -> venueName: "Craft Lab Studio" (craft)
+   - activityTitle: "Tự xoay gốm thủ công mộc mạc" -> venueName: "Vườn Gốm Bát Tràng" (craft)
+   - activityTitle: "Chụp ảnh photobooth concept Hàn Quốc" -> venueName: "Life Four Cuts" (photobooth)
+   - activityTitle: "Trải nghiệm bắn cung thể thao trong nhà" -> venueName: "Archery Club" (sport)
+   - activityTitle: "Chèo SUP đón bình minh trên sông" -> venueName: "Saigon Watersports Club" (sport/outdoor)
+   - activityTitle: "Workshop pha chế cà phê & làm bánh ngọt" -> venueName: "Cà phê Giảng" (cooking)
+   - activityTitle: "Trải nghiệm thưởng trà đạo & bánh wagashi" -> venueName: "Hiên Trà Trường Xuân" (cooking)
+   - activityTitle: "Tham quan nông trại hái dâu tây hữu cơ" -> venueName: "Vườn Dâu Biofresh" (nature/outdoor)
+2. Phân loại 'category' CHỈ thuộc một trong các nhóm sau:
+   - 'craft': Thủ công, sáng tạo (làm gốm, hạt nhựa ủi, nến thơm, trang sức, móc len, đồ da, tufting, terrarium...)
+   - 'art': Nghệ thuật, chụp ảnh (vẽ tranh, tô tượng, photobooth, cổ phục, acoustic, triển lãm...)
+   - 'cooking': Ăn uống, tự chế biến (làm bánh, nấu ăn, pha cà phê, thưởng trà, ẩm thực...)
+   - 'sport': Vui chơi, vận động (board game, escape room, bắn cung, leo núi, trượt băng, patin, chèo SUP kayak...)
+   - 'outdoor': Hoạt động ngoài trời, dã ngoại
+   - 'photobooth': Chụp ảnh photobooth lấy liền
+   - 'workshop': Các workshop trải nghiệm chung khác
+3. Phải xác định rõ 'city' là Tỉnh/Thành phố (ví dụ: "Hồ Chí Minh", "Hà Nội", "Đà Lạt", "Đà Nẵng") và 'district' (quận/huyện) nếu bài viết có nhắc.
+4. Trích xuất 'priceRange' (ví dụ: "80.000đ - 150.000đ") và 'duration' (ví dụ: "1 - 2 giờ") nếu có, hoặc ước tính hợp lý.
+5. 'badge': Đặt nhãn thu hút (ví dụ: "Workshop hot", "Trải nghiệm mới", "Phù hợp cặp đôi", "Thư giãn cuối tuần").
 6. 'sourceIds': Chỉ dùng sourceId từ dữ liệu cung cấp.
 
 Trả về định dạng JSON thuần (mảng các object):
@@ -259,8 +385,8 @@ Trả về định dạng JSON thuần (mảng các object):
     "district": "Quận 3",
     "priceRange": "80.000đ - 150.000đ",
     "duration": "1 - 2 giờ",
-    "badge": "Trải nghiệm hot",
-    "reason": "Hoạt động sáng tạo màu sắc thư giãn cực kỳ được yêu thích cho nhóm bạn và gia đình.",
+    "badge": "Trải nghiệm mới",
+    "reason": "Hoạt động sáng tạo hạt nhựa ủi thư giãn cực kỳ được yêu thích cho giới trẻ và gia đình.",
     "sourceIds": ["exp_src_1"]
   }
 ]`;
@@ -300,6 +426,15 @@ Trả về định dạng JSON thuần (mảng các object):
     sourcesMap: Map<string, NormalizedSource>,
   ): AIExperienceCandidate[] {
     const validated: AIExperienceCandidate[] = [];
+    const validCategories = [
+      'workshop',
+      'craft',
+      'art',
+      'cooking',
+      'sport',
+      'outdoor',
+      'photobooth',
+    ];
 
     for (const item of candidates) {
       if (!item.activityTitle || !item.venueName || !item.city) continue;
@@ -309,9 +444,7 @@ Trả về định dạng JSON thuần (mảng các object):
 
       validated.push({
         ...item,
-        category: ['workshop', 'photobooth', 'cooking', 'outdoor', 'craft'].includes(item.category)
-          ? item.category
-          : 'workshop',
+        category: validCategories.includes(item.category) ? item.category : 'workshop',
         sourceIds: validSources,
       });
     }
@@ -500,6 +633,42 @@ Trả về định dạng JSON thuần (mảng các object):
         url: 'https://znews.vn/workshop-lam-nen-thom-va-nuoc-hoa-da-lat',
         title: 'Workshop làm nến thơm tinh dầu hoa thông tại Đà Lạt',
         snippet: 'Tự pha chế mùi hương đặc trưng của cao nguyên với tinh dầu thông, hoa oải hương và sáp ong tự nhiên trong không gian ấm cúng.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_7',
+        url: 'https://kenh14.vn/workshop-tufting-ban-len-tham-va-do-da-ha-noi',
+        title: 'Workshop Tufting bắn súng len làm thảm và đồ da thủ công tại Hà Nội',
+        snippet: 'Trải nghiệm tự cầm máy tufting dệt nên những chiếc thảm len rực rỡ và tự khâu ví da mini độc đáo.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_8',
+        url: 'https://znews.vn/trai-nghiem-ban-cung-the-thao-trong-nha-tphcm',
+        title: 'Trải nghiệm bắn cung thể thao trong nhà xả stress cực đỉnh tại TP.HCM',
+        snippet: 'Câu lạc bộ bắn cung trang bị bia tiêu chuẩn, đồ bảo hộ và người hướng dẫn tư thế bắn cung chuẩn Olympic cho người mới.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_9',
+        url: 'https://vnexpress.net/thuong-tra-dao-va-lam-banh-wagashi-ha-noi',
+        title: 'Không gian tĩnh lặng thưởng trà cổ thụ và tự tay nặn bánh Wagashi',
+        snippet: 'Khóa học ngắn thưởng ngoạn nghệ thuật trà Việt Nam kết hợp tự tạo hình bánh hoa ngọt ngào thanh tao.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_10',
+        url: 'https://thanhnien.vn/hai-dau-tay-va-picnic-cam-trai-da-lat',
+        title: 'Trải nghiệm hái dâu tây hữu cơ và cắm trại dã ngoại ven hồ tại Đà Lạt',
+        snippet: 'Nông trại sinh thái cho du khách tự tay thu hoạch dâu tươi ngon và tổ chức tiệc trà picnic giữa thiên nhiên thơ mộng.',
         publishedDate: now,
         dateLabel: 'Mới đây',
         isRecent: true,
