@@ -614,10 +614,12 @@ export class AiConversationService {
               });
             }
 
+            const matchingTripDay = trip.days.find((d) => d.dayNumber === day.dayNumber);
             normalizedDays.push({
               dayNumber: day.dayNumber,
               title: day.title || `Ngày ${day.dayNumber}`,
               dayStartTime: day.dayStartTime,
+              baseDayVersion: matchingTripDay?.updatedAt?.toISOString() || null,
               places: normalizedPlaces,
             });
           }
@@ -1743,6 +1745,19 @@ export class AiConversationService {
           throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI.');
         }
 
+        // Kiểm tra phiên bản Ngày mục tiêu (baseDayVersion) atomic trong transaction
+        if (targetOption.baseDayVersion) {
+          const freshDay = await tx.tripDay.findUniqueOrThrow({
+            where: { id: targetDay.id },
+            select: { updatedAt: true },
+          });
+          if (freshDay.updatedAt.toISOString() !== targetOption.baseDayVersion) {
+            throw new ConflictException(
+              `Ngày ${targetOption.dayNumber} đã có chỉnh sửa mới kể từ lúc tạo phương án. Vui lòng xem lại trước khi thay thế.`,
+            );
+          }
+        }
+
         // Xóa các địa điểm cũ của riêng ngày đó
         await tx.tripPlace.deleteMany({
           where: { tripDayId: targetDay.id },
@@ -1962,15 +1977,6 @@ export class AiConversationService {
       );
     }
 
-    const hasNewerModifications =
-      trip.days.some((d) => d.updatedAt.getTime() > message.createdAt.getTime() + 1000) ||
-      trip.updatedAt.getTime() > message.createdAt.getTime() + 1000;
-    if (hasNewerModifications) {
-      throw new ConflictException(
-        'Lịch trình chuyến đi đã có thay đổi mới kể từ khi tạo đề xuất này. Vui lòng kiểm tra lại trước khi áp dụng.',
-      );
-    }
-
     // 4. Chuẩn bị Snapshot toàn bộ chuyến đi trước khi sửa (để hoàn tác)
     const fullTripSnapshot = trip.days.map((day) => ({
       dayNumber: day.dayNumber,
@@ -2003,6 +2009,23 @@ export class AiConversationService {
 
         if (currentTrip.usedAIEditCount >= currentTrip.freeAIEditLimit) {
           throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI. Vui lòng quy đổi thêm lượt.');
+        }
+
+        // Kiểm tra phiên bản từng ngày (baseDayVersion) atomic ngay trong transaction
+        const currentDays = await tx.tripDay.findMany({
+          where: { tripId },
+          select: { id: true, dayNumber: true, updatedAt: true },
+        });
+
+        for (const pDay of proposal.days) {
+          const matchedCurrent = currentDays.find((cd) => cd.dayNumber === pDay.dayNumber);
+          if (matchedCurrent && pDay.baseDayVersion) {
+            if (matchedCurrent.updatedAt.toISOString() !== pDay.baseDayVersion) {
+              throw new ConflictException(
+                `Ngày ${pDay.dayNumber} đã có chỉnh sửa mới kể từ lúc tạo đề xuất. Vui lòng kiểm tra lại trước khi áp dụng.`,
+              );
+            }
+          }
         }
 
         // Increment quota atomic

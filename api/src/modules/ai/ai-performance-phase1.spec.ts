@@ -66,6 +66,96 @@ describe('Giai đoạn 1 - Kiểm thử các tình huống thực tế theo yêu
       let matched = allKnownPlaces.find((kp) => kp.googlePlaceId === placeInput.googlePlaceId);
       expect(matched?.id).toBe(201); // Đúng theo ID, không bị override bởi tên
     });
+
+    it('từ chối fallback sang tên nếu AI trả ID không thuộc whitelist ứng viên', () => {
+      const allKnownPlaces = [
+        { id: 301, googlePlaceId: 'known_01', name: 'Quán Thật', formattedAddress: 'Đà Lạt', types: 'food' },
+      ];
+
+      const placeInput = {
+        aiPlaceName: 'Quán Thật',
+        googlePlaceId: 'hallucinated_invalid_id_999', // ID bịa, không thuộc whitelist
+      };
+
+      let matchedPlace: any = undefined;
+      let isIdInvalid = false;
+      const matchByGoogleId = allKnownPlaces.find((kp) => kp.googlePlaceId === placeInput.googlePlaceId);
+      if (!matchByGoogleId) {
+        // ID không thuộc whitelist -> đánh dấu không hợp lệ, CHẶN fallback sang tên
+        isIdInvalid = true;
+      } else {
+        matchedPlace = matchByGoogleId;
+      }
+
+      let isVerified = !!matchedPlace;
+      let placeCacheId = matchedPlace ? matchedPlace.id : null;
+
+      expect(isIdInvalid).toBe(true);
+      expect(matchedPlace).toBeUndefined();
+      expect(isVerified).toBe(false);
+      expect(placeCacheId).toBeNull();
+    });
+
+    it('từ chối fallback sang tên nếu AI trả 2 ID mâu thuẫn nhau (placeCacheId != googlePlaceId)', () => {
+      const allKnownPlaces = [
+        { id: 401, googlePlaceId: 'gp_401', name: 'Quán A', formattedAddress: 'Đà Lạt', types: 'food' },
+        { id: 402, googlePlaceId: 'gp_402', name: 'Quán B', formattedAddress: 'Đà Lạt', types: 'food' },
+      ];
+
+      const placeInput = {
+        aiPlaceName: 'Quán A',
+        placeCacheId: 401,
+        googlePlaceId: 'gp_402', // Mâu thuẫn: trỏ vào 2 quán khác nhau!
+      };
+
+      const matchById = allKnownPlaces.find((kp) => kp.id === placeInput.placeCacheId);
+      const matchByGoogleId = allKnownPlaces.find((kp) => kp.googlePlaceId === placeInput.googlePlaceId);
+
+      let isContradictory = false;
+      let matchedPlace: any = undefined;
+
+      if (matchById && matchByGoogleId && matchById.id !== matchByGoogleId.id) {
+        isContradictory = true;
+      } else {
+        matchedPlace = matchById || matchByGoogleId;
+      }
+
+      expect(isContradictory).toBe(true);
+      expect(matchedPlace).toBeUndefined(); // Không tự ý gán hay fallback sang tên
+    });
+
+    it('để isVerified=false khi có nhiều chi nhánh cùng tên không phân biệt được địa chỉ cụ thể', () => {
+      const allKnownPlaces = [
+        { id: 501, googlePlaceId: 'gp_501', name: 'The Coffee House', formattedAddress: '15 Nguyễn Thị Minh Khai, Đà Lạt', types: 'cafe' },
+        { id: 502, googlePlaceId: 'gp_502', name: 'The Coffee House', formattedAddress: '24 Phan Đình Phùng, Đà Lạt', types: 'cafe' },
+      ];
+
+      const placeInput = {
+        aiPlaceName: 'The Coffee House',
+        aiDescription: 'Uống cafe sáng thư giãn ngắm phố núi', // Không đề cập đường nào
+      };
+
+      const aiNorm = stripDiacritics(placeInput.aiPlaceName);
+      const nameMatches = allKnownPlaces.filter((kp) => {
+        const kpNorm = stripDiacritics(kp.name ?? '').trim();
+        return kpNorm === aiNorm;
+      });
+
+      expect(nameMatches).toHaveLength(2); // 2 chi nhánh
+
+      // Thử phân biệt qua địa chỉ
+      const placeContext = stripDiacritics(placeInput.aiDescription).toLowerCase();
+      const filtered = nameMatches.filter((kp) => {
+        const addr = stripDiacritics(kp.formattedAddress ?? '').toLowerCase();
+        const streetPart = addr.split(',')[0]?.trim() || '';
+        return streetPart.length >= 3 && placeContext.includes(streetPart);
+      });
+
+      let matchedPlace = filtered.length === 1 ? filtered[0] : undefined;
+
+      // Không thể đoán mò chi nhánh nào -> bắt buộc để undefined, isVerified=false
+      expect(matchedPlace).toBeUndefined();
+    });
   });
 
   describe('Tình huống 2: Một truy vấn địa điểm thất bại', () => {
@@ -152,34 +242,60 @@ describe('Giai đoạn 1 - Kiểm thử các tình huống thực tế theo yêu
   });
 
   describe('Tình huống 4: Sửa lịch trình sau khi nhận phương án -> phát hiện xung đột', () => {
-    it('phát hiện ngày hoặc trip đã bị sửa sau khi tạo proposal và từ chối áp dụng (ConflictException)', () => {
-      const messageCreatedAt = new Date('2026-09-30T10:00:00.000Z');
-
-      // Giả lập lịch trình bị sửa lúc 10:05 (sau messageCreatedAt 5 phút)
-      const trip = {
-        updatedAt: new Date('2026-09-30T10:05:00.000Z'),
+    it('kiểm tra baseDayVersion atomic trong transaction và ném ConflictException nếu ngày đó bị sửa', () => {
+      // Giả lập proposal được tạo với Ngày 2 có baseDayVersion lúc 09:00:00
+      const proposal = {
         days: [
-          { dayNumber: 1, updatedAt: new Date('2026-09-30T09:50:00.000Z') },
-          { dayNumber: 2, updatedAt: new Date('2026-09-30T10:05:00.000Z') }, // Ngày 2 bị sửa
+          { dayNumber: 1, baseDayVersion: '2026-09-30T09:00:00.000Z' },
+          { dayNumber: 2, baseDayVersion: '2026-09-30T09:00:00.000Z' },
         ],
       };
 
-      const hasNewerModifications =
-        trip.days.some((d) => d.updatedAt.getTime() > messageCreatedAt.getTime() + 1000) ||
-        trip.updatedAt.getTime() > messageCreatedAt.getTime() + 1000;
+      // Giả lập trong DB, Ngày 2 vừa được sửa lúc 09:05:00 (baseDayVersion bị lệch)
+      const currentDaysInTx = [
+        { dayNumber: 1, updatedAt: new Date('2026-09-30T09:00:00.000Z') },
+        { dayNumber: 2, updatedAt: new Date('2026-09-30T09:05:00.000Z') },
+      ];
 
-      expect(hasNewerModifications).toBe(true);
-
-      const applyAction = () => {
-        if (hasNewerModifications) {
-          throw new ConflictException(
-            'Lịch trình chuyến đi đã có thay đổi mới kể từ khi tạo đề xuất này. Vui lòng kiểm tra lại trước khi áp dụng.',
-          );
+      const checkVersionInTx = () => {
+        for (const pDay of proposal.days) {
+          const matchedCurrent = currentDaysInTx.find((cd) => cd.dayNumber === pDay.dayNumber);
+          if (matchedCurrent && pDay.baseDayVersion) {
+            if (matchedCurrent.updatedAt.toISOString() !== pDay.baseDayVersion) {
+              throw new ConflictException(
+                `Ngày ${pDay.dayNumber} đã có chỉnh sửa mới kể từ lúc tạo đề xuất. Vui lòng kiểm tra lại trước khi áp dụng.`,
+              );
+            }
+          }
         }
       };
 
-      expect(applyAction).toThrow(ConflictException);
-      expect(applyAction).toThrow('Lịch trình chuyến đi đã có thay đổi mới');
+      expect(checkVersionInTx).toThrow(ConflictException);
+      expect(checkVersionInTx).toThrow('Ngày 2 đã có chỉnh sửa mới kể từ lúc tạo đề xuất');
+    });
+
+    it('cho phép áp dụng thành công nếu baseDayVersion khớp 100% không bị thay đổi', () => {
+      const proposal = {
+        days: [
+          { dayNumber: 1, baseDayVersion: '2026-09-30T09:00:00.000Z' },
+        ],
+      };
+
+      const currentDaysInTx = [
+        { dayNumber: 1, updatedAt: new Date('2026-09-30T09:00:00.000Z') },
+      ];
+
+      let conflict = false;
+      for (const pDay of proposal.days) {
+        const matchedCurrent = currentDaysInTx.find((cd) => cd.dayNumber === pDay.dayNumber);
+        if (matchedCurrent && pDay.baseDayVersion) {
+          if (matchedCurrent.updatedAt.toISOString() !== pDay.baseDayVersion) {
+            conflict = true;
+          }
+        }
+      }
+
+      expect(conflict).toBe(false);
     });
   });
 
