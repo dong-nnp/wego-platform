@@ -31,6 +31,22 @@ export class CommunityPostResponseDto {
   @ApiPropertyOptional({ nullable: true })
   coverImage: string | null;
 
+  @ApiPropertyOptional({ nullable: true, example: 5 })
+  experienceRating?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Danh sách ảnh và video đính kèm bài viết',
+    type: 'array',
+  })
+  media?: Array<{
+    id: number;
+    url: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+    publicId?: string | null;
+    orderIndex: number;
+    thumbnailUrl?: string | null;
+  }>;
+
   @ApiProperty({ enum: PostVisibility })
   visibility: PostVisibility;
 

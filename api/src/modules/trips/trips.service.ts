@@ -723,17 +723,29 @@ export class TripsService {
       throw new ForbiddenException('Chỉ chủ chuyến đi mới có quyền hoàn thành chuyến đi');
     }
 
-    if (trip.status === TripStatus.CANCELLED) {
-      throw new BadRequestException('Không thể hoàn thành chuyến đi đã bị hủy');
-    }
-
+    // Idempotent: Nếu đã hoàn thành trước đó, trả về luôn mà không thay đổi completedAt hay tạo tác vụ trùng
     if (trip.status === TripStatus.COMPLETED) {
       return trip;
     }
 
+    if (trip.status === TripStatus.CANCELLED) {
+      throw new BadRequestException('Không thể hoàn thành chuyến đi đã bị hủy');
+    }
+
+    // Chỉ cho phép chuyển từ trạng thái hợp lệ (như PLANNING, DRAFT) sang COMPLETED
+    if (trip.status !== TripStatus.PLANNING && trip.status !== TripStatus.DRAFT) {
+      throw new BadRequestException(
+        `Không thể hoàn thành chuyến đi khi đang ở trạng thái "${trip.status}"`,
+      );
+    }
+
+    // Lưu completedAt là thời điểm xác nhận; giữ nguyên ngày dự kiến
     return this.prisma.trip.update({
       where: { id: tripId },
-      data: { status: TripStatus.COMPLETED },
+      data: {
+        status: TripStatus.COMPLETED,
+        completedAt: new Date(),
+      },
     });
   }
 

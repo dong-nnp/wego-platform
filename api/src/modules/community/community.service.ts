@@ -39,12 +39,24 @@ const postFieldsSelect = Prisma.validator<Prisma.CommunityPostSelect>()({
   title: true,
   content: true,
   coverImage: true,
+  experienceRating: true,
   visibility: true,
   status: true,
   likeCount: true,
   commentCount: true,
   createdAt: true,
   updatedAt: true,
+  media: {
+    orderBy: { orderIndex: 'asc' },
+    select: {
+      id: true,
+      url: true,
+      mediaType: true,
+      publicId: true,
+      orderIndex: true,
+      thumbnailUrl: true,
+    },
+  },
 });
 
 const postSummarySelect = Prisma.validator<Prisma.CommunityPostSelect>()({
@@ -208,8 +220,27 @@ export class CommunityService {
         throw new BadRequestException('Chỉ có thể chia sẻ lên cộng đồng những chuyến đi đã hoàn thành (COMPLETED)');
       }
 
-      if (dto.coverImage) {
-        await this.attachOwnedCover(tx, userId, dto.coverImage);
+      let coverImage = dto.coverImage ?? null;
+      if (coverImage) {
+        await this.attachOwnedCover(tx, userId, coverImage);
+      }
+
+      let attachedMedia: Array<{
+        url: string;
+        mediaType: 'IMAGE' | 'VIDEO';
+        publicId: string | null;
+        orderIndex: number;
+        thumbnailUrl: string | null;
+      }> = [];
+
+      if (dto.media && dto.media.length > 0) {
+        attachedMedia = await this.validateAndAttachOwnedMedia(tx, userId, dto.media);
+        if (!coverImage) {
+          const firstImage = attachedMedia.find((m) => m.mediaType === 'IMAGE');
+          if (firstImage) {
+            coverImage = firstImage.url;
+          }
+        }
       }
 
       return tx.communityPost.create({
@@ -218,8 +249,18 @@ export class CommunityService {
           tripId: dto.tripId,
           title: dto.title ?? null,
           content: dto.content,
-          coverImage: dto.coverImage ?? null,
+          coverImage,
+          experienceRating: dto.experienceRating ?? null,
           visibility: dto.visibility,
+          media: attachedMedia.length > 0 ? {
+            create: attachedMedia.map((m) => ({
+              url: m.url,
+              mediaType: m.mediaType,
+              publicId: m.publicId,
+              orderIndex: m.orderIndex,
+              thumbnailUrl: m.thumbnailUrl,
+            })),
+          } : undefined,
         },
         select: postFieldsSelect,
       });
@@ -238,12 +279,43 @@ export class CommunityService {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.communityPost.findUnique({
         where: { id },
-        select: { userId: true, status: true, coverImage: true },
+        select: {
+          userId: true,
+          status: true,
+          coverImage: true,
+          media: { select: { url: true } },
+        },
       });
       this.assertOwnedPost(current, userId);
 
       if (dto.coverImage !== undefined && dto.coverImage !== current.coverImage) {
-        await this.attachOwnedCover(tx, userId, dto.coverImage);
+        if (dto.coverImage) {
+          await this.attachOwnedCover(tx, userId, dto.coverImage);
+        }
+      }
+
+      // Xử lý cập nhật danh sách media nếu có
+      if (dto.media !== undefined) {
+        const attachedMedia = await this.validateAndAttachOwnedMedia(tx, userId, dto.media);
+        const newUrls = new Set(dto.media.map((m) => m.url));
+        const removedUrls = current.media.map((m) => m.url).filter((url) => !newUrls.has(url));
+        if (removedUrls.length > 0) {
+          await this.orphanMediaUrls(tx, userId, removedUrls);
+        }
+
+        await tx.communityPostMedia.deleteMany({ where: { postId: id } });
+        if (attachedMedia.length > 0) {
+          await tx.communityPostMedia.createMany({
+            data: attachedMedia.map((m) => ({
+              postId: id,
+              url: m.url,
+              mediaType: m.mediaType,
+              publicId: m.publicId,
+              orderIndex: m.orderIndex,
+              thumbnailUrl: m.thumbnailUrl,
+            })),
+          });
+        }
       }
 
       const updated = await tx.communityPost.update({
@@ -252,6 +324,7 @@ export class CommunityService {
           ...(dto.title === undefined ? {} : { title: dto.title }),
           ...(dto.content === undefined ? {} : { content: dto.content }),
           ...(dto.coverImage === undefined ? {} : { coverImage: dto.coverImage }),
+          ...(dto.experienceRating === undefined ? {} : { experienceRating: dto.experienceRating }),
           ...(dto.visibility === undefined ? {} : { visibility: dto.visibility }),
         },
         select: postFieldsSelect,
@@ -461,6 +534,92 @@ export class CommunityService {
         userId,
         secureUrl: coverImage,
         purpose: UploadPurpose.POST_COVER,
+        status: UploadAssetStatus.ATTACHED,
+      },
+      data: { status: UploadAssetStatus.ORPHANED, attachedAt: null },
+    });
+  }
+
+  private async validateAndAttachOwnedMedia(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    mediaList: Array<{
+      url: string;
+      mediaType?: 'IMAGE' | 'VIDEO';
+      publicId?: string;
+      orderIndex?: number;
+      thumbnailUrl?: string;
+    }>,
+  ): Promise<Array<{
+    url: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+    publicId: string | null;
+    orderIndex: number;
+    thumbnailUrl: string | null;
+  }>> {
+    if (mediaList.length > 10) {
+      throw new BadRequestException('Mỗi bài viết chỉ được đính kèm tối đa 10 hình ảnh/video');
+    }
+
+    const videoCount = mediaList.filter((m) => m.mediaType === 'VIDEO').length;
+    if (videoCount > 2) {
+      throw new BadRequestException('Mỗi bài viết chỉ được đính kèm tối đa 2 video');
+    }
+
+    const results: Array<{
+      url: string;
+      mediaType: 'IMAGE' | 'VIDEO';
+      publicId: string | null;
+      orderIndex: number;
+      thumbnailUrl: string | null;
+    }> = [];
+
+    for (let i = 0; i < mediaList.length; i++) {
+      const item = mediaList[i];
+      const asset = await tx.uploadAsset.findFirst({
+        where: {
+          userId,
+          secureUrl: item.url,
+          purpose: { in: [UploadPurpose.POST_MEDIA, UploadPurpose.POST_COVER] },
+          status: { in: [UploadAssetStatus.TEMPORARY, UploadAssetStatus.ATTACHED] },
+        },
+        select: { id: true, publicId: true },
+      });
+
+      if (!asset) {
+        throw new BadRequestException(
+          `Media "${item.url}" phải được tải lên từ tài khoản của bạn qua hệ thống WEGO`,
+        );
+      }
+
+      await tx.uploadAsset.update({
+        where: { id: asset.id },
+        data: { status: UploadAssetStatus.ATTACHED, attachedAt: new Date() },
+      });
+
+      results.push({
+        url: item.url,
+        mediaType: item.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE',
+        publicId: item.publicId || asset.publicId,
+        orderIndex: item.orderIndex ?? i,
+        thumbnailUrl: item.thumbnailUrl ?? (item.mediaType === 'VIDEO' ? item.url.replace(/\.[^/.]+$/, '.jpg') : null),
+      });
+    }
+
+    return results;
+  }
+
+  private async orphanMediaUrls(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    urls: string[],
+  ): Promise<void> {
+    if (urls.length === 0) return;
+    await tx.uploadAsset.updateMany({
+      where: {
+        userId,
+        secureUrl: { in: urls },
+        purpose: { in: [UploadPurpose.POST_MEDIA, UploadPurpose.POST_COVER] },
         status: UploadAssetStatus.ATTACHED,
       },
       data: { status: UploadAssetStatus.ORPHANED, attachedAt: null },

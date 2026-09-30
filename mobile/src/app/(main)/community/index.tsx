@@ -24,6 +24,9 @@ import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
 import { toast } from '@/components/ui/Toast';
+import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
+import { PostMediaUploader, type LocalMediaItem } from '@/features/community/components/PostMediaUploader';
+import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
 
 export default function CommunityScreen() {
   const { user } = useAuth();
@@ -41,6 +44,8 @@ export default function CommunityScreen() {
   const [shareModalVisible, setShareModalVisible] = useState(false);
   const [postTitle, setPostTitle] = useState('');
   const [postContent, setPostContent] = useState('');
+  const [postRating, setPostRating] = useState<number | null>(null);
+  const [postMediaList, setPostMediaList] = useState<LocalMediaItem[]>([]);
   const [isPublishing, setIsPublishing] = useState(false);
 
   const fetchPosts = useCallback(async () => {
@@ -161,6 +166,8 @@ export default function CommunityScreen() {
     setSelectedTripToShare(trip);
     setPostTitle(trip.title);
     setPostContent('');
+    setPostRating(null);
+    setPostMediaList([]);
     setSelectTripModalVisible(false);
     setShareModalVisible(true);
   };
@@ -171,16 +178,36 @@ export default function CommunityScreen() {
       toast.warning('Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.', 'Lưu ý');
       return;
     }
+
+    if (postMediaList.some((m) => m.isUploading)) {
+      toast.info('Vui lòng đợi các hình ảnh/video tải lên hoàn tất trước khi đăng bài.');
+      return;
+    }
+
+    const successfulMedia = postMediaList
+      .filter((m) => Boolean(m.remoteUrl))
+      .map((m, idx) => ({
+        url: m.remoteUrl!,
+        mediaType: m.type,
+        publicId: m.publicId,
+        orderIndex: idx,
+        thumbnailUrl: m.thumbnailUrl,
+      }));
+
     try {
       setIsPublishing(true);
       await communityApi.createPost({
         tripId: selectedTripToShare.id,
         title: postTitle.trim() || selectedTripToShare.title,
         content: postContent.trim(),
+        experienceRating: postRating,
+        media: successfulMedia.length > 0 ? successfulMedia : undefined,
         visibility: 'PUBLIC',
       });
       setShareModalVisible(false);
       setSelectedTripToShare(null);
+      setPostMediaList([]);
+      setPostRating(null);
       toast.success('Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
       await fetchPosts();
     } catch (err: any) {
@@ -386,6 +413,14 @@ export default function CommunityScreen() {
                             {tripLocation}
                           </Text>
                         </View>
+
+                        {/* Điểm trải nghiệm và Album ảnh / Video */}
+                        <PostMediaViewer
+                          media={post.media}
+                          coverImage={null}
+                          experienceRating={post.experienceRating}
+                        />
+
                         {post.content ? (
                           <Text style={styles.tourDesc} numberOfLines={2}>
                             {post.content}
@@ -608,6 +643,18 @@ export default function CommunityScreen() {
                   textAlignVertical="top"
                 />
               </View>
+
+              {/* Chấm điểm trải nghiệm */}
+              <PostRatingPicker
+                value={postRating}
+                onChange={setPostRating}
+              />
+
+              {/* Đính kèm hình ảnh và video */}
+              <PostMediaUploader
+                mediaItems={postMediaList}
+                onChangeMedia={setPostMediaList}
+              />
 
               <View style={styles.visibilityNote}>
                 <Ionicons name="globe-outline" size={14} color="#0284C7" />

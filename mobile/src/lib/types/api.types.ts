@@ -112,6 +112,15 @@ export interface CommunityPostSummary {
   title: string | null;
   content: string;
   coverImage: string | null;
+  experienceRating?: number | null;
+  media?: Array<{
+    id: number;
+    url: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+    publicId?: string | null;
+    orderIndex: number;
+    thumbnailUrl?: string | null;
+  }>;
   visibility: PostVisibility;
   status: PostStatus;
   likeCount: number;

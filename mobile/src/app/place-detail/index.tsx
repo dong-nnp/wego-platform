@@ -145,10 +145,34 @@ export default function PlaceDetailScreen() {
     fetchDetail();
   }, [fetchDetail]);
 
+  const extractCityOrProvince = (address?: string | null): string => {
+    if (!address) return '';
+    const parts = address.split(',').map((p) => p.trim()).filter(Boolean);
+    if (parts.length >= 2) {
+      const last = parts[parts.length - 1].toLowerCase();
+      if (last.includes('việt nam') || last.includes('vietnam')) {
+        const candidate = parts[parts.length - 2];
+        return candidate.replace(/^(Thành phố|Tỉnh|TP\.?)\s+/i, '').trim();
+      }
+      const candidate = parts[parts.length - 1];
+      return candidate.replace(/^(Thành phố|Tỉnh|TP\.?)\s+/i, '').trim();
+    }
+    return '';
+  };
+
   const handleCreatePlan = () => {
+    const destinationCity = extractCityOrProvince(place?.formattedAddress);
+    const pCacheId = place?.id ? String(place.id) : undefined;
+    const gPlaceId = place?.googlePlaceId || (googlePlaceId ? String(googlePlaceId) : undefined);
+
     router.push({
       pathname: '/(main)/trip' as any,
-      params: { destination: place?.name || params.name || '' },
+      params: {
+        view: 'create',
+        ...(destinationCity ? { destination: destinationCity } : {}),
+        ...(gPlaceId ? { googlePlaceId: gPlaceId } : {}),
+        ...(pCacheId ? { placeCacheId: pCacheId } : {}),
+      },
     });
   };
 

@@ -107,6 +107,9 @@ export default function TripScreen() {
   const { user, updateUser } = useAuth();
   const params = useLocalSearchParams<{
     destination?: string;
+    tripName?: string;
+    googlePlaceId?: string;
+    placeCacheId?: string;
     days?: string;
     budget?: string;
     view?: 'my-trips' | 'create';
@@ -170,7 +173,11 @@ export default function TripScreen() {
       params.suggestedPlaceNames
     ) {
       setViewMode('create');
-      if (params.destination) setTripName(params.destination);
+      if (params.tripName) {
+        setTripName(params.tripName);
+      } else if (params.destination) {
+        setTripName((prev) => (prev.trim() ? prev : `Chuyến đi ${params.destination}`));
+      }
       if (params.days && !isNaN(Number(params.days))) {
         setNumberOfDays(Math.max(1, Math.min(14, Number(params.days))));
       }
@@ -304,6 +311,12 @@ export default function TripScreen() {
       const placeIds = params.selectedPlaceIds
         ? params.selectedPlaceIds.split(',').map((s) => s.trim()).filter(Boolean)
         : [];
+      if (params.googlePlaceId && !placeIds.includes(params.googlePlaceId)) {
+        placeIds.push(params.googlePlaceId);
+      }
+      if (params.placeCacheId && !placeIds.includes(params.placeCacheId)) {
+        placeIds.push(params.placeCacheId);
+      }
       const placeNames = params.suggestedPlaceNames
         ? params.suggestedPlaceNames.split(',').map((s) => s.trim()).filter(Boolean)
         : [];
@@ -312,7 +325,7 @@ export default function TripScreen() {
 
       const loaded: SelectedTripPlace[] = [];
 
-      // 1. Load by Google Place IDs
+      // 1. Load by Google Place IDs / Place Cache IDs
       if (placeIds.length > 0) {
         const idResults = await Promise.allSettled(
           placeIds.map((pid) => placesApi.getPlaceDetail(pid))
@@ -320,11 +333,12 @@ export default function TripScreen() {
         idResults.forEach((res, idx) => {
           if (res.status === 'fulfilled' && res.value) {
             const p = res.value;
+            const primaryPhoto = p.photos?.[0]?.photoUrl || (p as any).primaryPhoto?.url || '';
             loaded.push({
               id: p.id || placeIds[idx],
               googlePlaceId: p.googlePlaceId || placeIds[idx],
               name: p.name || 'Địa điểm',
-              image: p.photos?.[0]?.photoUrl || '',
+              image: primaryPhoto,
               address: p.formattedAddress,
             });
           }
@@ -359,8 +373,20 @@ export default function TripScreen() {
       if (!isCancelled && loaded.length > 0) {
         setSelectedPlaces((prev) => {
           const map = new Map<string, SelectedTripPlace>();
-          prev.forEach((p) => map.set(p.googlePlaceId || String(p.id), p));
-          loaded.forEach((p) => map.set(p.googlePlaceId || String(p.id), p));
+          const nameSet = new Set<string>();
+          prev.forEach((p) => {
+            const key = p.googlePlaceId || String(p.id);
+            map.set(key, p);
+            if (p.name) nameSet.add(p.name.toLowerCase().trim());
+          });
+          loaded.forEach((p) => {
+            const key = p.googlePlaceId || String(p.id);
+            const lowerName = (p.name || '').toLowerCase().trim();
+            if (!map.has(key) && !nameSet.has(lowerName)) {
+              map.set(key, p);
+              if (lowerName) nameSet.add(lowerName);
+            }
+          });
           return Array.from(map.values());
         });
       }
@@ -371,7 +397,7 @@ export default function TripScreen() {
     return () => {
       isCancelled = true;
     };
-  }, [params.selectedPlaceIds, params.suggestedPlaceNames]);
+  }, [params.selectedPlaceIds, params.suggestedPlaceNames, params.googlePlaceId, params.placeCacheId]);
 
   // Fetch My Trips
   const fetchTrips = useCallback(async () => {
@@ -583,7 +609,7 @@ export default function TripScreen() {
       });
 
       const selectedPlaceIds = selectedPlaces
-        .map((p) => p.googlePlaceId)
+        .map((p) => p.googlePlaceId || (p.id ? String(p.id) : ''))
         .filter(Boolean) as string[];
 
       const res = await tripsApi.generateTrip({

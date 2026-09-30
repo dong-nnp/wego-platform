@@ -47,6 +47,7 @@ enum UploadPurpose {
   AVATAR
   REVIEW
   POST_COVER
+  POST_MEDIA
 }
 
 enum UploadAssetStatus {
@@ -172,6 +173,11 @@ enum PostStatus {
   ACTIVE
   HIDDEN
   DELETED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
 }
 
 // =========================
@@ -502,6 +508,7 @@ model Trip {
   freeAIEditLimit Int            @default(3)
   usedAIEditCount Int            @default(0)
   returnDepartureTime String?        @db.VarChar(10)
+  completedAt     DateTime?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
@@ -735,20 +742,37 @@ model CommunityPost {
   tripId       Int?
   title        String?        @db.VarChar(255)
   content      String
-  coverImage   String?
-  visibility   PostVisibility @default(PUBLIC)
-  status       PostStatus     @default(ACTIVE)
-  likeCount    Int            @default(0)
-  commentCount Int            @default(0)
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  coverImage       String?
+  experienceRating Int?
+  visibility       PostVisibility       @default(PUBLIC)
+  status           PostStatus           @default(ACTIVE)
+  likeCount        Int                  @default(0)
+  commentCount     Int                  @default(0)
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  trip     Trip?     @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  user     User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trip     Trip?                @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  media    CommunityPostMedia[]
   comments Comment[]
   likes    Like[]
 
   @@index([userId, createdAt])
+}
+
+model CommunityPostMedia {
+  id           Int       @id @default(autoincrement())
+  postId       Int
+  mediaType    MediaType @default(IMAGE)
+  url          String
+  publicId     String?   @db.VarChar(255)
+  orderIndex   Int       @default(0)
+  thumbnailUrl String?
+  createdAt    DateTime  @default(now())
+
+  post CommunityPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([postId, orderIndex])
 }
 
 model Comment {

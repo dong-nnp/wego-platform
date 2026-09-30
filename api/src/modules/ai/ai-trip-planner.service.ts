@@ -810,9 +810,17 @@ export class AiTripPlannerService {
       }> = [];
 
       if (dto.selectedPlaceIds && dto.selectedPlaceIds.length > 0) {
+        const numericIds = dto.selectedPlaceIds
+          .map((id) => Number(id))
+          .filter((id) => !isNaN(id) && Number.isInteger(id) && id > 0);
+        const stringIds = dto.selectedPlaceIds.map(String).filter(Boolean);
+
         const foundSelected = await this.prisma.placeCache.findMany({
           where: {
-            googlePlaceId: { in: dto.selectedPlaceIds },
+            OR: [
+              { googlePlaceId: { in: stringIds } },
+              ...(numericIds.length > 0 ? [{ id: { in: numericIds } }] : []),
+            ],
             businessStatus: { not: 'CLOSED_PERMANENTLY' },
           },
           select: {
@@ -1377,6 +1385,28 @@ export class AiTripPlannerService {
             await tx.tripDay.update({
               where: { id: tripDay.id },
               data: { estimatedCost: dayEstimatedCost },
+            });
+          }
+        }
+
+        // Kiểm tra các địa điểm do người dùng chọn (selectedPlaces)
+        const unplacedSelected = selectedPlaces.filter((sp) => !seenPlaceIds.has(sp.id));
+        if (unplacedSelected.length > 0) {
+          const names = unplacedSelected.map((p) => `"${p.name}"`).join(', ');
+          this.logger.warn(
+            `[generate] Trip #${tripId} — ${unplacedSelected.length} địa điểm do người dùng chọn chưa được AI tự động xếp vào: ${names}.`,
+          );
+          // Ghi chú vào ngày đầu tiên để thông báo rõ ràng cho người dùng, không âm thầm bỏ qua
+          const firstDay = await tx.tripDay.findFirst({
+            where: { tripId },
+            orderBy: { dayNumber: 'asc' },
+          });
+          if (firstDay) {
+            const notePrefix = `📌 Địa điểm bạn quan tâm chưa xếp kịp vào lịch trình: ${names}. Bạn có thể thêm thủ công vào ngày mong muốn.`;
+            const updatedNote = firstDay.note ? `${firstDay.note}\n${notePrefix}` : notePrefix;
+            await tx.tripDay.update({
+              where: { id: firstDay.id },
+              data: { note: updatedNote },
             });
           }
         }

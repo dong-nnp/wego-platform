@@ -378,10 +378,18 @@ export class PlacesService {
       },
     };
 
-    let place = await this.prisma.placeCache.findUnique({
-      where: { googlePlaceId },
-      include: includeClause,
-    });
+    const numericId = Number(googlePlaceId);
+    const isNumeric = !isNaN(numericId) && Number.isInteger(numericId) && numericId > 0 && String(numericId) === String(googlePlaceId).trim();
+
+    let place = isNumeric
+      ? await this.prisma.placeCache.findFirst({
+          where: { OR: [{ id: numericId }, { googlePlaceId }] },
+          include: includeClause,
+        })
+      : await this.prisma.placeCache.findUnique({
+          where: { googlePlaceId },
+          include: includeClause,
+        });
 
     // DB miss → fetch từ Google (có dedup + timeout để chống thundering herd)
     if (!place) {

@@ -27,6 +27,8 @@ import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { toast } from '@/components/ui/Toast';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
+import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
+import { PostMediaUploader, type LocalMediaItem } from '@/features/community/components/PostMediaUploader';
 import { TripDayMapView } from '@/features/trips/components/TripDayMapView';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-store';
@@ -141,6 +143,39 @@ function formatPlaceTime(place: TripPlaceItem, index: number): string {
   return `${arrStr}${durationStr}`;
 }
 
+function getCalendarMonthTitle(monthOffset: number): string {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + monthOffset);
+  return `Tháng ${d.getMonth() + 1}, ${d.getFullYear()}`;
+}
+
+function getCalendarDays(monthOffset: number): Array<{ dayNum?: number; dateStr?: string; isToday?: boolean }> {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const d = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  const year = d.getFullYear();
+  const month = d.getMonth();
+
+  const firstDay = (d.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const cells: Array<{ dayNum?: number; dateStr?: string; isToday?: boolean }> = [];
+
+  for (let i = 0; i < firstDay; i++) {
+    cells.push({});
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const isToday = dateStr === todayStr;
+    cells.push({ dayNum: day, dateStr, isToday });
+  }
+
+  return cells;
+}
+
 export default function TripPlanDetailScreen() {
   const params = useLocalSearchParams<{
     id?: string;
@@ -186,7 +221,17 @@ export default function TripPlanDetailScreen() {
   const [shareModalVisible, setShareModalVisible] = useState(false);
   const [postTitle, setPostTitle] = useState('');
   const [postContent, setPostContent] = useState('');
+  const [postRating, setPostRating] = useState<number | null>(null);
+  const [postMediaList, setPostMediaList] = useState<LocalMediaItem[]>([]);
   const [isPublishing, setIsPublishing] = useState(false);
+
+  // Edit Trip Dates directly (không cần AI)
+  const [editDateModalVisible, setEditDateModalVisible] = useState(false);
+  const [editStartDate, setEditStartDate] = useState('');
+  const [editEndDate, setEditEndDate] = useState('');
+  const [editTargetField, setEditTargetField] = useState<'START' | 'END'>('END');
+  const [editMonthOffset, setEditMonthOffset] = useState(0);
+  const [isSavingDates, setIsSavingDates] = useState(false);
 
   const fetchTripDetail = useCallback(async () => {
     if (!tripId) {
@@ -357,6 +402,95 @@ export default function TripPlanDetailScreen() {
     ]);
   };
 
+  const getTripEndDate = (t: TripDetailResponse): Date | null => {
+    if (t.endDate) return new Date(t.endDate);
+    if (t.startDate) {
+      const numDays = t.days && t.days.length > 0 ? t.days.length : 1;
+      const start = new Date(t.startDate);
+      // ngày kết thúc: ngày bắt đầu + số ngày - 1
+      start.setDate(start.getDate() + (numDays - 1));
+      return start;
+    }
+    return null;
+  };
+
+  const executeCompleteTrip = async () => {
+    if (!trip) return;
+    try {
+      setCompleting(true);
+      const updated = await tripsApi.completeTrip(trip.id);
+      setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
+      Alert.alert(
+        '🎉 Chúc mừng!',
+        'Bạn đã hoàn thành chuyến đi thành công. Bạn có muốn chia sẻ chuyến đi lên Cộng đồng WEGO ngay bây giờ không?',
+        [
+          { text: 'Để sau', style: 'cancel' },
+          {
+            text: 'Chia sẻ chuyến đi',
+            onPress: () => {
+              setPostTitle(trip.title);
+              setPostContent('');
+              setShareModalVisible(true);
+            },
+          },
+        ]
+      );
+    } catch (err: any) {
+      toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.');
+    } finally {
+      setCompleting(false);
+    }
+  };
+
+  const handleOpenEditDateModal = () => {
+    if (!trip) return;
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const startStr = trip.startDate
+      ? new Date(trip.startDate).toISOString().split('T')[0]
+      : todayStr;
+    const endObj = getTripEndDate(trip);
+    const endStr = endObj
+      ? `${endObj.getFullYear()}-${String(endObj.getMonth() + 1).padStart(2, '0')}-${String(endObj.getDate()).padStart(2, '0')}`
+      : todayStr;
+
+    setEditStartDate(startStr);
+    setEditEndDate(endStr);
+    setEditTargetField('END');
+    setEditMonthOffset(0);
+    setEditDateModalVisible(true);
+  };
+
+  const handleSaveNewDates = async () => {
+    if (!trip) return;
+    if (editStartDate && editEndDate && editEndDate < editStartDate) {
+      toast.warning('Ngày kết thúc không thể trước ngày bắt đầu.', 'Lưu ý');
+      return;
+    }
+    try {
+      setIsSavingDates(true);
+      const updated = await tripsApi.updateTrip(trip.id, {
+        startDate: editStartDate,
+        endDate: editEndDate,
+      });
+      setTrip((prev) =>
+        prev
+          ? {
+              ...prev,
+              startDate: updated.startDate,
+              endDate: updated.endDate,
+            }
+          : null,
+      );
+      setEditDateModalVisible(false);
+      toast.success('Đã cập nhật lại ngày của chuyến đi thành công!');
+    } catch (err: any) {
+      toast.error(getFriendlyErrorMessage(err) || 'Không thể cập nhật ngày chuyến đi.');
+    } finally {
+      setIsSavingDates(false);
+    }
+  };
+
   const handleCompleteTrip = () => {
     if (!trip) return;
     if (!trip.isOwner) {
@@ -368,39 +502,43 @@ export default function TripPlanDetailScreen() {
       return;
     }
 
+    const tripEndDate = getTripEndDate(trip);
+    if (tripEndDate) {
+      const today = new Date();
+      const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const endStr = `${tripEndDate.getFullYear()}-${String(tripEndDate.getMonth() + 1).padStart(2, '0')}-${String(tripEndDate.getDate()).padStart(2, '0')}`;
+
+      if (todayStr < endStr) {
+        // Trước ngày kết thúc
+        const dayFormatted = `${String(tripEndDate.getDate()).padStart(2, '0')}/${String(tripEndDate.getMonth() + 1).padStart(2, '0')}`;
+        Alert.alert(
+          'Xác nhận hoàn thành',
+          `Theo kế hoạch, chuyến đi kết thúc ngày ${dayFormatted}. Bạn vẫn muốn đánh dấu đã hoàn thành?`,
+          [
+            { text: 'Hủy', style: 'cancel' },
+            {
+              text: 'Sửa ngày',
+              onPress: handleOpenEditDateModal,
+            },
+            {
+              text: 'Hoàn thành',
+              onPress: executeCompleteTrip,
+            },
+          ]
+        );
+        return;
+      }
+    }
+
+    // Đúng hoặc sau ngày kết thúc (hoặc không có ngày)
     Alert.alert(
       'Hoàn thành chuyến đi',
-      'Bạn có chắc muốn đánh dấu chuyến đi này là ĐÃ HOÀN THÀNH? Sau khi hoàn thành, bạn có thể chia sẻ lịch trình lên Cộng đồng WEGO.',
+      'Bạn muốn đánh dấu chuyến đi đã hoàn thành?',
       [
         { text: 'Hủy', style: 'cancel' },
         {
-          text: 'Xác nhận hoàn thành',
-          onPress: async () => {
-            try {
-              setCompleting(true);
-              const updated = await tripsApi.completeTrip(trip.id);
-              setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
-              Alert.alert(
-                '🎉 Chúc mừng!',
-                'Bạn đã hoàn thành chuyến đi thành công. Bạn có muốn chia sẻ lịch trình này lên Cộng đồng WEGO ngay bây giờ không?',
-                [
-                  { text: 'Để sau', style: 'cancel' },
-                  {
-                    text: 'Chia sẻ ngay',
-                    onPress: () => {
-                      setPostTitle(trip.title);
-                      setPostContent('');
-                      setShareModalVisible(true);
-                    },
-                  },
-                ]
-              );
-            } catch (err: any) {
-              toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.');
-            } finally {
-              setCompleting(false);
-            }
-          },
+          text: 'Hoàn thành',
+          onPress: executeCompleteTrip,
         },
       ]
     );
@@ -425,6 +563,8 @@ export default function TripPlanDetailScreen() {
     }
     setPostTitle(trip.title);
     setPostContent('');
+    setPostRating(null);
+    setPostMediaList([]);
     setShareModalVisible(true);
   };
 
@@ -434,15 +574,35 @@ export default function TripPlanDetailScreen() {
       toast.warning('Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.', 'Lưu ý');
       return;
     }
+
+    if (postMediaList.some((m) => m.isUploading)) {
+      toast.info('Vui lòng đợi các hình ảnh/video tải lên hoàn tất trước khi đăng bài.');
+      return;
+    }
+
+    const successfulMedia = postMediaList
+      .filter((m) => Boolean(m.remoteUrl))
+      .map((m, idx) => ({
+        url: m.remoteUrl!,
+        mediaType: m.type,
+        publicId: m.publicId,
+        orderIndex: idx,
+        thumbnailUrl: m.thumbnailUrl,
+      }));
+
     try {
       setIsPublishing(true);
       await communityApi.createPost({
         tripId: trip.id,
         title: postTitle.trim() || trip.title,
         content: postContent.trim(),
+        experienceRating: postRating,
+        media: successfulMedia.length > 0 ? successfulMedia : undefined,
         visibility: 'PUBLIC',
       });
       setShareModalVisible(false);
+      setPostMediaList([]);
+      setPostRating(null);
       toast.success('Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
     } catch (err: any) {
       toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể đăng bài lên cộng đồng.');
@@ -2141,6 +2301,18 @@ export default function TripPlanDetailScreen() {
                 />
               </View>
 
+              {/* Chấm điểm trải nghiệm (1-5 sao, tùy chọn) */}
+              <PostRatingPicker
+                value={postRating}
+                onChange={setPostRating}
+              />
+
+              {/* Tải lên ảnh / video thực tế */}
+              <PostMediaUploader
+                mediaItems={postMediaList}
+                onChangeMedia={setPostMediaList}
+              />
+
               {/* Visibility note */}
               <View style={styles.shareVisibilityNote}>
                 <Ionicons name="globe-outline" size={14} color="#0284C7" />
@@ -2375,6 +2547,180 @@ export default function TripPlanDetailScreen() {
             </View>
           </View>
         </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Modal Chỉnh Sửa Ngày Chuyến Đi Trực Tiếp (Không qua AI) */}
+      <Modal
+        visible={editDateModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditDateModalVisible(false)}
+      >
+        <View style={styles.calendarModalOverlay}>
+          <View style={styles.calendarModalContent}>
+            {/* Header */}
+            <View style={styles.calendarModalHeader}>
+              <View>
+                <Text style={styles.calendarModalTitle}>Chỉnh sửa thời gian</Text>
+                <Text style={styles.calendarModalSub}>
+                  Cập nhật ngày bắt đầu / kết thúc của chuyến đi
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setEditDateModalVisible(false)}
+                style={styles.calendarModalCloseIcon}
+              >
+                <Ionicons name="close" size={22} color="#64748B" />
+              </Pressable>
+            </View>
+
+            {/* Target Field Switcher: START or END */}
+            <View style={styles.editDateToggleRow}>
+              <Pressable
+                style={[
+                  styles.editDateToggleBtn,
+                  editTargetField === 'START' && styles.editDateToggleBtnActive,
+                ]}
+                onPress={() => setEditTargetField('START')}
+              >
+                <Text style={styles.editDateToggleLabel}>Bắt đầu</Text>
+                <Text
+                  style={[
+                    styles.editDateToggleValue,
+                    editTargetField === 'START' && styles.editDateToggleValueActive,
+                  ]}
+                >
+                  {editStartDate ? formatDateVN(editStartDate) : 'Chưa đặt'}
+                </Text>
+              </Pressable>
+
+              <View style={styles.editDateArrow}>
+                <Ionicons name="arrow-forward" size={16} color="#94A3B8" />
+              </View>
+
+              <Pressable
+                style={[
+                  styles.editDateToggleBtn,
+                  editTargetField === 'END' && styles.editDateToggleBtnActive,
+                ]}
+                onPress={() => setEditTargetField('END')}
+              >
+                <Text style={styles.editDateToggleLabel}>Kết thúc</Text>
+                <Text
+                  style={[
+                    styles.editDateToggleValue,
+                    editTargetField === 'END' && styles.editDateToggleValueActive,
+                  ]}
+                >
+                  {editEndDate ? formatDateVN(editEndDate) : 'Chưa đặt'}
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Calendar Controls */}
+            <View style={styles.calendarNavRow}>
+              <Pressable
+                onPress={() => setEditMonthOffset((m) => Math.max(-12, m - 1))}
+                style={styles.calendarNavBtn}
+              >
+                <Ionicons name="chevron-back" size={18} color="#0058A8" />
+              </Pressable>
+              <Text style={styles.calendarMonthTitle}>
+                {getCalendarMonthTitle(editMonthOffset)}
+              </Text>
+              <Pressable
+                onPress={() => setEditMonthOffset((m) => Math.min(12, m + 1))}
+                style={styles.calendarNavBtn}
+              >
+                <Ionicons name="chevron-forward" size={18} color="#0058A8" />
+              </Pressable>
+            </View>
+
+            {/* Week days header */}
+            <View style={styles.calendarWeekDaysRow}>
+              {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
+                <Text key={d} style={styles.calendarWeekDayText}>{d}</Text>
+              ))}
+            </View>
+
+            {/* Days Grid */}
+            <View style={styles.calendarDaysGrid}>
+              {getCalendarDays(editMonthOffset).map((dayObj, i) => {
+                if (!dayObj.dateStr) {
+                  return <View key={i} style={styles.calendarDayCell} />;
+                }
+                const isSelectedStart = editStartDate === dayObj.dateStr;
+                const isSelectedEnd = editEndDate === dayObj.dateStr;
+                const isInRange =
+                  editStartDate &&
+                  editEndDate &&
+                  dayObj.dateStr > editStartDate &&
+                  dayObj.dateStr < editEndDate;
+
+                return (
+                  <Pressable
+                    key={i}
+                    style={[
+                      styles.calendarDayCell,
+                      (isSelectedStart || isSelectedEnd) && styles.calendarDayCellSelected,
+                      isInRange && styles.calendarDayCellInRange,
+                    ]}
+                    onPress={() => {
+                      if (editTargetField === 'START') {
+                        setEditStartDate(dayObj.dateStr!);
+                        if (editEndDate && dayObj.dateStr! > editEndDate) {
+                          setEditEndDate(dayObj.dateStr!);
+                        }
+                      } else {
+                        if (editStartDate && dayObj.dateStr! < editStartDate) {
+                          setEditStartDate(dayObj.dateStr!);
+                        }
+                        setEditEndDate(dayObj.dateStr!);
+                      }
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.calendarDayText,
+                        (isSelectedStart || isSelectedEnd) && styles.calendarDayTextSelected,
+                        isInRange && styles.calendarDayTextInRange,
+                        dayObj.isToday && !(isSelectedStart || isSelectedEnd) && { color: '#0058A8', fontWeight: '700' },
+                      ]}
+                    >
+                      {dayObj.dayNum}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {/* Modal Actions */}
+            <View style={styles.calendarModalActionsRow}>
+              <Pressable
+                style={styles.calendarCancelBtn}
+                onPress={() => setEditDateModalVisible(false)}
+                disabled={isSavingDates}
+              >
+                <Text style={styles.calendarCancelBtnText}>Hủy</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.calendarSaveBtn, isSavingDates && styles.calendarSaveBtnDisabled]}
+                onPress={handleSaveNewDates}
+                disabled={isSavingDates}
+              >
+                {isSavingDates ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                    <Text style={styles.calendarSaveBtnText}>Lưu thay đổi</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
       </Modal>
 
       {/* Bottom Navigation Bar */}
@@ -4319,5 +4665,183 @@ const styles = StyleSheet.create({
   },
   discussionSendBtnDisabled: {
     backgroundColor: '#CBD5E1',
+  },
+
+  // --- Edit Date Modal styles ---
+  calendarModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.md,
+  },
+  calendarModalContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    width: '100%',
+    maxWidth: 380,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  calendarModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 16,
+  },
+  calendarModalTitle: {
+    fontSize: FontSize.md + 1,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  calendarModalSub: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  calendarModalCloseIcon: {
+    padding: 4,
+  },
+  editDateToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 14,
+    padding: 4,
+    marginBottom: 16,
+  },
+  editDateToggleBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  editDateToggleBtnActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  editDateToggleLabel: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
+    marginBottom: 2,
+  },
+  editDateToggleValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  editDateToggleValueActive: {
+    color: '#0058A8',
+  },
+  editDateArrow: {
+    paddingHorizontal: 6,
+  },
+  calendarNavRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  calendarNavBtn: {
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+  },
+  calendarMonthTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  calendarWeekDaysRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
+  calendarWeekDayText: {
+    width: 36,
+    textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  calendarDaysGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-around',
+    marginBottom: 16,
+  },
+  calendarDayCell: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginVertical: 2,
+  },
+  calendarDayCellSelected: {
+    backgroundColor: '#0058A8',
+  },
+  calendarDayCellInRange: {
+    backgroundColor: '#E0F2FE',
+    borderRadius: 6,
+  },
+  calendarDayText: {
+    fontSize: 13,
+    color: '#334155',
+    fontWeight: '500',
+  },
+  calendarDayTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  calendarDayTextInRange: {
+    color: '#0369A1',
+    fontWeight: '600',
+  },
+  calendarModalActionsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 6,
+  },
+  calendarCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  calendarCancelBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  calendarSaveBtn: {
+    flex: 2,
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0058A8',
+  },
+  calendarSaveBtnDisabled: {
+    opacity: 0.6,
+  },
+  calendarSaveBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });
