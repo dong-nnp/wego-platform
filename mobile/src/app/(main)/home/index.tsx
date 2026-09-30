@@ -91,7 +91,19 @@ export default function HomeScreen() {
   const handleExperiencePress = (exp: ExperienceActivityItem) => {
     router.push({
       pathname: '/place-detail',
-      params: { id: exp.googlePlaceId },
+      params: {
+        id: exp.googlePlaceId,
+        expActivityTitle: exp.activityTitle,
+        expCategory: exp.category,
+        expVenueName: exp.venueName,
+        expCity: exp.city,
+        expDistrict: exp.district || undefined,
+        expPriceRange: exp.priceRange || undefined,
+        expDuration: exp.duration || undefined,
+        expBadge: exp.badge || undefined,
+        expReason: exp.reason || undefined,
+        expSources: exp.sources ? JSON.stringify(exp.sources) : undefined,
+      },
     });
   };
 
@@ -502,11 +514,20 @@ export default function HomeScreen() {
                             ) : null}
                           </View>
 
-                          {/* 4. Dòng lý do / điểm đặc sắc */}
+                          {/* 4. Dòng lý do / điểm đặc sắc (Bấm để xem toàn văn) */}
                           {exp.reason ? (
-                            <Text style={styles.expItemReason} numberOfLines={2}>
-                              {exp.reason}
-                            </Text>
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                setSelectedEvidenceExp(exp);
+                              }}
+                              style={styles.expReasonPressWrap}
+                            >
+                              <Text style={styles.expItemReason} numberOfLines={2}>
+                                {exp.reason}
+                              </Text>
+                              <Text style={styles.expReadMoreText}>Xem trọn vẹn ›</Text>
+                            </Pressable>
                           ) : null}
                         </View>
                       </Pressable>
@@ -672,12 +693,27 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
 
-            <Pressable
-              style={styles.closeFullBtn}
-              onPress={() => setSelectedEvidenceExp(null)}
-            >
-              <Text style={styles.closeFullBtnText}>Đóng</Text>
-            </Pressable>
+            <View style={styles.modalActionButtonsRow}>
+              <Pressable
+                style={styles.modalGoDetailBtn}
+                onPress={() => {
+                  const targetExp = selectedEvidenceExp;
+                  setSelectedEvidenceExp(null);
+                  if (targetExp) {
+                    handleExperiencePress(targetExp);
+                  }
+                }}
+              >
+                <Text style={styles.modalGoDetailText}>Xem chi tiết địa điểm này</Text>
+                <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
+              </Pressable>
+              <Pressable
+                style={styles.modalCloseSimpleBtn}
+                onPress={() => setSelectedEvidenceExp(null)}
+              >
+                <Text style={styles.modalCloseSimpleText}>Đóng</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -1360,5 +1396,44 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontSize: FontSize.sm,
     fontWeight: '700',
+  },
+
+  expReasonPressWrap: {
+    marginTop: 3,
+  },
+  expReadMoreText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.blue600,
+    marginTop: 2,
+  },
+  modalActionButtonsRow: {
+    flexDirection: 'column',
+    gap: 8,
+    marginTop: Spacing.md,
+  },
+  modalGoDetailBtn: {
+    backgroundColor: '#0060A9',
+    borderRadius: BorderRadius.md,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  modalGoDetailText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: FontSize.sm,
+  },
+  modalCloseSimpleBtn: {
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseSimpleText: {
+    color: Colors.textMuted,
+    fontSize: FontSize.xs,
+    fontWeight: '600',
   },
 });

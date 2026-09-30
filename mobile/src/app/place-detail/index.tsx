@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -103,7 +104,26 @@ export default function PlaceDetailScreen() {
     placeId?: string;
     googlePlaceId?: string;
     name?: string;
+    expActivityTitle?: string;
+    expCategory?: string;
+    expVenueName?: string;
+    expCity?: string;
+    expDistrict?: string;
+    expPriceRange?: string;
+    expDuration?: string;
+    expBadge?: string;
+    expReason?: string;
+    expSources?: string;
   }>();
+
+  let expSourcesList: Array<{ title?: string; url?: string; isRecent?: boolean; publishedDate?: string }> = [];
+  if (params.expSources) {
+    try {
+      expSourcesList = JSON.parse(params.expSources);
+    } catch {
+      expSourcesList = [];
+    }
+  }
 
   const googlePlaceId =
     params.googlePlaceId || params.id || params.placeId || '';
@@ -409,6 +429,83 @@ export default function PlaceDetailScreen() {
 
         {/* Content */}
         <View style={styles.content}>
+          {/* Featured Experience Section (Hiển thị trọn vẹn thông tin Workshop/Hoạt động khi đi từ thẻ trải nghiệm) */}
+          {params.expActivityTitle ? (
+            <View style={styles.expFeaturedCard}>
+              <View style={styles.expFeaturedHeader}>
+                <View style={styles.expFeaturedBadgeWrap}>
+                  <Ionicons name="sparkles" size={13} color="#7C3AED" />
+                  <Text style={styles.expFeaturedSubTitle}>TRẢI NGHIỆM ĐẶC SẮC TẠI ĐÂY</Text>
+                </View>
+                {params.expBadge ? (
+                  <View style={styles.expFeaturedPill}>
+                    <Text style={styles.expFeaturedPillText}>{params.expBadge}</Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <Text style={styles.expFeaturedTitle}>{params.expActivityTitle}</Text>
+
+              {/* Dòng thông tin giá và thời lượng */}
+              <View style={styles.expFeaturedMetaRow}>
+                {params.expDuration ? (
+                  <View style={styles.expFeaturedMetaChip}>
+                    <Ionicons name="time-outline" size={13} color="#4338CA" />
+                    <Text style={[styles.expFeaturedMetaText, { color: '#4338CA' }]}>
+                      {params.expDuration}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {params.expPriceRange ? (
+                  <View style={styles.expFeaturedPriceChip}>
+                    <Ionicons name="pricetag-outline" size={13} color="#059669" />
+                    <Text style={styles.expFeaturedPriceText}>{params.expPriceRange}</Text>
+                  </View>
+                ) : null}
+
+                {params.expDistrict || params.expCity ? (
+                  <View style={styles.expFeaturedMetaChip}>
+                    <Ionicons name="location-outline" size={13} color="#64748B" />
+                    <Text style={styles.expFeaturedMetaText}>
+                      {params.expDistrict || params.expCity}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Toàn bộ mô tả trọn vẹn 100% không bị cắt */}
+              {params.expReason ? (
+                <View style={styles.expFeaturedReasonBox}>
+                  <Text style={styles.expFeaturedReasonTitle}>Mô tả chi tiết & Điểm nổi bật:</Text>
+                  <Text style={styles.expFeaturedReasonText}>{params.expReason}</Text>
+                </View>
+              ) : null}
+
+              {/* Nguồn bài viết xác minh */}
+              {expSourcesList.length > 0 && (
+                <View style={styles.expFeaturedSourcesWrap}>
+                  <Text style={styles.expFeaturedSourcesTitle}>Nguồn bài viết & thông báo cơ sở:</Text>
+                  {expSourcesList.map((src, idx) => (
+                    <Pressable
+                      key={idx}
+                      onPress={() => {
+                        if (src.url) Linking.openURL(src.url).catch(() => {});
+                      }}
+                      style={styles.expSourceLinkItem}
+                    >
+                      <Ionicons name="newspaper-outline" size={13} color={Colors.blue600} />
+                      <Text style={styles.expSourceLinkText} numberOfLines={1}>
+                        {src.title || 'Xem bài viết giới thiệu'}
+                      </Text>
+                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          ) : null}
+
           {/* Tags */}
           <ScrollView
             horizontal
@@ -1058,5 +1155,133 @@ const styles = StyleSheet.create({
   lightboxThumb: {
     width: '100%',
     height: '100%',
+  },
+
+  // --- FEATURED EXPERIENCE CARD STYLES ---
+  expFeaturedCard: {
+    backgroundColor: '#FAF5FF',
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.lg,
+    borderWidth: 1.5,
+    borderColor: '#E9D5FF',
+  },
+  expFeaturedHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  expFeaturedBadgeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  expFeaturedSubTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#7C3AED',
+    letterSpacing: 0.8,
+  },
+  expFeaturedPill: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: '#D8B4FE',
+  },
+  expFeaturedPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#7E22CE',
+  },
+  expFeaturedTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#1E1B4B',
+    lineHeight: 22,
+    marginBottom: Spacing.xs + 2,
+  },
+  expFeaturedMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    marginBottom: Spacing.sm,
+  },
+  expFeaturedMetaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  expFeaturedMetaText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  expFeaturedPriceChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  expFeaturedPriceText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  expFeaturedReasonBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm + 2,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    gap: 3,
+  },
+  expFeaturedReasonTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#6B21A8',
+  },
+  expFeaturedReasonText: {
+    fontSize: 13,
+    color: '#334155',
+    lineHeight: 19,
+  },
+  expFeaturedSourcesWrap: {
+    marginTop: Spacing.sm,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: '#F3E8FF',
+    gap: 4,
+  },
+  expFeaturedSourcesTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#6B7280',
+    textTransform: 'uppercase',
+  },
+  expSourceLinkItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 3,
+  },
+  expSourceLinkText: {
+    flex: 1,
+    fontSize: 11,
+    color: Colors.blue600,
+    fontWeight: '600',
   },
 });
