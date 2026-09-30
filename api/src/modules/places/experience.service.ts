@@ -1,0 +1,509 @@
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { PrismaService } from '../../prisma/prisma.service';
+import { GooglePlacesService, GooglePlace } from './google-places.service';
+import { PlacesService } from './places.service';
+import { SerperService } from './serper.service';
+import { GroqService } from '../ai/groq.service';
+import {
+  ExperiencesResponseDto,
+  ExperienceActivityItemDto,
+  ExperienceSourceDto,
+  GetExperiencesQueryDto,
+} from './dto/experience.dto';
+import type { NormalizedSource } from './discovery.service';
+
+export interface AIExperienceCandidate {
+  activityTitle: string;
+  category: 'workshop' | 'photobooth' | 'cooking' | 'outdoor' | 'craft';
+  venueName: string;
+  city: string;
+  district?: string;
+  priceRange?: string;
+  duration?: string;
+  badge?: string;
+  reason: string;
+  sourceIds: string[];
+}
+
+export interface VerifiedExperienceCandidate extends AIExperienceCandidate {
+  googlePlaceId: string;
+  placeCacheId: number;
+}
+
+@Injectable()
+export class ExperienceService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(ExperienceService.name);
+
+  private isRefreshing = false;
+  private retryCount = 0;
+  private readonly MAX_RETRIES = 2;
+  private retryTimer: NodeJS.Timeout | null = null;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly serperService: SerperService,
+    private readonly googlePlacesService: GooglePlacesService,
+    private readonly placesService: PlacesService,
+    private readonly groqService: GroqService,
+  ) {}
+
+  async onModuleInit() {
+    const count = await this.prisma.experienceActivity.count({ where: { isActive: true } });
+    if (count === 0) {
+      this.logger.log('Chưa có dữ liệu ExperienceActivity active. Lên lịch khởi tạo ban đầu...');
+      setTimeout(() => {
+        this.refreshExperiences().catch((err) =>
+          this.logger.error('Khởi tạo experience ban đầu thất bại:', err),
+        );
+      }, 7000);
+    }
+  }
+
+  onModuleDestroy() {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  /** Chạy tự động mỗi Thứ Hai lúc 03:30 sáng */
+  @Cron('30 3 * * 1')
+  async handleWeeklyCron() {
+    this.logger.log('⏰ Trigger weekly experience refresh cron job...');
+    await this.refreshExperiences();
+  }
+
+  async triggerRefresh(): Promise<{ success: boolean; message: string }> {
+    if (this.isRefreshing) {
+      return { success: false, message: 'Experience refresh đang chạy, vui lòng thử lại sau.' };
+    }
+    this.refreshExperiences().catch((err) =>
+      this.logger.error('Lỗi khi trigger experience thủ công:', err),
+    );
+    return { success: true, message: 'Đã bắt đầu tiến trình experience refresh.' };
+  }
+
+  async refreshExperiences(): Promise<void> {
+    if (this.isRefreshing) {
+      this.logger.warn('Experience refresh already in progress, skipping execution.');
+      return;
+    }
+
+    this.isRefreshing = true;
+
+    try {
+      this.logger.log('=== Bắt đầu tiến trình Refresh Local Experiences ("Ăn gì, chơi đâu?") ===');
+
+      const sources = await this.fetchRecentExperienceContent();
+      const sourcesMap = new Map<string, NormalizedSource>();
+      for (const s of sources) {
+        sourcesMap.set(s.sourceId, s);
+      }
+
+      const aiCandidates = await this.askAI(sources);
+      this.logger.log(`AI trích xuất được ${aiCandidates.length} hoạt động trải nghiệm.`);
+
+      const validated = this.validateAIOutput(aiCandidates, sourcesMap);
+      this.logger.log(`Sau validation: ${validated.length} hoạt động đạt chuẩn.`);
+
+      const verified = await this.verifyOnGooglePlaces(validated);
+      this.logger.log(`Google Places xác minh thành công ${verified.length} cơ sở tổ chức hoạt động.`);
+
+      if (verified.length === 0) {
+        this.logger.warn('Không xác minh được cơ sở nào trên Google Places. Giữ nguyên danh sách cũ.');
+        return;
+      }
+
+      // Loại trùng
+      const uniqueActivities: VerifiedExperienceCandidate[] = [];
+      const seenKeys = new Set<string>();
+      for (const item of verified) {
+        const key = `${item.activityTitle}_${item.googlePlaceId}`.toLowerCase();
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          uniqueActivities.push(item);
+        }
+      }
+
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000); // 14 ngày
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.experienceActivity.updateMany({
+          where: { isActive: true },
+          data: { isActive: false },
+        });
+
+        await tx.experienceActivity.createMany({
+          data: uniqueActivities.map((act, idx) => ({
+            activityTitle: act.activityTitle,
+            category: act.category,
+            venueName: act.venueName,
+            city: act.city,
+            district: act.district ?? null,
+            priceRange: act.priceRange ?? null,
+            duration: act.duration ?? null,
+            badge: act.badge || 'Trải nghiệm mới',
+            reason: act.reason,
+            sources: act.sourceIds.map((id) => {
+              const src = sourcesMap.get(id);
+              return {
+                sourceId: id,
+                url: src?.url ?? '',
+                title: src?.title ?? '',
+                publishedDate: src?.publishedDate?.toISOString() ?? null,
+                isRecent: src?.isRecent ?? false,
+              };
+            }),
+            googlePlaceId: act.googlePlaceId,
+            placeCacheId: act.placeCacheId,
+            displayOrder: idx,
+            generatedAt: now,
+            expiresAt,
+            isActive: true,
+          })),
+        });
+      });
+
+      this.logger.log(`✅ Hoàn thành refresh experience: ${uniqueActivities.length} hoạt động mới đã active.`);
+      this.retryCount = 0;
+    } catch (error) {
+      this.logger.error('❌ Experience refresh gặp sự cố:', error);
+    } finally {
+      this.isRefreshing = false;
+    }
+  }
+
+  async fetchRecentExperienceContent(): Promise<NormalizedSource[]> {
+    const currentYear = new Date().getFullYear();
+    const queries = [
+      `workshop trải nghiệm sáng tạo hạt nhựa ủi làm gốm làm nến TPHCM Hà Nội ${currentYear}`,
+      `quán cafe chụp photobooth tự chụp studio Hàn Quốc hot gần đây`,
+      `lớp học nấu ăn làm bánh cà phê đặc sản cuối tuần`,
+      `hoạt động vui chơi trải nghiệm ngoài trời chèo SUP bắn cung`,
+    ];
+
+    const results: NormalizedSource[] = [];
+    let idCounter = 1;
+    const now = Date.now();
+    const sixtyDaysMs = 60 * 24 * 60 * 60 * 1000;
+
+    for (const q of queries) {
+      try {
+        const organic = await this.serperService.search(q, { num: 10, gl: 'vn', hl: 'vi' });
+        for (const item of organic) {
+          const parsedDate = this.parseDate(item.date);
+          const isRecent = parsedDate ? now - parsedDate.getTime() <= sixtyDaysMs : true;
+
+          results.push({
+            sourceId: `exp_src_${idCounter++}`,
+            url: item.link,
+            title: item.title,
+            snippet: item.snippet,
+            publishedDate: parsedDate,
+            dateLabel: parsedDate ? parsedDate.toISOString().slice(0, 10) : (item.date || 'gần đây'),
+            isRecent,
+          });
+        }
+      } catch {
+        // bỏ qua lỗi serper đơn lẻ
+      }
+    }
+
+    if (results.length === 0) {
+      this.logger.warn('Dùng dữ liệu fallback trải nghiệm/workshop cho môi trường phát triển.');
+      return this.getFallbackRecentSources();
+    }
+
+    return results;
+  }
+
+  private parseDate(rawDate?: string): Date | null {
+    if (!rawDate) return null;
+    const parsed = new Date(rawDate);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  }
+
+  async askAI(sources: NormalizedSource[]): Promise<AIExperienceCandidate[]> {
+    const compactSources = sources.map((s) => ({
+      sourceId: s.sourceId,
+      title: s.title,
+      snippet: s.snippet,
+    }));
+
+    const systemPrompt = `Bạn là chuyên gia phân tích hoạt động trải nghiệm văn hóa, ẩm thực, workshop và vui chơi giải trí bản địa tại Việt Nam cho nền tảng WEGO.
+Nhiệm vụ: Đọc kỹ các nguồn bài viết được cung cấp và trích xuất danh sách 15 đến 20 hoạt động trải nghiệm thực tế cụ thể ("Ăn gì, chơi đâu?").
+
+QUY TẮC BẮT BUỘC:
+1. Mỗi mục PHẢI là một HOẠT ĐỘNG CỤ THỂ (activityTitle) gắn liền với CƠ SỞ/QUÁN TỔ CHỨC CỤ THỂ (venueName).
+   Ví dụ:
+   - activityTitle: "Làm móc khóa hạt nhựa ủi Perler Beads" -> venueName: "Tiệm Cà Phê Họa Sĩ"
+   - activityTitle: "Tự xoay gốm thủ công phong cách mộc" -> venueName: "Vườn Gốm May"
+   - activityTitle: "Chụp ảnh photobooth concept Hàn Quốc 4 góc" -> venueName: "Life Four Cuts"
+   - activityTitle: "Workshop pha chế cà phê trứng truyền thống" -> venueName: "Cà phê Giảng"
+   - activityTitle: "Chèo SUP ngắm hoàng hôn trên sông Sài Gòn" -> venueName: "Saigon Watersports Club"
+2. Phân loại 'category' CHỈ thuộc: 'workshop', 'photobooth', 'cooking', 'outdoor', 'craft'.
+3. Phải xác định rõ 'city' là Tỉnh/Thành phố (ví dụ: "Hồ Chí Minh", "Hà Nội", "Đà Lạt", "Đà Nẵng") và 'district' nếu có.
+4. Trích xuất 'priceRange' và 'duration' nếu có trong bài, hoặc ước tính hợp lý.
+5. 'badge': Đặt nhãn hấp dẫn (ví dụ: "Workshop hot", "Trải nghiệm mới", "Phù hợp cặp đôi", "Thư giãn cuối tuần").
+6. 'sourceIds': Chỉ dùng sourceId từ dữ liệu cung cấp.
+
+Trả về định dạng JSON thuần (mảng các object):
+[
+  {
+    "activityTitle": "Tự làm móc khóa hạt nhựa ủi sáng tạo",
+    "category": "craft",
+    "venueName": "Khu Vườn Nghệ Thuật",
+    "city": "Hồ Chí Minh",
+    "district": "Quận 3",
+    "priceRange": "80.000đ - 150.000đ",
+    "duration": "1 - 2 giờ",
+    "badge": "Trải nghiệm hot",
+    "reason": "Hoạt động sáng tạo màu sắc thư giãn cực kỳ được yêu thích cho nhóm bạn và gia đình.",
+    "sourceIds": ["exp_src_1"]
+  }
+]`;
+
+    const userPrompt = `Dưới đây là các nguồn bài viết trải nghiệm gần đây:\n${JSON.stringify(compactSources, null, 2)}\n\nHãy trích xuất danh sách 15-20 hoạt động:`;
+
+    try {
+      const response = await this.groqService.chatCompletion(
+        [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        {
+          temperature: 0.2,
+          maxTokens: 4000,
+          jsonMode: true,
+        },
+      );
+
+      let cleanJson = response.content.trim();
+      if (cleanJson.startsWith('```json')) {
+        cleanJson = cleanJson.replace(/^```json\s*/, '').replace(/\s*```$/, '');
+      } else if (cleanJson.startsWith('```')) {
+        cleanJson = cleanJson.replace(/^```\s*/, '').replace(/\s*```$/, '');
+      }
+
+      const parsed = JSON.parse(cleanJson);
+      return Array.isArray(parsed) ? parsed : (parsed.experiences || parsed.activities || []);
+    } catch (error) {
+      this.logger.error('Lỗi khi gọi Groq AI để phân tích trải nghiệm:', error);
+      return [];
+    }
+  }
+
+  validateAIOutput(
+    candidates: AIExperienceCandidate[],
+    sourcesMap: Map<string, NormalizedSource>,
+  ): AIExperienceCandidate[] {
+    const validated: AIExperienceCandidate[] = [];
+
+    for (const item of candidates) {
+      if (!item.activityTitle || !item.venueName || !item.city) continue;
+
+      const validSources = (item.sourceIds || []).filter((id) => sourcesMap.has(id));
+      if (validSources.length === 0) continue;
+
+      validated.push({
+        ...item,
+        category: ['workshop', 'photobooth', 'cooking', 'outdoor', 'craft'].includes(item.category)
+          ? item.category
+          : 'workshop',
+        sourceIds: validSources,
+      });
+    }
+
+    return validated;
+  }
+
+  async verifyOnGooglePlaces(
+    candidates: AIExperienceCandidate[],
+  ): Promise<VerifiedExperienceCandidate[]> {
+    const verified: VerifiedExperienceCandidate[] = [];
+
+    for (const candidate of candidates) {
+      try {
+        const searchQuery = `${candidate.venueName}, ${candidate.city}`;
+        const searchResults = await this.googlePlacesService.searchText(searchQuery, 3);
+
+        if (!searchResults || searchResults.length === 0) {
+          continue;
+        }
+
+        const match = searchResults[0]; // Ưu tiên kết quả cao nhất từ Google Places
+        const cached = await this.placesService.getByGooglePlaceId(match.id);
+        if (!cached || !cached.id) {
+          continue;
+        }
+
+        verified.push({
+          ...candidate,
+          googlePlaceId: match.id,
+          placeCacheId: cached.id,
+        });
+      } catch (err) {
+        this.logger.warn(`Lỗi verify Google Places cho cơ sở "${candidate.venueName}":`, err);
+      }
+    }
+
+    return verified;
+  }
+
+  async getExperiences(query: GetExperiencesQueryDto): Promise<ExperiencesResponseDto> {
+    const limit = query.limit ?? 15;
+    const city = query.city?.trim();
+    const category = query.category?.trim();
+
+    const records = await this.prisma.experienceActivity.findMany({
+      where: {
+        isActive: true,
+        ...(city && city !== 'all' ? { city: { contains: city, mode: 'insensitive' } } : {}),
+        ...(category && category !== 'all' ? { category } : {}),
+      },
+      include: {
+        placeCache: {
+          include: {
+            photos: {
+              where: { isPrimary: true },
+              take: 1,
+            },
+            reviews: {
+              where: { status: 'ACTIVE' },
+              select: { rating: true },
+            },
+          },
+        },
+      },
+      orderBy: { displayOrder: 'asc' },
+      take: limit,
+    });
+
+    if (records.length === 0) {
+      return {
+        data: [],
+        updatedAt: null,
+        isStale: false,
+        expiresAt: null,
+      };
+    }
+
+    const first = records[0];
+    const generatedAt = first.generatedAt;
+    const expiresAt = first.expiresAt;
+    const now = Date.now();
+    const isStale = now > expiresAt.getTime();
+
+    const data: ExperienceActivityItemDto[] = records.map((record) => {
+      const cache = record.placeCache;
+      const wegoReviews = cache?.reviews || [];
+      const wegoReviewCount = wegoReviews.length;
+      const wegoRating =
+        wegoReviewCount > 0
+          ? Number(
+              (
+                wegoReviews.reduce((sum, r) => sum + Number(r.rating || 0), 0) /
+                wegoReviewCount
+              ).toFixed(1),
+            )
+          : null;
+
+      const primaryPhotoUrl = cache?.photos?.[0]?.url || null;
+      const sourcesList = (record.sources as unknown as ExperienceSourceDto[]) || [];
+
+      return {
+        id: record.id,
+        activityTitle: record.activityTitle,
+        category: record.category,
+        venueName: record.venueName,
+        city: record.city,
+        district: record.district,
+        priceRange: record.priceRange,
+        duration: record.duration,
+        badge: record.badge,
+        reason: record.reason,
+        sources: sourcesList,
+        googlePlaceId: record.googlePlaceId,
+        placeCacheId: record.placeCacheId,
+        displayOrder: record.displayOrder,
+        updatedAt: record.generatedAt.toISOString(),
+        name: cache?.name || record.venueName,
+        formattedAddress: cache?.formattedAddress || '',
+        primaryPhoto: primaryPhotoUrl ? { url: primaryPhotoUrl } : null,
+        latitude: cache?.latitude ? Number(cache.latitude) : null,
+        longitude: cache?.longitude ? Number(cache.longitude) : null,
+        wegoRating,
+        wegoReviewCount,
+      };
+    });
+
+    return {
+      data,
+      updatedAt: generatedAt.toISOString(),
+      isStale,
+      expiresAt: expiresAt.toISOString(),
+    };
+  }
+
+  private getFallbackRecentSources(): NormalizedSource[] {
+    const now = new Date();
+    return [
+      {
+        sourceId: 'exp_src_1',
+        url: 'https://znews.vn/trai-nghiem-lam-hat-nhua-ui-perler-tphcm',
+        title: 'Trào lưu tự làm móc khóa hạt nhựa ủi Perler Beads thu hút giới trẻ TP.HCM',
+        snippet: 'Các workshop làm đồ handmade từ hạt nhựa ủi đầy màu sắc tại Quận 3 và Quận 1 đang là điểm đến cuối tuần thư giãn của nhiều bạn trẻ.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_2',
+        url: 'https://vnexpress.net/workshop-lam-gom-thu-cong-bat-trang-ha-noi',
+        title: 'Tự tay xoay gốm và vẽ men tại xưởng gốm thủ công Bát Tràng Hà Nội',
+        snippet: 'Không gian trải nghiệm làm gốm mộc mạc cho phép du khách tự nặn ly, đĩa và nung men mang về làm kỷ niệm độc bản.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_3',
+        url: 'https://kenh14.vn/chuoi-photobooth-concept-han-quoc-chup-anh-lay-lien',
+        title: 'Chụp ảnh photobooth phong cách Hàn Quốc lấy liền cực hot',
+        snippet: 'Studio tự chụp trang bị đầy đủ phụ kiện mũ nón đáng yêu, máy in ảnh sắc nét và mã QR tải video hậu trường.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_4',
+        url: 'https://tuoitre.vn/lop-hoc-nau-an-lam-banh-xeo-mien-tay',
+        title: 'Lớp học đổ bánh xèo giòn rụm và pha nước mắm chuẩn vị miền Tây',
+        snippet: 'Cooking class hướng dẫn từ khâu chọn nguyên liệu, tráng bột gang giòn tan đến cách cuốn rau rừng ngon chuẩn điệu.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_5',
+        url: 'https://thanhnien.vn/cheo-sup-ngam-hoang-hon-song-sai-gon',
+        title: 'Chèo SUP đón hoàng hôn lãng mạn trên sông Sài Gòn',
+        snippet: 'Hoạt động thể thao nước ngoài trời an toàn, có huấn luyện viên hướng dẫn, mang lại góc nhìn thành phố lung linh từ mặt nước.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_6',
+        url: 'https://znews.vn/workshop-lam-nen-thom-va-nuoc-hoa-da-lat',
+        title: 'Workshop làm nến thơm tinh dầu hoa thông tại Đà Lạt',
+        snippet: 'Tự pha chế mùi hương đặc trưng của cao nguyên với tinh dầu thông, hoa oải hương và sáp ong tự nhiên trong không gian ấm cúng.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+    ];
+  }
+}

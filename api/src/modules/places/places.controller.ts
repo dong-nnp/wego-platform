@@ -27,6 +27,8 @@ import { PlacesService, SeedPlaceItem } from './places.service';
 import { SearchPlacesDto } from './dto/places.dto';
 import { DiscoveryService } from './discovery.service';
 import { GetDiscoveryPlacesQueryDto } from './dto/discovery.dto';
+import { GetExperiencesQueryDto } from './dto/experience.dto';
+import { ExperienceService } from './experience.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -41,6 +43,7 @@ export class PlacesController {
     private readonly placesService: PlacesService,
     private readonly cloudinaryService: CloudinaryService,
     private readonly discoveryService: DiscoveryService,
+    private readonly experienceService: ExperienceService,
   ) {}
 
   // GET /places/discovery
@@ -58,6 +61,23 @@ export class PlacesController {
   @ApiOperation({ summary: 'Kích hoạt làm mới danh sách điểm đến xu hướng thủ công (Admin)' })
   triggerDiscoveryRefresh() {
     return this.discoveryService.triggerRefresh();
+  }
+
+  // GET /places/experiences
+  @Get('experiences')
+  @ApiOperation({ summary: 'Lấy danh sách hoạt động trải nghiệm "Ăn gì, chơi đâu?" (Workshop, Photobooth, Cooking...)' })
+  getExperiences(@Query() dto: GetExperiencesQueryDto) {
+    return this.experienceService.getExperiences(dto);
+  }
+
+  // POST /places/experiences/refresh
+  @Post('experiences/refresh')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Kích hoạt làm mới danh sách trải nghiệm thủ công (Admin)' })
+  triggerExperienceRefresh() {
+    return this.experienceService.triggerRefresh();
   }
 
   // GET /places/search?q=cafe+hanoi&limit=10

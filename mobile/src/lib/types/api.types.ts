@@ -800,3 +800,42 @@ export interface NotificationListResponse {
   total: number;
 }
 
+// --- LOCAL EXPERIENCES ("ĂN GÌ, CHƠI ĐÂU?") ---
+export interface ExperienceActivityItem {
+  id: number;
+  activityTitle: string;
+  category: 'workshop' | 'photobooth' | 'cooking' | 'outdoor' | 'craft' | string;
+  venueName: string;
+  city: string;
+  district?: string | null;
+  priceRange?: string | null;
+  duration?: string | null;
+  badge?: string | null;
+  reason: string;
+  sources: Array<{
+    url: string;
+    title: string;
+    publishedDate: string | null;
+    isRecent: boolean;
+  }>;
+  googlePlaceId: string;
+  placeCacheId?: number | null;
+  name: string;
+  formattedAddress: string;
+  primaryPhoto?: { url: string } | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  wegoRating?: number | null;
+  wegoReviewCount?: number;
+  displayOrder: number;
+  updatedAt: string;
+}
+
+export interface ExperiencesResponse {
+  data: ExperienceActivityItem[];
+  updatedAt: string | null;
+  isStale: boolean;
+  expiresAt: string | null;
+}
+
+

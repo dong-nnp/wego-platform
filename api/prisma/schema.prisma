@@ -402,6 +402,7 @@ model PlaceCache {
   tripPlaces  TripPlace[]
   suggestions TripSuggestion[]
   discoveryPlaces DiscoveryPlace[]
+  experienceActivities ExperienceActivity[]
 
   @@index([latitude, longitude])
   @@index([categoryId])
@@ -924,3 +925,39 @@ model DiscoveryPlace {
   @@index([category])
   @@index([placeCacheId])
 }
+
+// =====================================================
+// LOCAL EXPERIENCES & ACTIVITIES ("ĂN GÌ, CHƠI ĐÂU?")
+// =====================================================
+
+model ExperienceActivity {
+  id            Int        @id @default(autoincrement())
+  activityTitle String     @db.VarChar(255)
+  category      String     @db.VarChar(100) // workshop | photobooth | cooking | outdoor | craft
+  venueName     String     @db.VarChar(255)
+  city          String     @db.VarChar(100)
+  district      String?    @db.VarChar(100)
+  priceRange    String?    @db.VarChar(100)
+  duration      String?    @db.VarChar(100)
+  badge         String?    @db.VarChar(100)
+  reason        String     @db.Text
+  sources       Json?
+
+  googlePlaceId String     @db.VarChar(255)
+  placeCacheId  Int
+  placeCache    PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+
+  displayOrder  Int        @default(0)
+  generatedAt   DateTime   @default(now())
+  expiresAt     DateTime
+  isActive      Boolean    @default(true)
+
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([isActive, expiresAt])
+  @@index([city])
+  @@index([category])
+  @@index([placeCacheId])
+}
+

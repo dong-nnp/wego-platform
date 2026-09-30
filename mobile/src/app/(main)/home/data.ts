@@ -12,6 +12,23 @@ export const DISCOVERY_CATEGORIES: HomeCategoryOption[] = [
   { id: 'culture', label: 'Văn hóa', icon: 'trail-sign-outline' },
 ];
 
+export const EXPERIENCE_CATEGORIES: HomeCategoryOption[] = [
+  { id: 'all', label: 'Tất cả', icon: 'sparkles-outline' },
+  { id: 'workshop', label: 'Workshop', icon: 'color-palette-outline' },
+  { id: 'photobooth', label: 'Photobooth', icon: 'camera-outline' },
+  { id: 'cooking', label: 'Ẩm thực', icon: 'restaurant-outline' },
+  { id: 'outdoor', label: 'Ngoài trời', icon: 'bicycle-outline' },
+  { id: 'craft', label: 'Thủ công', icon: 'cut-outline' },
+];
+
+export const EXPERIENCE_CITIES = [
+  { id: 'all', label: 'Toàn quốc' },
+  { id: 'Hồ Chí Minh', label: 'TP. HCM' },
+  { id: 'Hà Nội', label: 'Hà Nội' },
+  { id: 'Đà Lạt', label: 'Đà Lạt' },
+  { id: 'Đà Nẵng', label: 'Đà Nẵng' },
+];
+
 export default function RouteIgnore() {
   return null;
 }

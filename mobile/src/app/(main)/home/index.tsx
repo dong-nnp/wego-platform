@@ -21,13 +21,21 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { placesApi } from '@/features/places/api/places.api';
 import { communityApi } from '@/features/community/api/community.api';
 import { SmartImage } from '@/components/SmartImage';
-import type { CommunityPostSummary, DiscoveryPlaceItem } from '@/lib/types/api.types';
-import { DISCOVERY_CATEGORIES } from './data';
+import type { CommunityPostSummary, DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
+import { DISCOVERY_CATEGORIES, EXPERIENCE_CATEGORIES, EXPERIENCE_CITIES } from './data';
 
 export default function HomeScreen() {
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
   const [isDiscoveryStale, setIsDiscoveryStale] = useState(false);
   const [activeCategory, setActiveCategory] = useState('all');
+
+  // Trải nghiệm địa phương ("Ăn gì, chơi đâu?")
+  const [experiences, setExperiences] = useState<ExperienceActivityItem[]>([]);
+  const [isExperiencesStale, setIsExperiencesStale] = useState(false);
+  const [activeExpCity, setActiveExpCity] = useState('all');
+  const [activeExpCategory, setActiveExpCategory] = useState('all');
+  const [selectedEvidenceExp, setSelectedEvidenceExp] = useState<ExperienceActivityItem | null>(null);
+
   const [communityPosts, setCommunityPosts] = useState<CommunityPostSummary[]>([]);
   const [selectedEvidencePlace, setSelectedEvidencePlace] = useState<DiscoveryPlaceItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,13 +45,18 @@ export default function HomeScreen() {
   const fetchData = useCallback(async () => {
     setError('');
     try {
-      const [discoveryRes, postsRes] = await Promise.all([
+      const [discoveryRes, expRes, postsRes] = await Promise.all([
         placesApi.getDiscoveryPlaces({ limit: 20 }).catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
-        communityApi.listPosts({ limit: 4 }).catch(() => ({ data: [], total: 0 })),
+        placesApi.getExperiences({ limit: 20 }).catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
+        communityApi.listPosts({ limit: 6 }).catch(() => ({ data: [], total: 0 })),
       ]);
 
       setDiscoveryPlaces(discoveryRes?.data || []);
       setIsDiscoveryStale(discoveryRes?.isStale || false);
+
+      setExperiences(expRes?.data || []);
+      setIsExperiencesStale(expRes?.isStale || false);
+
       setCommunityPosts(Array.isArray(postsRes?.data) ? postsRes.data : []);
     } catch {
       setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
@@ -76,11 +89,36 @@ export default function HomeScreen() {
     }
   };
 
+  const handleExperiencePress = (exp: ExperienceActivityItem) => {
+    router.push({
+      pathname: '/place-detail',
+      params: { id: exp.googlePlaceId },
+    });
+  };
+
+  const handlePlanWithExperience = (exp: ExperienceActivityItem) => {
+    router.push({
+      pathname: '/(main)/trip' as any,
+      params: {
+        destination: exp.city || 'TP. Hồ Chí Minh',
+        placeName: exp.venueName,
+        googlePlaceId: exp.googlePlaceId,
+        activityTitle: exp.activityTitle,
+      },
+    });
+  };
+
   const goToChat = () => router.push('/chat');
 
   const filteredPlaces = activeCategory === 'all'
     ? discoveryPlaces
     : discoveryPlaces.filter((p) => p.category === activeCategory);
+
+  const filteredExperiences = experiences.filter((exp) => {
+    const matchCity = activeExpCity === 'all' || exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
+    const matchCategory = activeExpCategory === 'all' || exp.category?.toLowerCase() === activeExpCategory.toLowerCase();
+    return matchCity && matchCategory;
+  });
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -286,10 +324,202 @@ export default function HomeScreen() {
               </View>
             )}
 
-            {/* Community Plans from API */}
+            {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops */}
+            {experiences.length > 0 && (
+              <View style={styles.section}>
+                <View style={styles.discoveryHeader}>
+                  <View>
+                    <View style={styles.subTitleRow}>
+                      <Text style={styles.expSubTitle}>TRẢI NGHIỆM ĐỊA PHƯƠNG</Text>
+                      {isExperiencesStale && (
+                        <View style={styles.staleBadge}>
+                          <Text style={styles.staleText}>Cập nhật gần đây</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.sectionTitle}>Ăn gì, chơi đâu?</Text>
+                  </View>
+                </View>
+
+                {/* City Filter Chips */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.cityScroll}
+                >
+                  {EXPERIENCE_CITIES.map((city) => {
+                    const isActive = activeExpCity === city.id;
+                    return (
+                      <Pressable
+                        key={city.id}
+                        onPress={() => setActiveExpCity(city.id)}
+                        style={[styles.cityChip, isActive && styles.cityChipActive]}
+                      >
+                        <Ionicons
+                          name="location-sharp"
+                          size={12}
+                          color={isActive ? Colors.white : Colors.blue600}
+                          style={{ marginRight: 3 }}
+                        />
+                        <Text style={[styles.cityChipText, isActive && styles.cityChipTextActive]}>
+                          {city.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Category Filter Pills */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.categoryScroll}
+                >
+                  {EXPERIENCE_CATEGORIES.map((cat) => {
+                    const isActive = activeExpCategory === cat.id;
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        onPress={() => setActiveExpCategory(cat.id)}
+                        style={[styles.catChip, isActive && styles.catChipActive]}
+                      >
+                        <Ionicons
+                          name={cat.icon as any}
+                          size={13}
+                          color={isActive ? Colors.white : Colors.textPrimary}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                          {cat.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Experience Cards List */}
+                {filteredExperiences.length === 0 ? (
+                  <View style={styles.emptyCategoryWrap}>
+                    <Text style={styles.emptyText}>Chưa có trải nghiệm phù hợp với bộ lọc này.</Text>
+                  </View>
+                ) : (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.horizontalScroll}
+                  >
+                    {filteredExperiences.map((exp) => (
+                      <Pressable
+                        key={exp.id}
+                        style={styles.expCard}
+                        onPress={() => handleExperiencePress(exp)}
+                      >
+                        <SmartImage
+                          source={exp.primaryPhoto?.url ? { uri: exp.primaryPhoto.url } : null}
+                          categoryInfo={{
+                            name: exp.venueName,
+                            primaryType: exp.category,
+                          }}
+                          style={styles.expCardImage}
+                          resizeMode="cover"
+                          showIllustrationBadge={true}
+                          badgePosition="bottom-left"
+                        />
+
+                        {/* Top Badges */}
+                        <View style={styles.cardTopRow}>
+                          <View style={styles.expBadgeWrap}>
+                            <Text style={styles.expBadgeText}>{exp.badge || 'Trải nghiệm'}</Text>
+                          </View>
+
+                          <View style={styles.topRightActions}>
+                            <View style={styles.expCityBadge}>
+                              <Text style={styles.expCityBadgeText}>{exp.city}</Text>
+                            </View>
+                            {exp.sources && exp.sources.length > 0 && (
+                              <Pressable
+                                accessibilityLabel="Xem nguồn xác minh hoạt động"
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedEvidenceExp(exp);
+                                }}
+                                style={styles.infoBtn}
+                              >
+                                <Ionicons name="information-circle" size={16} color="#FFFFFF" />
+                              </Pressable>
+                            )}
+                          </View>
+                        </View>
+
+                        {/* Card Content */}
+                        <View style={styles.expCardInfo}>
+                          <Text style={styles.expActivityTitle} numberOfLines={2}>
+                            {exp.activityTitle}
+                          </Text>
+
+                          <View style={styles.expVenueRow}>
+                            <Ionicons name="business-outline" size={13} color={Colors.blue600} />
+                            <Text style={styles.expVenueName} numberOfLines={1}>
+                              {exp.venueName}
+                            </Text>
+                          </View>
+
+                          <Text style={styles.cardAddress} numberOfLines={1}>
+                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} /> {exp.formattedAddress}
+                          </Text>
+
+                          {/* Price & Duration Tags */}
+                          <View style={styles.expMetaTagsRow}>
+                            {exp.priceRange ? (
+                              <View style={styles.expPriceTag}>
+                                <Ionicons name="pricetag-outline" size={11} color="#047857" style={{ marginRight: 2 }} />
+                                <Text style={styles.expPriceTagText}>{exp.priceRange}</Text>
+                              </View>
+                            ) : null}
+                            {exp.duration ? (
+                              <View style={styles.expDurationTag}>
+                                <Ionicons name="time-outline" size={11} color="#4338CA" style={{ marginRight: 2 }} />
+                                <Text style={styles.expDurationTagText}>{exp.duration}</Text>
+                              </View>
+                            ) : null}
+                          </View>
+
+                          <Text style={styles.cardReason} numberOfLines={2}>
+                            {exp.reason}
+                          </Text>
+
+                          {/* Card Footer Actions */}
+                          <View style={styles.expFooterRow}>
+                            <Pressable
+                              style={styles.expDetailBtn}
+                              onPress={() => handleExperiencePress(exp)}
+                            >
+                              <Text style={styles.expDetailBtnText}>Chi tiết</Text>
+                            </Pressable>
+
+                            <Pressable
+                              style={styles.expPlanBtn}
+                              onPress={() => handlePlanWithExperience(exp)}
+                            >
+                              <Ionicons name="calendar-outline" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
+                              <Text style={styles.expPlanBtnText}>Lên lịch</Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+            )}
+
+            {/* Community Plans - Redesigned Cards */}
             <View style={styles.section}>
               <View style={styles.aiHeader}>
-                <Text style={styles.sectionTitle}>Kế hoạch cộng đồng</Text>
+                <View>
+                  <Text style={styles.communitySubTitle}>CHIA SẺ TỪ CỘNG ĐỒNG</Text>
+                  <Text style={styles.sectionTitle}>Kế hoạch & Lịch trình</Text>
+                </View>
                 <Pressable onPress={() => router.push('/(main)/community' as never)}>
                   <Text style={styles.seeAll}>Xem tất cả</Text>
                 </Pressable>
@@ -300,51 +530,110 @@ export default function HomeScreen() {
                   <Text style={styles.emptyText}>Chưa có kế hoạch chia sẻ nào từ cộng đồng.</Text>
                 </View>
               ) : (
-                <View style={styles.communityList}>
-                  {communityPosts.map((post) => (
-                    <Pressable
-                      key={post.id}
-                      style={styles.communityItem}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/community-plan-detail' as any,
-                          params: {
-                            id: String(post.id),
-                            title: post.title || 'Hành trình khám phá',
-                            author: post.user?.fullName || 'Thành viên WEGO',
-                            image: post.coverImage || undefined,
-                          },
-                        })
-                      }
-                    >
-                      <Image
-                        source={{
-                          uri:
-                            post.coverImage ||
-                            'https://images.unsplash.com/photo-1511497584788-87676104235f?w=500&auto=format&fit=crop',
-                        }}
-                        style={styles.communityThumb}
-                      />
-                      <View style={styles.communityInfo}>
-                        <View style={styles.communityHeader}>
-                          <View style={[styles.communityTag, { backgroundColor: '#DBEAFE' }]}>
-                            <Text style={[styles.communityTagText, { color: '#1E40AF' }]}>Cộng đồng</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.horizontalScroll}
+                >
+                  {communityPosts.map((post) => {
+                    const fallbackImages = [
+                      'https://images.unsplash.com/photo-1528127269322-539801943592?w=600&auto=format&fit=crop',
+                      'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&auto=format&fit=crop',
+                      'https://images.unsplash.com/photo-1511497584788-87676104235f?w=600&auto=format&fit=crop',
+                    ];
+                    const chosenImage =
+                      post.coverImage ||
+                      post.media?.[0]?.url ||
+                      fallbackImages[post.id % fallbackImages.length];
+
+                    return (
+                      <Pressable
+                        key={post.id}
+                        style={styles.modernCommunityCard}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/community-plan-detail' as any,
+                            params: {
+                              id: String(post.id),
+                              title: post.title || 'Hành trình khám phá',
+                              author: post.user?.fullName || 'Thành viên WEGO',
+                              image: chosenImage,
+                            },
+                          })
+                        }
+                      >
+                        {/* Cover Image with Gradient / Overlay */}
+                        <View style={styles.commCardImageWrap}>
+                          <Image
+                            source={{ uri: chosenImage }}
+                            style={styles.commCardImage}
+                            resizeMode="cover"
+                          />
+                          {/* Rating Badge */}
+                          {post.experienceRating ? (
+                            <View style={styles.commRatingBadge}>
+                              <Ionicons name="star" size={11} color="#F59E0B" style={{ marginRight: 2 }} />
+                              <Text style={styles.commRatingText}>{post.experienceRating}.0</Text>
+                            </View>
+                          ) : null}
+
+                          <View style={styles.commDateBadge}>
+                            <Text style={styles.commDateText}>
+                              {new Date(post.createdAt).toLocaleDateString('vi-VN')}
+                            </Text>
                           </View>
-                          <Text style={styles.communityMeta}>
-                            {new Date(post.createdAt).toLocaleDateString('vi-VN')}
-                          </Text>
                         </View>
-                        <Text style={styles.communityTitle} numberOfLines={1}>
-                          {post.title || post.content.slice(0, 35)}
-                        </Text>
-                        <Text style={styles.communityJoined}>
-                          ❤️ {post.likeCount} lượt thích • 💬 {post.commentCount} bình luận
-                        </Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
-                    </Pressable>
-                  ))}
-                </View>
+
+                        {/* Card Body */}
+                        <View style={styles.commCardBody}>
+                          {/* User Author Row */}
+                          <View style={styles.commAuthorRow}>
+                            <UserAvatar
+                              size={24}
+                              url={post.user?.avatarUrl}
+                              name={post.user?.fullName}
+                            />
+                            <Text style={styles.commAuthorName} numberOfLines={1}>
+                              {post.user?.fullName || 'Thành viên WEGO'}
+                            </Text>
+                            <View style={styles.commVerifiedPill}>
+                              <Text style={styles.commVerifiedText}>Lịch trình</Text>
+                            </View>
+                          </View>
+
+                          {/* Title */}
+                          <Text style={styles.commCardTitle} numberOfLines={2}>
+                            {post.title || post.content.slice(0, 45)}
+                          </Text>
+
+                          {/* Snippet */}
+                          <Text style={styles.commCardSnippet} numberOfLines={2}>
+                            {post.content}
+                          </Text>
+
+                          {/* Footer: Likes, Comments, Action */}
+                          <View style={styles.commCardFooter}>
+                            <View style={styles.commInteractions}>
+                              <View style={styles.commPill}>
+                                <Ionicons name="heart" size={12} color="#EF4444" />
+                                <Text style={styles.commPillText}>{post.likeCount}</Text>
+                              </View>
+                              <View style={styles.commPill}>
+                                <Ionicons name="chatbubble-outline" size={12} color={Colors.textMuted} />
+                                <Text style={styles.commPillText}>{post.commentCount}</Text>
+                              </View>
+                            </View>
+
+                            <View style={styles.commExploreBtn}>
+                              <Text style={styles.commExploreText}>Khám phá</Text>
+                              <Ionicons name="arrow-forward" size={12} color={Colors.blue600} />
+                            </View>
+                          </View>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
               )}
             </View>
 
@@ -414,6 +703,80 @@ export default function HomeScreen() {
             <Pressable
               style={styles.closeFullBtn}
               onPress={() => setSelectedEvidencePlace(null)}
+            >
+              <Text style={styles.closeFullBtnText}>Đóng</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Evidence Modal: Nguồn xác minh trải nghiệm ("Ăn gì, chơi đâu?") */}
+      <Modal
+        visible={Boolean(selectedEvidenceExp)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setSelectedEvidenceExp(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalSubTitle}>XÁC MINH TRẢI NGHIỆM THỰC TẾ</Text>
+                <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
+              </View>
+              <Pressable
+                onPress={() => setSelectedEvidenceExp(null)}
+                style={styles.modalCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={Colors.textPrimary} />
+              </Pressable>
+            </View>
+
+            <View style={styles.modalVenueBadgeWrap}>
+              <Ionicons name="business" size={13} color={Colors.blue600} />
+              <Text style={styles.modalVenueText}>{selectedEvidenceExp?.venueName}</Text>
+              <Text style={styles.modalVenueCity}>• {selectedEvidenceExp?.city}</Text>
+            </View>
+
+            <Text style={styles.modalReason}>{selectedEvidenceExp?.reason}</Text>
+
+            <Text style={styles.sourcesHeader}>Nguồn bài viết/thông báo chứng minh cơ sở có hoạt động này:</Text>
+
+            <ScrollView style={styles.sourcesList} showsVerticalScrollIndicator={false}>
+              {selectedEvidenceExp?.sources?.map((src, idx) => (
+                <Pressable
+                  key={idx}
+                  onPress={() => {
+                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                  }}
+                  style={styles.sourceItem}
+                >
+                  <View style={styles.sourceItemTop}>
+                    <Text style={styles.sourceTitle} numberOfLines={2}>
+                      {src.title || 'Thông tin workshop / hoạt động'}
+                    </Text>
+                    {src.isRecent && (
+                      <View style={styles.recentSourceBadge}>
+                        <Text style={styles.recentSourceText}>Mới</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.sourceItemBottom}>
+                    <Text style={styles.sourceDate}>
+                      {src.publishedDate ? new Date(src.publishedDate).toLocaleDateString('vi-VN') : 'Bài viết/bài đăng cơ sở'}
+                    </Text>
+                    <View style={styles.sourceLinkWrap}>
+                      <Text style={styles.sourceLinkText}>Mở liên kết</Text>
+                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <Pressable
+              style={styles.closeFullBtn}
+              onPress={() => setSelectedEvidenceExp(null)}
             >
               <Text style={styles.closeFullBtnText}>Đóng</Text>
             </Pressable>
@@ -734,56 +1097,304 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-end',
   },
-  communityList: {
-    gap: Spacing.sm,
+  // --- EXPERIENCE SECTION STYLES ("ĂN GÌ, CHƠI ĐÂU?") ---
+  expSubTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0D9488', // Teal accent
+    letterSpacing: 1,
   },
-  communityItem: {
+  cityScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+    marginBottom: 4,
+  },
+  cityChip: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.white,
-    padding: Spacing.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  cityChipActive: {
+    backgroundColor: '#0D9488',
+    borderColor: '#0D9488',
+  },
+  cityChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  cityChipTextActive: {
+    color: Colors.white,
+  },
+  expCard: {
+    width: 270,
+    backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
+    overflow: 'hidden',
+    marginRight: Spacing.md,
     borderWidth: 1,
     borderColor: Colors.separator,
     ...Shadow.card,
   },
-  communityThumb: {
-    width: 60,
-    height: 60,
-    borderRadius: BorderRadius.md,
-    marginRight: Spacing.md,
+  expCardImage: {
+    width: '100%',
+    height: 135,
   },
-  communityInfo: {
-    flex: 1,
-    gap: 3,
-  },
-  communityHeader: {
+  expBadgeWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    ...Shadow.button,
   },
-  communityTag: {
+  expBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  expCityBadge: {
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  expCityBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: Colors.white,
+  },
+  expCardInfo: {
+    padding: Spacing.md,
+    gap: 4,
+  },
+  expActivityTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+    lineHeight: 18,
+  },
+  expVenueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 1,
+  },
+  expVenueName: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.blue600,
+    flex: 1,
+  },
+  expMetaTagsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginVertical: 2,
+  },
+  expPriceTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ECFDF5',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 4,
   },
-  communityTagText: {
-    fontSize: 9,
-    fontWeight: '700',
-  },
-  communityMeta: {
+  expPriceTagText: {
     fontSize: 10,
-    color: Colors.textMuted,
+    fontWeight: '700',
+    color: '#047857',
   },
-  communityTitle: {
-    fontSize: FontSize.sm,
+  expDurationTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  expDurationTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#4338CA',
+  },
+  expFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Colors.separator,
+  },
+  expDetailBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.inputBg,
+    borderWidth: 1,
+    borderColor: Colors.separator,
+    alignItems: 'center',
+  },
+  expDetailBtnText: {
+    fontSize: 11,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
-  communityJoined: {
+  expPlanBtn: {
+    flex: 1.2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.blue600,
+    ...Shadow.button,
+  },
+  expPlanBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.white,
+  },
+
+  // --- MODERN COMMUNITY PLANS STYLES ---
+  communitySubTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#7C3AED',
+    letterSpacing: 1,
+  },
+  modernCommunityCard: {
+    width: 275,
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    overflow: 'hidden',
+    marginRight: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.separator,
+    ...Shadow.card,
+  },
+  commCardImageWrap: {
+    width: '100%',
+    height: 140,
+    position: 'relative',
+    backgroundColor: '#E2E8F0',
+  },
+  commCardImage: {
+    width: '100%',
+    height: '100%',
+  },
+  commRatingBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.95)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+    ...Shadow.button,
+  },
+  commRatingText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  commDateBadge: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  commDateText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: Colors.white,
+  },
+  commCardBody: {
+    padding: Spacing.md,
+    gap: 4,
+  },
+  commAuthorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    marginBottom: 2,
+  },
+  commAuthorName: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  commVerifiedPill: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  commVerifiedText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: Colors.blue600,
+  },
+  commCardTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    lineHeight: 18,
+  },
+  commCardSnippet: {
     fontSize: 11,
     color: Colors.textMuted,
+    lineHeight: 15,
   },
+  commCardFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: Spacing.xs,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Colors.separator,
+  },
+  commInteractions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  commPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  commPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.textMuted,
+  },
+  commExploreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  commExploreText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.blue600,
+  },
+
   fab: {
     position: 'absolute',
     bottom: Spacing.xl,
@@ -836,6 +1447,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Colors.textPrimary,
     marginTop: 2,
+  },
+  modalVenueBadgeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F0F9FF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginBottom: Spacing.xs,
+    alignSelf: 'flex-start',
+  },
+  modalVenueText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.blue700,
+  },
+  modalVenueCity: {
+    fontSize: 11,
+    color: Colors.textMuted,
   },
   modalCloseBtn: {
     padding: 4,
