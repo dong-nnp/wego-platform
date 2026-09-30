@@ -34,6 +34,7 @@ export default function HomeScreen() {
   const [isExperiencesStale, setIsExperiencesStale] = useState(false);
   const [activeExpCity, setActiveExpCity] = useState('all');
   const [activeExpCategory, setActiveExpCategory] = useState('all');
+  const [showAllExp, setShowAllExp] = useState(false);
   const [selectedEvidenceExp, setSelectedEvidenceExp] = useState<ExperienceActivityItem | null>(null);
 
   const [communityPosts, setCommunityPosts] = useState<CommunityPostSummary[]>([]);
@@ -110,6 +111,8 @@ export default function HomeScreen() {
 
   const goToChat = () => router.push('/chat');
 
+  const currentCityLabel = EXPERIENCE_CITIES.find((c) => c.id === activeExpCity)?.label || 'Toàn quốc';
+
   const filteredPlaces = activeCategory === 'all'
     ? discoveryPlaces
     : discoveryPlaces.filter((p) => p.category === activeCategory);
@@ -119,6 +122,8 @@ export default function HomeScreen() {
     const matchCategory = activeExpCategory === 'all' || exp.category?.toLowerCase() === activeExpCategory.toLowerCase();
     return matchCity && matchCategory;
   });
+
+  const displayedExperiences = showAllExp ? filteredExperiences : filteredExperiences.slice(0, 4);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -324,7 +329,7 @@ export default function HomeScreen() {
               </View>
             )}
 
-            {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops */}
+            {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops (Danh sách dọc, thẻ ngang) */}
             {experiences.length > 0 && (
               <View style={styles.section}>
                 <View style={styles.discoveryHeader}>
@@ -337,7 +342,7 @@ export default function HomeScreen() {
                         </View>
                       )}
                     </View>
-                    <Text style={styles.sectionTitle}>Ăn gì, chơi đâu?</Text>
+                    <Text style={styles.sectionTitle}>Ăn gì, chơi đâu? · {currentCityLabel}</Text>
                   </View>
                 </View>
 
@@ -397,118 +402,147 @@ export default function HomeScreen() {
                   })}
                 </ScrollView>
 
-                {/* Experience Cards List */}
+                {/* Vertical List of Experience Horizontal Cards */}
                 {filteredExperiences.length === 0 ? (
                   <View style={styles.emptyCategoryWrap}>
                     <Text style={styles.emptyText}>Chưa có trải nghiệm phù hợp với bộ lọc này.</Text>
                   </View>
                 ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.horizontalScroll}
-                  >
-                    {filteredExperiences.map((exp) => (
+                  <View style={styles.expVerticalList}>
+                    {displayedExperiences.map((exp) => (
                       <Pressable
                         key={exp.id}
-                        style={styles.expCard}
+                        style={styles.expVerticalItem}
                         onPress={() => handleExperiencePress(exp)}
                       >
-                        <SmartImage
-                          source={exp.primaryPhoto?.url ? { uri: exp.primaryPhoto.url } : null}
-                          categoryInfo={{
-                            name: exp.venueName,
-                            primaryType: exp.category,
-                          }}
-                          style={styles.expCardImage}
-                          resizeMode="cover"
-                          showIllustrationBadge={true}
-                          badgePosition="bottom-left"
-                        />
-
-                        {/* Top Badges */}
-                        <View style={styles.cardTopRow}>
-                          <View style={styles.expBadgeWrap}>
-                            <Text style={styles.expBadgeText}>{exp.badge || 'Trải nghiệm'}</Text>
-                          </View>
-
-                          <View style={styles.topRightActions}>
-                            <View style={styles.expCityBadge}>
-                              <Text style={styles.expCityBadgeText}>{exp.city}</Text>
+                        {/* Ảnh bên trái */}
+                        <View style={styles.expThumbWrap}>
+                          <SmartImage
+                            source={exp.primaryPhoto?.url ? { uri: exp.primaryPhoto.url } : null}
+                            categoryInfo={{
+                              name: exp.venueName,
+                              primaryType: exp.category,
+                            }}
+                            style={styles.expThumbImage}
+                            resizeMode="cover"
+                            showIllustrationBadge={false}
+                          />
+                          {exp.badge ? (
+                            <View style={styles.expThumbBadge}>
+                              <Text style={styles.expThumbBadgeText} numberOfLines={1}>
+                                {exp.badge}
+                              </Text>
                             </View>
+                          ) : null}
+                        </View>
+
+                        {/* Nội dung bên phải */}
+                        <View style={styles.expItemRight}>
+                          {/* 1. Tên hoạt động làm tiêu đề chính */}
+                          <View style={styles.expItemHeaderRow}>
+                            <Text style={styles.expItemTitle} numberOfLines={2}>
+                              {exp.activityTitle}
+                            </Text>
                             {exp.sources && exp.sources.length > 0 && (
                               <Pressable
-                                accessibilityLabel="Xem nguồn xác minh hoạt động"
+                                accessibilityLabel="Xem nguồn xác minh"
                                 onPress={(e) => {
                                   e.stopPropagation();
                                   setSelectedEvidenceExp(exp);
                                 }}
-                                style={styles.infoBtn}
+                                style={styles.expSmallInfoBtn}
                               >
-                                <Ionicons name="information-circle" size={16} color="#FFFFFF" />
+                                <Ionicons name="information-circle-outline" size={17} color="#94A3B8" />
                               </Pressable>
                             )}
                           </View>
-                        </View>
 
-                        {/* Card Content */}
-                        <View style={styles.expCardInfo}>
-                          <Text style={styles.expActivityTitle} numberOfLines={2}>
-                            {exp.activityTitle}
-                          </Text>
-
-                          <View style={styles.expVenueRow}>
-                            <Ionicons name="business-outline" size={13} color={Colors.blue600} />
-                            <Text style={styles.expVenueName} numberOfLines={1}>
+                          {/* 2. Tên cơ sở/quán xuống dòng phụ */}
+                          <View style={styles.expItemSubRow}>
+                            <Ionicons name="business" size={12} color={Colors.blue600} />
+                            <Text style={styles.expItemVenue} numberOfLines={1}>
                               {exp.venueName}
+                            </Text>
+                            <Text style={styles.expItemDot}>•</Text>
+                            <Text style={styles.expItemCategory}>
+                              {exp.category === 'craft'
+                                ? 'Thủ công'
+                                : exp.category === 'art'
+                                  ? 'Nghệ thuật'
+                                  : exp.category === 'cooking'
+                                    ? 'Ẩm thực'
+                                    : exp.category === 'sport'
+                                      ? 'Vận động'
+                                      : exp.category === 'photobooth'
+                                        ? 'Photobooth'
+                                        : 'Workshop'}
                             </Text>
                           </View>
 
-                          <Text style={styles.cardAddress} numberOfLines={1}>
-                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} /> {exp.formattedAddress}
-                          </Text>
+                          {/* 3. Dòng thông tin: Khu vực · Giá · Thời lượng */}
+                          <View style={styles.expItemMetaRow}>
+                            <View style={styles.expMetaItem}>
+                              <Ionicons name="location-outline" size={11} color={Colors.textMuted} />
+                              <Text style={styles.expItemMetaText} numberOfLines={1}>
+                                {exp.district || exp.city}
+                              </Text>
+                            </View>
 
-                          {/* Price & Duration Tags */}
-                          <View style={styles.expMetaTagsRow}>
-                            {exp.priceRange ? (
-                              <View style={styles.expPriceTag}>
-                                <Ionicons name="pricetag-outline" size={11} color="#047857" style={{ marginRight: 2 }} />
-                                <Text style={styles.expPriceTagText}>{exp.priceRange}</Text>
+                            {exp.duration ? (
+                              <View style={styles.expMetaItem}>
+                                <Ionicons name="time-outline" size={11} color="#4338CA" />
+                                <Text style={[styles.expItemMetaText, { color: '#4338CA' }]}>
+                                  {exp.duration}
+                                </Text>
                               </View>
                             ) : null}
-                            {exp.duration ? (
-                              <View style={styles.expDurationTag}>
-                                <Ionicons name="time-outline" size={11} color="#4338CA" style={{ marginRight: 2 }} />
-                                <Text style={styles.expDurationTagText}>{exp.duration}</Text>
+
+                            {exp.priceRange ? (
+                              <View style={styles.expPricePill}>
+                                <Text style={styles.expPriceText}>{exp.priceRange}</Text>
                               </View>
                             ) : null}
                           </View>
 
-                          <Text style={styles.cardReason} numberOfLines={2}>
-                            {exp.reason}
-                          </Text>
-
-                          {/* Card Footer Actions */}
-                          <View style={styles.expFooterRow}>
+                          {/* 4. Bottom Row: Lên lịch trình */}
+                          <View style={styles.expItemBottomRow}>
+                            <Text style={styles.expItemReason} numberOfLines={1}>
+                              {exp.reason}
+                            </Text>
                             <Pressable
-                              style={styles.expDetailBtn}
-                              onPress={() => handleExperiencePress(exp)}
+                              style={styles.expInlinePlanBtn}
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                handlePlanWithExperience(exp);
+                              }}
                             >
-                              <Text style={styles.expDetailBtnText}>Chi tiết</Text>
-                            </Pressable>
-
-                            <Pressable
-                              style={styles.expPlanBtn}
-                              onPress={() => handlePlanWithExperience(exp)}
-                            >
-                              <Ionicons name="calendar-outline" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
-                              <Text style={styles.expPlanBtnText}>Lên lịch</Text>
+                              <Ionicons name="calendar-outline" size={12} color={Colors.blue600} />
+                              <Text style={styles.expInlinePlanText}>Lên lịch</Text>
                             </Pressable>
                           </View>
                         </View>
                       </Pressable>
                     ))}
-                  </ScrollView>
+
+                    {/* Nút Xem tất cả / Thu gọn */}
+                    {filteredExperiences.length > 4 && (
+                      <Pressable
+                        style={styles.seeMoreExpBtn}
+                        onPress={() => setShowAllExp(!showAllExp)}
+                      >
+                        <Text style={styles.seeMoreExpText}>
+                          {showAllExp
+                            ? 'Thu gọn bớt'
+                            : `Xem tất cả ${filteredExperiences.length} trải nghiệm`}
+                        </Text>
+                        <Ionicons
+                          name={showAllExp ? 'chevron-up' : 'chevron-down'}
+                          size={14}
+                          color={Colors.textPrimary}
+                        />
+                      </Pressable>
+                    )}
+                  </View>
                 )}
               </View>
             )}
@@ -1131,137 +1165,161 @@ const styles = StyleSheet.create({
   cityChipTextActive: {
     color: Colors.white,
   },
-  expCard: {
-    width: 270,
+  // --- EXPERIENCE SECTION STYLES (Vertical List of Horizontal Cards) ---
+  expVerticalList: {
+    gap: Spacing.sm,
+  },
+  expVerticalItem: {
+    flexDirection: 'row',
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    marginRight: Spacing.md,
+    padding: Spacing.sm,
     borderWidth: 1,
     borderColor: Colors.separator,
     ...Shadow.card,
   },
-  expCardImage: {
+  expThumbWrap: {
+    width: 94,
+    height: 94,
+    borderRadius: BorderRadius.md,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: '#E2E8F0',
+  },
+  expThumbImage: {
     width: '100%',
-    height: 135,
+    height: '100%',
   },
-  expBadgeWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-    ...Shadow.button,
+  expThumbBadge: {
+    position: 'absolute',
+    bottom: 4,
+    left: 4,
+    right: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 3,
   },
-  expBadgeText: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  expCityBadge: {
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-  },
-  expCityBadgeText: {
-    fontSize: 9,
+  expThumbBadgeText: {
+    fontSize: 8.5,
     fontWeight: '700',
     color: Colors.white,
+    textAlign: 'center',
   },
-  expCardInfo: {
-    padding: Spacing.md,
+  expItemRight: {
+    flex: 1,
+    marginLeft: Spacing.sm,
+    justifyContent: 'space-between',
+  },
+  expItemHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
     gap: 4,
   },
-  expActivityTitle: {
-    fontSize: FontSize.sm,
-    fontWeight: '800',
+  expItemTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
     color: Colors.textPrimary,
     lineHeight: 18,
   },
-  expVenueRow: {
+  expSmallInfoBtn: {
+    padding: 2,
+  },
+  expItemSubRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 1,
+    marginTop: 2,
   },
-  expVenueName: {
-    fontSize: 12,
-    fontWeight: '700',
+  expItemVenue: {
+    fontSize: 11,
+    fontWeight: '600',
     color: Colors.blue600,
-    flex: 1,
+    flexShrink: 1,
   },
-  expMetaTagsRow: {
+  expItemDot: {
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  expItemCategory: {
+    fontSize: 11,
+    color: Colors.textMuted,
+    fontWeight: '500',
+  },
+  expItemMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    marginVertical: 2,
+    marginTop: 2,
   },
-  expPriceTag: {
+  expMetaItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#ECFDF5',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    gap: 2,
   },
-  expPriceTagText: {
+  expItemMetaText: {
     fontSize: 10,
+    color: Colors.textMuted,
+    fontWeight: '500',
+  },
+  expPricePill: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 3,
+  },
+  expPriceText: {
+    fontSize: 9,
     fontWeight: '700',
     color: '#047857',
   },
-  expDurationTag: {
+  expItemBottomRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+    paddingTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  expItemReason: {
+    flex: 1,
+    fontSize: 10,
+    color: Colors.textMuted,
+    marginRight: 6,
+  },
+  expInlinePlanBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#EEF2FF',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    gap: 3,
   },
-  expDurationTagText: {
+  expInlinePlanText: {
     fontSize: 10,
     fontWeight: '700',
-    color: '#4338CA',
+    color: Colors.blue600,
   },
-  expFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
-    paddingTop: Spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: Colors.separator,
-  },
-  expDetailBtn: {
-    flex: 1,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.inputBg,
-    borderWidth: 1,
-    borderColor: Colors.separator,
-    alignItems: 'center',
-  },
-  expDetailBtnText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  expPlanBtn: {
-    flex: 1.2,
+  seeMoreExpBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
+    paddingVertical: 10,
+    backgroundColor: Colors.white,
     borderRadius: BorderRadius.md,
-    backgroundColor: Colors.blue600,
-    ...Shadow.button,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginTop: Spacing.xs,
+    gap: 4,
   },
-  expPlanBtnText: {
-    fontSize: 11,
+  seeMoreExpText: {
+    fontSize: FontSize.xs,
     fontWeight: '700',
-    color: Colors.white,
+    color: Colors.textPrimary,
   },
 
   // --- MODERN COMMUNITY PLANS STYLES ---
