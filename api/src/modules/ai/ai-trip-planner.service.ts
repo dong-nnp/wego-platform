@@ -8,6 +8,7 @@ import { PlacesService } from '../places/places.service';
 import { stripDiacritics } from '../places/utils/text.util';
 import { estimateCostForType } from './constants/place-cost.config';
 import { mapConcurrent, PipelineTimer } from './utils/concurrency.util';
+import { resolveAiPlaceCandidate } from './utils/place-matcher.util';
 
 // ─── Prompt A — Extract context từ chat history ──────────────────────────────
 
@@ -668,101 +669,28 @@ export class AiTripPlannerService {
               const aiNorm = stripDiacritics(aiRawName);
               if (!aiNorm) continue;
 
-              // 0. Xử lý khi AI có trả về ID (ID-First Matching & Whitelist Check)
-              let matchedPlace: typeof allKnownPlaces[0] | undefined;
-              let isIdInvalidOrContradictory = false;
+              // So khớp ứng viên ID-first và kiểm tra whitelist nghiêm ngặt
+              const matchResult = resolveAiPlaceCandidate(
+                place,
+                allKnownPlaces,
+                preloadedPlaceCaches,
+                dest,
+              );
 
-              const rawPlaceCacheId = (place as any).placeCacheId ? Number((place as any).placeCacheId) : null;
-              const rawGooglePlaceId = (place as any).googlePlaceId ? String((place as any).googlePlaceId).trim() : null;
+              let placeCacheId = matchResult.placeCacheId;
+              let isVerified = matchResult.isVerified;
+              let matchedTypes = matchResult.matchedTypes;
 
-              if (rawPlaceCacheId || rawGooglePlaceId) {
-                const matchById = rawPlaceCacheId ? allKnownPlaces.find((kp) => kp.id === rawPlaceCacheId) : undefined;
-                const matchByGoogleId = rawGooglePlaceId ? allKnownPlaces.find((kp) => kp.googlePlaceId === rawGooglePlaceId) : undefined;
-
-                if (rawPlaceCacheId && rawGooglePlaceId) {
-                  if (matchById && matchByGoogleId && matchById.id !== matchByGoogleId.id) {
-                    // Hai ID mâu thuẫn -> không âm thầm fallback sang tên, đánh dấu không hợp lệ
-                    this.logger.warn(`[generate] ID mâu thuẫn cho '${aiRawName}': placeCacheId=${rawPlaceCacheId} vs googlePlaceId=${rawGooglePlaceId}`);
-                    isIdInvalidOrContradictory = true;
-                  } else {
-                    matchedPlace = matchById || matchByGoogleId;
-                  }
-                } else {
-                  matchedPlace = matchById || matchByGoogleId;
-                  if (!matchedPlace) {
-                    // ID không thuộc danh sách ứng viên (whitelist) -> không âm thầm fallback sang tên
-                    this.logger.warn(`[generate] ID '${rawPlaceCacheId || rawGooglePlaceId}' không thuộc whitelist ứng viên của chuyến đi`);
-                    isIdInvalidOrContradictory = true;
-                  }
-                }
-              }
-
-              // 1. Nếu không có ID và ID không bị lỗi/mâu thuẫn: thử khớp theo tên trong allKnownPlaces
-              if (!matchedPlace && !isIdInvalidOrContradictory && aiNorm.length >= 3) {
-                const nameMatches = allKnownPlaces.filter((kp) => {
-                  const kpNorm = stripDiacritics(kp.name ?? '').trim();
-                  if (!kpNorm || kpNorm.length < 3) return false;
-                  return kpNorm === aiNorm || kpNorm.includes(aiNorm) || aiNorm.includes(kpNorm);
-                });
-
-                if (nameMatches.length === 1) {
-                  matchedPlace = nameMatches[0];
-                } else if (nameMatches.length > 1) {
-                  // Nhiều chi nhánh cùng tên: thử phân biệt qua địa chỉ / mô tả
-                  const placeContext = stripDiacritics((place.aiDescription ?? '') + ' ' + (place.aiPlaceName ?? '')).toLowerCase();
-                  const filtered = nameMatches.filter((kp) => {
-                    const addr = stripDiacritics(kp.formattedAddress ?? '').toLowerCase();
-                    const streetPart = addr.split(',')[0]?.trim() || '';
-                    return streetPart.length >= 3 && placeContext.includes(streetPart);
-                  });
-                  if (filtered.length === 1) {
-                    matchedPlace = filtered[0];
-                  } else {
-                    this.logger.warn(`[generate] Địa điểm '${aiRawName}' có ${nameMatches.length} chi nhánh cùng tên không thể phân biệt chính xác. Để chưa xác minh.`);
-                  }
-                }
-              }
-
-              let placeCacheId: number | null = matchedPlace ? matchedPlace.id : null;
-              let isVerified = !!matchedPlace;
-              let matchedTypes: string | null = matchedPlace?.types ?? null;
-
-              // 2. Tra cứu từ batch PlaceCache đã preload sẵn
-              if (!placeCacheId && !isIdInvalidOrContradictory && aiNorm.length >= 3) {
-                const destNorm = dest ? stripDiacritics(dest).toLowerCase() : '';
-                const dbMatches = preloadedPlaceCaches.filter((cached) => {
-                  const cNorm = stripDiacritics(cached.name ?? '').trim();
-                  if (!cNorm || cNorm.length < 3) return false;
-                  const nameMatches = cNorm === aiNorm || cNorm.includes(aiNorm) || aiNorm.includes(cNorm);
-                  if (!nameMatches) return false;
-
-                  if (destNorm) {
-                    const searchNorm = (cached.searchText ?? '').toLowerCase();
-                    const addrNorm = stripDiacritics(cached.formattedAddress ?? '').toLowerCase();
-                    if (!searchNorm.includes(destNorm) && !addrNorm.includes(destNorm)) {
-                      return false;
-                    }
-                  }
-                  return true;
-                });
-
-                if (dbMatches.length === 1) {
-                  placeCacheId = dbMatches[0].id;
-                  matchedTypes = dbMatches[0].types ?? null;
-                  isVerified = true;
-                } else if (dbMatches.length > 1) {
-                  this.logger.warn(`[generate] Tìm thấy ${dbMatches.length} quán trong DB khớp tên '${aiRawName}' tại '${dest}'. Để chưa xác minh.`);
-                }
-              }
-
-              // 3. Fallback: Nếu vẫn chưa có trong PlaceCache, thử tìm kiếm nhanh bằng PlacesService nếu tên có vẻ thật
-              if (!placeCacheId && aiRawName.length >= 3 && dest) {
+              if (matchResult.isIdRejected) {
+                this.logger.warn(`[generate] Từ chối cặp ID cho địa điểm '${aiRawName}': ${matchResult.rejectReason}. Chặn fallback theo tên.`);
+              } else if (!placeCacheId && aiRawName.length >= 3 && dest && !matchResult.matchedPlace) {
+                // Fallback tìm kiếm ngoài chỉ khi hoàn toàn không có ID
                 try {
                   const quickSearch = await this.placesService.search(`${aiRawName} ${dest}`, 1);
                   if (quickSearch?.data && quickSearch.data.length > 0) {
                     const top = quickSearch.data[0];
                     const topNorm = stripDiacritics(top.name);
-                    // Chỉ link nếu tên trả về tương đối khớp (tránh link bừa địa điểm khác hoàn toàn)
+                    // Chỉ link nếu tên trả về tương đối khớp
                     if (topNorm.includes(aiNorm) || aiNorm.includes(topNorm)) {
                       placeCacheId = top.id;
                       matchedTypes = Array.isArray(top.types) ? top.types.join(', ') : (top.types ?? null);

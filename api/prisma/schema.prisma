@@ -518,6 +518,7 @@ model TripDay {
   estimatedCost         Decimal?  @db.Decimal(12, 2)
   note                  String?
   dismissedMealWarnings String[]  @default([])
+  version               Int       @default(0)
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @default(now()) @updatedAt
 

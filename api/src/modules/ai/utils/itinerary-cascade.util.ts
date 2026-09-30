@@ -102,5 +102,11 @@ export async function cascadePlacesInDay(
     }
   }
 
+  // Luôn tăng version của ngày khi có thay đổi nội dung/thứ tự/thời gian các điểm
+  await tx.tripDay.update({
+    where: { id: dayId },
+    data: { version: { increment: 1 } },
+  });
+
   return { overflowWarning };
 }

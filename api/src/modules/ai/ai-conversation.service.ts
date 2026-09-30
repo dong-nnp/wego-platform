@@ -619,7 +619,8 @@ export class AiConversationService {
               dayNumber: day.dayNumber,
               title: day.title || `Ngày ${day.dayNumber}`,
               dayStartTime: day.dayStartTime,
-              baseDayVersion: matchingTripDay?.updatedAt?.toISOString() || null,
+              targetDayId: matchingTripDay?.id ?? null,
+              baseDayVersion: matchingTripDay?.version !== undefined ? matchingTripDay.version : 0,
               places: normalizedPlaces,
             });
           }
@@ -740,7 +741,7 @@ export class AiConversationService {
               optionId,
               dayNumber: dayNum,
               targetDayId: targetDay?.id,
-              baseDayVersion: targetDay?.updatedAt ? targetDay.updatedAt.toISOString() : undefined,
+              baseDayVersion: targetDay?.version !== undefined ? targetDay.version : 0,
               title: rawOpt.title || `Phương án ${optIdx + 1}`,
               paceBadge: rawOpt.paceBadge || 'Cân bằng',
               summary: rawOpt.summary || places.map((p) => p.placeName).join(' → '),
@@ -979,13 +980,14 @@ export class AiConversationService {
           }
         }
 
-        // Khôi phục title của ngày
-        if (snapshot.title) {
-          await tx.tripDay.update({
-            where: { id: targetDay.id },
-            data: { title: snapshot.title },
-          });
-        }
+        // Khôi phục title của ngày và tăng version để tuân theo cơ chế phiên bản
+        await tx.tripDay.update({
+          where: { id: targetDay.id },
+          data: {
+            title: snapshot.title ?? targetDay.title,
+            version: { increment: 1 },
+          },
+        });
 
         // Clear snapshot để không hoàn tác lặp lại
         await tx.message.update({
@@ -1745,17 +1747,28 @@ export class AiConversationService {
           throw new BadRequestException('Chuyến đi đã hết lượt chỉnh sửa AI.');
         }
 
-        // Kiểm tra phiên bản Ngày mục tiêu (baseDayVersion) atomic trong transaction
-        if (targetOption.baseDayVersion) {
-          const freshDay = await tx.tripDay.findUniqueOrThrow({
-            where: { id: targetDay.id },
-            select: { updatedAt: true },
-          });
-          if (freshDay.updatedAt.toISOString() !== targetOption.baseDayVersion) {
-            throw new ConflictException(
-              `Ngày ${targetOption.dayNumber} đã có chỉnh sửa mới kể từ lúc tạo phương án. Vui lòng xem lại trước khi thay thế.`,
-            );
-          }
+        // Kiểm tra phiên bản Ngày mục tiêu (baseDayVersion) atomic bằng conditional update
+        if (targetOption.baseDayVersion === undefined || targetOption.baseDayVersion === null) {
+          throw new ConflictException(
+            `Phương án Ngày ${targetOption.dayNumber} thiếu thông tin phiên bản (baseDayVersion). Vui lòng yêu cầu AI tạo đề xuất mới.`,
+          );
+        }
+
+        const occResult = await tx.tripDay.updateMany({
+          where: {
+            id: targetDay.id,
+            version: targetOption.baseDayVersion,
+          },
+          data: {
+            title: targetOption.title,
+            version: { increment: 1 },
+          },
+        });
+
+        if (occResult.count === 0) {
+          throw new ConflictException(
+            `Ngày ${targetOption.dayNumber} đã có chỉnh sửa mới kể từ lúc tạo phương án. Vui lòng xem lại trước khi thay thế.`,
+          );
         }
 
         // Xóa các địa điểm cũ của riêng ngày đó
@@ -1799,13 +1812,7 @@ export class AiConversationService {
           });
         }
 
-      // Cập nhật title của ngày nếu phương án có tên chủ đề
-      await tx.tripDay.update({
-        where: { id: targetDay.id },
-        data: {
-          title: targetOption.title,
-        },
-      });
+
 
       // Tạo tin nhắn AI xác nhận kèm snapshot hoàn tác
       const confirmationMsg = await tx.message.create({
@@ -2014,17 +2021,40 @@ export class AiConversationService {
         // Kiểm tra phiên bản từng ngày (baseDayVersion) atomic ngay trong transaction
         const currentDays = await tx.tripDay.findMany({
           where: { tripId },
-          select: { id: true, dayNumber: true, updatedAt: true },
+          select: { id: true, dayNumber: true, version: true },
         });
 
         for (const pDay of proposal.days) {
+          if (pDay.baseDayVersion === undefined || pDay.baseDayVersion === null) {
+            throw new ConflictException(
+              `Đề xuất Ngày ${pDay.dayNumber} thiếu thông tin phiên bản (baseDayVersion). Vui lòng yêu cầu AI tạo đề xuất mới.`,
+            );
+          }
+
           const matchedCurrent = currentDays.find((cd) => cd.dayNumber === pDay.dayNumber);
-          if (matchedCurrent && pDay.baseDayVersion) {
-            if (matchedCurrent.updatedAt.toISOString() !== pDay.baseDayVersion) {
-              throw new ConflictException(
-                `Ngày ${pDay.dayNumber} đã có chỉnh sửa mới kể từ lúc tạo đề xuất. Vui lòng kiểm tra lại trước khi áp dụng.`,
-              );
-            }
+          if (!matchedCurrent) {
+            throw new ConflictException(
+              `Ngày ${pDay.dayNumber} không còn tồn tại trong chuyến đi (có thể đã bị xóa bởi thao tác khác). Vui lòng tạo lại đề xuất.`,
+            );
+          }
+
+          // Cập nhật có điều kiện đồng thời (OCC) theo ID và version nguyên
+          // Nếu có thao tác áp dụng hoặc chỉnh sửa đồng thời nào khác vừa ghi, count sẽ bằng 0!
+          const occResult = await tx.tripDay.updateMany({
+            where: {
+              id: matchedCurrent.id,
+              version: pDay.baseDayVersion,
+            },
+            data: {
+              title: pDay.title || `Ngày ${pDay.dayNumber}`,
+              version: { increment: 1 },
+            },
+          });
+
+          if (occResult.count === 0) {
+            throw new ConflictException(
+              `Ngày ${pDay.dayNumber} đã bị chỉnh sửa hoặc cập nhật bởi thao tác khác. Vui lòng kiểm tra lại trước khi áp dụng.`,
+            );
           }
         }
 

@@ -862,6 +862,11 @@ export class AiTripsController {
       let overflowInfo: { overflowWarning?: string } = {};
       if (dto.arrivalTime !== undefined || dto.duration !== undefined) {
         overflowInfo = await cascadePlacesInDay(tx, place.tripDayId, place.orderIndex + 1);
+      } else {
+        await tx.tripDay.update({
+          where: { id: place.tripDayId },
+          data: { version: { increment: 1 } },
+        });
       }
 
       // Transform photos cho mobile
