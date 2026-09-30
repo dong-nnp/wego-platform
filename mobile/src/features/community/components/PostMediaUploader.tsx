@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef } from 'react';
 import {
   View,
   Text,
@@ -11,8 +11,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { uploadApi } from '@/features/upload/api/upload.api';
-import type { PostMediaItemInput } from '@/features/community/api/community.api';
+import { uploadApi, sanitizeMediaFileInput } from '@/features/upload/api/upload.api';
+import { toast } from '@/components/ui/Toast';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
 
 export interface LocalMediaItem {
   id: string; // unique local ID
@@ -23,6 +24,8 @@ export interface LocalMediaItem {
   thumbnailUrl?: string;
   isUploading: boolean;
   error?: string | null;
+  fileName?: string;
+  mimeType?: string;
 }
 
 interface PostMediaUploaderProps {
@@ -38,7 +41,55 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   maxTotal = 10,
   maxVideos = 2,
 }) => {
+  const mediaItemsRef = useRef(mediaItems);
+  mediaItemsRef.current = mediaItems;
+
   const currentVideoCount = mediaItems.filter((m) => m.type === 'VIDEO').length;
+
+  const uploadSingleItem = async (targetItem: LocalMediaItem) => {
+    try {
+      const fileInput = sanitizeMediaFileInput(
+        targetItem.localUri,
+        targetItem.fileName,
+        targetItem.mimeType,
+        targetItem.type === 'VIDEO',
+      );
+
+      const res = await uploadApi.uploadMedia(fileInput, 'POST_MEDIA');
+
+      // Cập nhật trạng thái thành công dựa trên mảng mới nhất
+      onChangeMedia(
+        mediaItemsRef.current.map((m) =>
+          m.id === targetItem.id
+            ? {
+                ...m,
+                isUploading: false,
+                remoteUrl: res.url,
+                publicId: res.publicId,
+                thumbnailUrl: res.thumbnailUrl || res.url,
+                error: null,
+              }
+            : m,
+        ),
+      );
+    } catch (err: any) {
+      const msg = getFriendlyErrorMessage(err) || err?.message || 'Lỗi khi tải file lên máy chủ';
+      toast.error(msg, 'Tải media thất bại');
+
+      // Cập nhật trạng thái lỗi để cho phép thử lại
+      onChangeMedia(
+        mediaItemsRef.current.map((m) =>
+          m.id === targetItem.id
+            ? {
+                ...m,
+                isUploading: false,
+                error: msg,
+              }
+            : m,
+        ),
+      );
+    }
+  };
 
   const handlePickMedia = async () => {
     if (mediaItems.length >= maxTotal) {
@@ -83,6 +134,8 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
           id: localId,
           localUri: asset.uri,
           type: isVideo ? 'VIDEO' : 'IMAGE',
+          fileName: asset.fileName ?? undefined,
+          mimeType: asset.mimeType ?? undefined,
           isUploading: true,
           error: null,
         });
@@ -90,73 +143,41 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
 
       if (newItems.length === 0) return;
 
-      const updatedList = [...mediaItems, ...newItems];
+      const updatedList = [...mediaItemsRef.current, ...newItems];
+      mediaItemsRef.current = updatedList;
       onChangeMedia(updatedList);
 
       // Bắt đầu upload ngầm từng file
       for (const item of newItems) {
-        uploadSingleItem(item, updatedList);
+        uploadSingleItem(item);
       }
     } catch (err: any) {
       Alert.alert('Lỗi chọn media', err?.message || 'Không thể chọn ảnh/video từ thư viện.');
     }
   };
 
-  const uploadSingleItem = async (targetItem: LocalMediaItem, currentList: LocalMediaItem[]) => {
-    try {
-      const filename = targetItem.localUri.split('/').pop() || (targetItem.type === 'VIDEO' ? 'video.mp4' : 'image.jpg');
-      const mimeType = targetItem.type === 'VIDEO' ? 'video/mp4' : 'image/jpeg';
-
-      const res = await uploadApi.uploadMedia(
-        {
-          uri: targetItem.localUri,
-          name: filename,
-          type: mimeType,
-        },
-        'POST_MEDIA',
-      );
-
-      // Cập nhật trạng thái thành công
-      onChangeMedia(
-        currentList.map((m) =>
-          m.id === targetItem.id
-            ? {
-                ...m,
-                isUploading: false,
-                remoteUrl: res.url,
-                publicId: res.publicId,
-                thumbnailUrl: res.thumbnailUrl || res.url,
-                error: null,
-              }
-            : m,
-        ),
-      );
-    } catch (err: any) {
-      // Cập nhật trạng thái lỗi để cho phép thử lại
-      onChangeMedia(
-        currentList.map((m) =>
-          m.id === targetItem.id
-            ? {
-                ...m,
-                isUploading: false,
-                error: err?.message || 'Lỗi khi tải file',
-              }
-            : m,
-        ),
-      );
-    }
-  };
-
   const handleRetry = (item: LocalMediaItem) => {
-    const listWithUploading = mediaItems.map((m) =>
+    const listWithUploading = mediaItemsRef.current.map((m) =>
       m.id === item.id ? { ...m, isUploading: true, error: null } : m,
     );
+    mediaItemsRef.current = listWithUploading;
     onChangeMedia(listWithUploading);
-    uploadSingleItem(item, listWithUploading);
+    uploadSingleItem(item);
+  };
+
+  const handleShowError = (item: LocalMediaItem) => {
+    Alert.alert(
+      'Lỗi tải media',
+      item.error || 'Đã có lỗi xảy ra khi tải tập tin này lên.',
+      [
+        { text: 'Đóng', style: 'cancel' },
+        { text: 'Thử lại ngay', onPress: () => handleRetry(item) },
+      ],
+    );
   };
 
   const handleRemove = (itemId: string) => {
-    onChangeMedia(mediaItems.filter((m) => m.id !== itemId));
+    onChangeMedia(mediaItemsRef.current.filter((m) => m.id !== itemId));
   };
 
   return (
@@ -215,10 +236,10 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
               {item.error && !item.isUploading && (
                 <Pressable
                   style={styles.overlayError}
-                  onPress={() => handleRetry(item)}
-                  accessibilityLabel="Thử lại tải file"
+                  onPress={() => handleShowError(item)}
+                  accessibilityLabel="Xem lỗi và thử lại"
                 >
-                  <Ionicons name="refresh-circle" size={24} color="#EF4444" />
+                  <Ionicons name="refresh-circle" size={28} color="#EF4444" />
                   <Text style={styles.errorText}>Thử lại</Text>
                 </Pressable>
               )}

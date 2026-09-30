@@ -87,7 +87,11 @@ export async function apiFetch<T>(
   init?: RequestInit,
   options?: ApiFetchOptions,
 ): Promise<T> {
-  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
+  const isFormData =
+    Boolean(init?.body) &&
+    ((typeof FormData !== 'undefined' && init?.body instanceof FormData) ||
+      typeof (init?.body as any)?.getParts === 'function' ||
+      Object.prototype.toString.call(init?.body) === '[object FormData]');
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),

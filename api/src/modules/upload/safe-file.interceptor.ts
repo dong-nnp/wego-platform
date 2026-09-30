@@ -12,9 +12,10 @@ import { from, Observable, switchMap } from 'rxjs';
 
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_MEDIA_BYTES = 50 * 1024 * 1024;
-const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_MEDIA_MIME_TYPES = new Set([
   'image/jpeg',
+  'image/jpg',
   'image/png',
   'image/webp',
   'video/mp4',
@@ -26,9 +27,11 @@ const ALLOWED_MEDIA_MIME_TYPES = new Set([
 export class SafeImageFileInterceptor implements NestInterceptor {
   private readonly receiveFile = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 0 },
+    limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 10 },
     fileFilter: (_request, file, callback) => {
-      if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
+      const ext = file.originalname.split('.').pop()?.toLowerCase();
+      const isAllowedExt = ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'webp';
+      if (!ALLOWED_MIME_TYPES.has(file.mimetype) && !isAllowedExt) {
         callback(new BadRequestException('Only JPEG, PNG and WebP images are allowed'));
         return;
       }
@@ -67,9 +70,19 @@ export class SafeImageFileInterceptor implements NestInterceptor {
 export class SafeMediaFileInterceptor implements NestInterceptor {
   private readonly receiveFile = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: MAX_MEDIA_BYTES, files: 1, fields: 0 },
+    limits: { fileSize: MAX_MEDIA_BYTES, files: 1, fields: 10 },
     fileFilter: (_request, file, callback) => {
-      if (!ALLOWED_MEDIA_MIME_TYPES.has(file.mimetype)) {
+      const ext = file.originalname.split('.').pop()?.toLowerCase();
+      const isAllowedExt =
+        ext === 'jpg' ||
+        ext === 'jpeg' ||
+        ext === 'png' ||
+        ext === 'webp' ||
+        ext === 'mp4' ||
+        ext === 'mov' ||
+        ext === 'webm';
+
+      if (!ALLOWED_MEDIA_MIME_TYPES.has(file.mimetype) && !isAllowedExt) {
         callback(
           new BadRequestException(
             'Chỉ chấp nhận file ảnh (JPEG, PNG, WebP) hoặc video (MP4, MOV, WebM)',
