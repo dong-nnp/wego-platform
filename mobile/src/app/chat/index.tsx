@@ -76,11 +76,20 @@ export default function ChatScreen() {
     };
   }, [pulseAnim]);
 
+  const loadedConvIdRef = useRef<number | null>(
+    params.conversationId ? Number(params.conversationId) : null
+  );
+
   const loadConversation = useCallback(async (id: number) => {
     try {
       setInitialLoading(true);
       const conv = await aiApi.getConversation(id);
-      setMessages(conv.messages || []);
+      setMessages((prev) => {
+        if (conv.messages && conv.messages.length > 0) {
+          return conv.messages;
+        }
+        return prev;
+      });
     } catch (err: any) {
       toast.error(getFriendlyErrorMessage(err) || 'Không thể tải cuộc trò chuyện.');
     } finally {
@@ -89,10 +98,15 @@ export default function ChatScreen() {
   }, []);
 
   useEffect(() => {
-    if (conversationId) {
-      loadConversation(conversationId);
+    const targetId = params.conversationId ? Number(params.conversationId) : null;
+    if (targetId && loadedConvIdRef.current !== targetId) {
+      loadedConvIdRef.current = targetId;
+      setConversationId(targetId);
+      loadConversation(targetId);
+    } else if (targetId && messages.length === 0) {
+      loadConversation(targetId);
     }
-  }, [conversationId, loadConversation]);
+  }, [params.conversationId, loadConversation, messages.length]);
 
   const handleSend = useCallback(async (textToSend?: string, retryClientMessageId?: string) => {
     const content = (textToSend ?? input).trim();
@@ -134,6 +148,7 @@ export default function ChatScreen() {
           content.length > 30 ? `${content.substring(0, 30)}...` : content
         );
         currentConvId = created.id;
+        loadedConvIdRef.current = created.id;
         setConversationId(created.id);
       }
 
