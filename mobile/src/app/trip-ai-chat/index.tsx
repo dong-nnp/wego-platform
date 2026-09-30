@@ -1392,7 +1392,7 @@ export default function TripAiChatScreen() {
             } catch (err: any) {
               Alert.alert(
                 'Không thể áp dụng',
-                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng phương án.'
+                getFriendlyErrorMessage(err) || err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng phương án.'
               );
             } finally {
               setApplyingDayPlan(false);
@@ -1461,7 +1461,7 @@ export default function TripAiChatScreen() {
             } catch (err: any) {
               Alert.alert(
                 'Không thể áp dụng',
-                err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng đề xuất.'
+                getFriendlyErrorMessage(err) || err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng đề xuất.'
               );
             } finally {
               setApplyingProposalId(null);
