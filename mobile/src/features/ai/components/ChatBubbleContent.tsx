@@ -85,7 +85,11 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
     renderedBlocks.push(
       <Text
         key={`para-${blockIdx}`}
-        style={[styles.paragraph, isUser ? styles.userBubbleText : styles.aiBubbleText]}
+        style={[
+          styles.paragraph,
+          isUser ? styles.userBubbleText : styles.aiBubbleText,
+          isUser && { marginBottom: 2 },
+        ]}
       >
         {renderInlineFormattedText(
           paraText,
