@@ -847,6 +847,7 @@ export class PlacesService {
       photos: place.photos.map((p) => ({
         id: p.id,
         url: p.url,
+        photoUrl: p.url,
         source: p.source,
         isPrimary: p.isPrimary,
         isIllustrative: p.isIllustrative,

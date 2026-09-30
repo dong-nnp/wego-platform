@@ -102,6 +102,7 @@ export default function HomeScreen() {
         expDuration: exp.duration || undefined,
         expBadge: exp.badge || undefined,
         expReason: exp.reason || undefined,
+        expPhotoUrl: exp.primaryPhoto?.url || undefined,
         expSources: exp.sources ? JSON.stringify(exp.sources) : undefined,
       },
     });

@@ -113,6 +113,7 @@ export default function PlaceDetailScreen() {
     expDuration?: string;
     expBadge?: string;
     expReason?: string;
+    expPhotoUrl?: string;
     expSources?: string;
   }>();
 
@@ -262,7 +263,13 @@ export default function PlaceDetailScreen() {
     );
   }
 
-  const candidatePhotos = (place.photos || []).map((p) => p.photoUrl).filter(Boolean);
+  const dbPhotos = (place.photos || [])
+    .map((p: any) => p.url || p.photoUrl)
+    .filter(Boolean);
+  const candidatePhotos = [
+    ...(params.expPhotoUrl ? [params.expPhotoUrl] : []),
+    ...dbPhotos,
+  ].filter((url, index, self) => Boolean(url) && self.indexOf(url) === index);
   const heroPhotoUrl = candidatePhotos[0] || null;
   const otherCandidatePhotos = candidatePhotos.slice(1);
 
