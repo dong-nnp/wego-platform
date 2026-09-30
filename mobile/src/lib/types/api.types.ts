@@ -484,17 +484,27 @@ export interface PlaceDetailResponse extends PlaceCacheItem {
 
 export interface FavoritePlaceItem {
   id: number;
-  userId: number;
   placeCacheId: number;
   createdAt: string;
-  placeCache: PlaceCacheItem;
+  place: {
+    id: number;
+    googlePlaceId: string;
+    name: string;
+    formattedAddress: string | null;
+    rating: number | null;
+    reviewCount: number | null;
+    coverPhoto: string | null;
+  };
 }
 
 export interface FavoritePlacesResponse {
   data: FavoritePlaceItem[];
-  total: number;
-  page: number;
-  limit: number;
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
 }
 
 // --- REVIEWS ---
@@ -776,6 +786,4 @@ export interface NotificationListResponse {
   unreadCount: number;
   total: number;
 }
-
-
 

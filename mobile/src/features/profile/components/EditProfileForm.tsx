@@ -1,8 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   ImageBackground,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,9 +13,43 @@ import {
   View,
 } from 'react-native';
 
-import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { UserAvatar } from '@/components/UserAvatar';
+import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { TopDestinationResponse } from '@/lib/types/api.types';
 import { ALL_INTEREST_OPTIONS, favoriteDestination, travelStyles } from '../data';
+
+const AVATAR_PRESETS = [
+  {
+    id: 'traveler_1',
+    label: 'Khám phá',
+    url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop',
+  },
+  {
+    id: 'traveler_2',
+    label: 'Phượt thủ',
+    url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop',
+  },
+  {
+    id: 'traveler_3',
+    label: 'Nhiếp ảnh',
+    url: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300&auto=format&fit=crop',
+  },
+  {
+    id: 'traveler_4',
+    label: 'Phiêu lưu',
+    url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300&auto=format&fit=crop',
+  },
+  {
+    id: 'traveler_5',
+    label: 'Biển xanh',
+    url: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=300&auto=format&fit=crop',
+  },
+  {
+    id: 'traveler_6',
+    label: 'Tự do',
+    url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=300&auto=format&fit=crop',
+  },
+];
 
 interface EditProfileFormProps {
   fullName: string;
@@ -21,6 +57,7 @@ interface EditProfileFormProps {
   bio: string;
   setBio: (bio: string) => void;
   avatarUrl?: string | null;
+  setAvatarUrl?: (url: string | null) => void;
   selectedInterests: string[];
   setSelectedInterests: React.Dispatch<React.SetStateAction<string[]>>;
   travelStyle: string;
@@ -37,6 +74,7 @@ export function EditProfileForm({
   bio,
   setBio,
   avatarUrl,
+  setAvatarUrl,
   selectedInterests,
   setSelectedInterests,
   travelStyle,
@@ -46,6 +84,8 @@ export function EditProfileForm({
   error,
   onSave,
 }: EditProfileFormProps) {
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [customUrlInput, setCustomUrlInput] = useState('');
   const toggleInterest = (interest: string) => {
     setSelectedInterests((current) =>
       current.includes(interest)
@@ -73,15 +113,14 @@ export function EditProfileForm({
       )}
 
       <View style={styles.avatarSection}>
-        {avatarUrl ? (
-          <Image source={{ uri: avatarUrl }} style={styles.avatar} />
-        ) : (
-          <View style={[styles.avatar, styles.fallbackAvatar]}>
-            <Text style={styles.fallbackInitial}>{(fullName || 'U').charAt(0).toUpperCase()}</Text>
-          </View>
-        )}
-        <Pressable accessibilityLabel="Đổi ảnh đại diện" accessibilityRole="button" style={styles.editAvatarButton}>
-          <Ionicons name="pencil" size={15} color={Colors.white} />
+        <UserAvatar url={avatarUrl} name={fullName} size={92} style={styles.avatar} />
+        <Pressable
+          accessibilityLabel="Đổi ảnh đại diện"
+          accessibilityRole="button"
+          onPress={() => setPickerVisible(true)}
+          style={styles.editAvatarButton}
+        >
+          <Ionicons name="camera" size={16} color={Colors.white} />
         </Pressable>
       </View>
 
@@ -205,6 +244,83 @@ export function EditProfileForm({
           )}
         </Pressable>
       )}
+
+      {/* Modal chọn avatar */}
+      <Modal
+        visible={pickerVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPickerVisible(false)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setPickerVisible(false)}>
+          <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Chọn ảnh đại diện</Text>
+              <Pressable onPress={() => setPickerVisible(false)} hitSlop={10}>
+                <Ionicons name="close" size={22} color={Colors.textPrimary} />
+              </Pressable>
+            </View>
+
+            <Text style={styles.modalSubtitle}>Chọn hình đại diện du lịch bạn yêu thích:</Text>
+            <View style={styles.presetsGrid}>
+              {AVATAR_PRESETS.map((preset) => (
+                <Pressable
+                  key={preset.id}
+                  style={[
+                    styles.presetItem,
+                    avatarUrl === preset.url && styles.presetItemSelected,
+                  ]}
+                  onPress={() => {
+                    if (setAvatarUrl) setAvatarUrl(preset.url);
+                    setPickerVisible(false);
+                  }}
+                >
+                  <Image source={{ uri: preset.url }} style={styles.presetImage} />
+                  <Text style={styles.presetLabel} numberOfLines={1}>
+                    {preset.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Text style={styles.modalSubtitle}>Hoặc dán URL ảnh trực tiếp:</Text>
+            <View style={styles.customUrlRow}>
+              <TextInput
+                value={customUrlInput}
+                onChangeText={setCustomUrlInput}
+                placeholder="https://example.com/avatar.jpg"
+                placeholderTextColor={Colors.textMuted}
+                style={[styles.input, styles.customUrlInput]}
+                autoCapitalize="none"
+              />
+              <Pressable
+                style={styles.applyUrlBtn}
+                onPress={() => {
+                  const trimmed = customUrlInput.trim();
+                  if (trimmed && setAvatarUrl) {
+                    setAvatarUrl(trimmed);
+                    setCustomUrlInput('');
+                    setPickerVisible(false);
+                  }
+                }}
+              >
+                <Text style={styles.applyUrlBtnText}>Áp dụng</Text>
+              </Pressable>
+            </View>
+
+            <Pressable
+              style={styles.resetAvatarBtn}
+              onPress={() => {
+                if (setAvatarUrl) setAvatarUrl(null);
+                setPickerVisible(false);
+              }}
+            >
+              <Ionicons name="refresh-outline" size={16} color={Colors.blue600} />
+              <Text style={styles.resetAvatarBtnText}>Đặt lại ảnh mặc định của WEGO</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScrollView>
   );
 }
@@ -337,5 +453,96 @@ const styles = StyleSheet.create({
     color: Colors.white,
     fontSize: FontSize.base,
     fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: Colors.white,
+    borderTopLeftRadius: BorderRadius.xl,
+    borderTopRightRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xxl,
+    gap: Spacing.md,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  modalSubtitle: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: Colors.textMuted,
+  },
+  presetsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+    justifyContent: 'space-between',
+  },
+  presetItem: {
+    width: '30%',
+    alignItems: 'center',
+    padding: Spacing.xs,
+    borderRadius: BorderRadius.md,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  presetItemSelected: {
+    borderColor: Colors.blue600,
+    backgroundColor: Colors.blue50,
+  },
+  presetImage: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#E2E8F0',
+  },
+  presetLabel: {
+    fontSize: 11,
+    color: Colors.textPrimary,
+    marginTop: 4,
+    fontWeight: '600',
+  },
+  customUrlRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  customUrlInput: {
+    flex: 1,
+  },
+  applyUrlBtn: {
+    backgroundColor: Colors.blue600,
+    paddingHorizontal: Spacing.md,
+    borderRadius: BorderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  applyUrlBtnText: {
+    color: Colors.white,
+    fontWeight: '700',
+    fontSize: FontSize.xs,
+  },
+  resetAvatarBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.blue50,
+  },
+  resetAvatarBtnText: {
+    color: Colors.blue600,
+    fontWeight: '600',
+    fontSize: FontSize.xs,
   },
 });

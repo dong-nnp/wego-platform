@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { WegoLogo } from '@/components/WegoLogo';
+import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { usersApi } from '../api/users.api';
@@ -41,7 +42,7 @@ function formatRelativeTime(dateString: string): string {
 }
 
 export function ProfileOverview() {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const [profileData, setProfileData] = useState<UserProfile | null>(null);
   const [activities, setActivities] = useState<RecentActivityItem[]>([]);
   const [topDestination, setTopDestination] = useState<TopDestinationResponse | null>(null);
@@ -55,13 +56,18 @@ export function ProfileOverview() {
         usersApi.getMyActivities(5).catch(() => ({ data: [] })),
         usersApi.getTopDestination().catch(() => null),
       ]);
-      if (data) setProfileData(data);
+      if (data) {
+        setProfileData(data);
+        if (data.avatarUrl !== undefined || data.fullName) {
+          updateUser({ fullName: data.fullName, avatarUrl: data.avatarUrl });
+        }
+      }
       if (actsRes?.data) setActivities(actsRes.data);
       if (topDest) setTopDestination(topDest);
     } catch {
       // Keep cached or fallback
     }
-  }, []);
+  }, [updateUser]);
 
   useEffect(() => {
     fetchProfile().finally(() => setLoading(false));
@@ -93,7 +99,6 @@ export function ProfileOverview() {
   const displayName = profileData?.fullName || user?.fullName || 'Người dùng';
   const displayEmail = profileData?.email || user?.email || '';
   const avatarUri = profileData?.avatarUrl || user?.avatarUrl || null;
-  const initial = displayName.charAt(0).toUpperCase();
 
   const currentStats = [
     { value: `${profileData?.stats?.tripsCount ?? 0}`, label: 'Chuyến đi' },
@@ -108,6 +113,15 @@ export function ProfileOverview() {
       <View style={styles.header}>
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerActions}>
+          <Pressable
+            accessibilityLabel="Tin nhắn"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => router.push('/chat' as never)}
+            style={styles.headerButton}
+          >
+            <Ionicons name="chatbox-outline" size={19} color={Colors.textPrimary} />
+          </Pressable>
           <Pressable
             accessibilityLabel="Cài đặt"
             accessibilityRole="button"
@@ -139,13 +153,7 @@ export function ProfileOverview() {
           style={styles.profileHeader}
         >
           <View style={styles.avatarWrap}>
-            {avatarUri ? (
-              <Image source={{ uri: avatarUri }} style={styles.avatar} />
-            ) : (
-              <View style={[styles.avatar, styles.fallbackAvatar]}>
-                <Text style={styles.fallbackInitial}>{initial}</Text>
-              </View>
-            )}
+            <UserAvatar url={avatarUri} name={displayName} size={96} style={styles.avatar} />
             <Image source={profile.verifiedBadge} style={styles.badge} resizeMode="contain" />
           </View>
           <Text style={styles.name}>{displayName}</Text>

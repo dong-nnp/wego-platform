@@ -22,7 +22,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import BottomNavBar from '@/components/BottomNavBar';
 import { SmartImage } from '@/components/SmartImage';
+import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { toast } from '@/components/ui/Toast';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
 import { TripDayMapView } from '@/features/trips/components/TripDayMapView';
@@ -291,12 +293,12 @@ export default function TripPlanDetailScreen() {
     if (!tripId) return;
     const title = expenseFormTitle.trim();
     if (!title) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập tên khoản chi.');
+      toast.warning('Vui lòng nhập tên khoản chi.', 'Thiếu thông tin');
       return;
     }
     const amount = Number(expenseFormAmount);
     if (isNaN(amount) || amount <= 0) {
-      Alert.alert('Số tiền không hợp lệ', 'Vui lòng nhập số tiền chi lớn hơn 0.');
+      toast.warning('Vui lòng nhập số tiền chi lớn hơn 0.', 'Số tiền không hợp lệ');
       return;
     }
 
@@ -314,7 +316,7 @@ export default function TripPlanDetailScreen() {
         setExpenses((prev) =>
           prev.map((e) => (e.id === updated.id ? updated : e))
         );
-        Alert.alert('Thành công', 'Đã cập nhật khoản chi.');
+        toast.success('Đã cập nhật khoản chi.');
       } else {
         const created = await tripsApi.createExpense(tripId, {
           title,
@@ -325,11 +327,11 @@ export default function TripPlanDetailScreen() {
           payerName: expenseFormPayer.trim() || undefined,
         });
         setExpenses((prev) => [created, ...prev]);
-        Alert.alert('Thành công', 'Đã thêm khoản chi thực tế.');
+        toast.success('Đã thêm khoản chi thực tế.');
       }
       setExpenseModalVisible(false);
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.response?.data?.message || err?.message || 'Không thể lưu khoản chi.');
+      toast.error(err?.response?.data?.message || err?.message || 'Không thể lưu khoản chi.');
     } finally {
       setSubmittingExpense(false);
     }
@@ -346,8 +348,9 @@ export default function TripPlanDetailScreen() {
           try {
             await tripsApi.deleteExpense(tripId, expenseId);
             setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+            toast.success('Đã xóa khoản chi.');
           } catch (err: any) {
-            Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa khoản chi.');
+            toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa khoản chi.');
           }
         },
       },
@@ -357,11 +360,11 @@ export default function TripPlanDetailScreen() {
   const handleCompleteTrip = () => {
     if (!trip) return;
     if (!trip.isOwner) {
-      Alert.alert('Thông báo', 'Chỉ chủ chuyến đi mới có quyền đánh dấu hoàn thành chuyến đi.');
+      toast.info('Chỉ chủ chuyến đi mới có quyền đánh dấu hoàn thành chuyến đi.');
       return;
     }
     if (trip.status === 'COMPLETED') {
-      Alert.alert('Thông báo', 'Chuyến đi này đã được hoàn thành trước đó.');
+      toast.info('Chuyến đi này đã được hoàn thành trước đó.');
       return;
     }
 
@@ -393,7 +396,7 @@ export default function TripPlanDetailScreen() {
                 ]
               );
             } catch (err: any) {
-              Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.');
+              toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.');
             } finally {
               setCompleting(false);
             }
@@ -406,7 +409,7 @@ export default function TripPlanDetailScreen() {
   const handleOpenShareModal = () => {
     if (!trip) return;
     if (!trip.isOwner) {
-      Alert.alert('Thông báo', 'Chỉ chủ chuyến đi mới có quyền chia sẻ lịch trình lên cộng đồng.');
+      toast.info('Chỉ chủ chuyến đi mới có quyền chia sẻ lịch trình lên cộng đồng.');
       return;
     }
     if (trip.status !== 'COMPLETED') {
@@ -428,7 +431,7 @@ export default function TripPlanDetailScreen() {
   const handleSubmitPost = async () => {
     if (!trip) return;
     if (!postContent.trim()) {
-      Alert.alert('Lưu ý', 'Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.');
+      toast.warning('Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.', 'Lưu ý');
       return;
     }
     try {
@@ -440,19 +443,9 @@ export default function TripPlanDetailScreen() {
         visibility: 'PUBLIC',
       });
       setShareModalVisible(false);
-      Alert.alert(
-        'Thành công! 🎉',
-        'Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.',
-        [
-          { text: 'Đóng', style: 'cancel' },
-          {
-            text: 'Xem cộng đồng',
-            onPress: () => router.push('/(main)/community' as any),
-          },
-        ]
-      );
+      toast.success('Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
     } catch (err: any) {
-      Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể đăng bài lên cộng đồng.');
+      toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể đăng bài lên cộng đồng.');
     } finally {
       setIsPublishing(false);
     }
@@ -472,10 +465,7 @@ export default function TripPlanDetailScreen() {
     } else if (actionId === 'invite' || actionId === 'share') {
       const isOwner = trip.isOwner || (user?.id && trip.userId === user.id);
       if (!isOwner) {
-        Alert.alert(
-          'Thông báo',
-          'Chỉ trưởng nhóm (người tạo chuyến đi) mới có quyền tạo liên kết mời thành viên.'
-        );
+        toast.info('Chỉ trưởng nhóm (người tạo chuyến đi) mới có quyền tạo liên kết mời thành viên.');
         return;
       }
       try {
@@ -484,7 +474,7 @@ export default function TripPlanDetailScreen() {
         setInviteData(invite);
         setInviteModalVisible(true);
       } catch (err: any) {
-        Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể tạo mã mời.');
+        toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể tạo mã mời.');
       } finally {
         setSharingInvite(false);
       }
@@ -498,9 +488,10 @@ export default function TripPlanDetailScreen() {
     try {
       await Clipboard.setStringAsync(inviteData.inviteUrl);
       setCopySuccess(true);
+      toast.success('Đã sao chép liên kết mời vào bộ nhớ tạm.');
       setTimeout(() => setCopySuccess(false), 2000);
     } catch {
-      Alert.alert('Liên kết', inviteData.inviteUrl);
+      toast.error('Không thể sao chép liên kết.');
     }
   };
 
@@ -509,9 +500,10 @@ export default function TripPlanDetailScreen() {
     try {
       await Clipboard.setStringAsync(inviteData.token);
       setCopyTokenSuccess(true);
+      toast.success('Đã sao chép mã mời vào bộ nhớ tạm.');
       setTimeout(() => setCopyTokenSuccess(false), 2000);
     } catch {
-      Alert.alert('Mã mời', inviteData.token);
+      toast.error('Không thể sao chép mã mời.');
     }
   };
 
@@ -548,10 +540,10 @@ export default function TripPlanDetailScreen() {
             onPress: async () => {
               try {
                 await tripsApi.removeMember(trip.id, m.id);
-                Alert.alert('Thành công', 'Đã xóa thành viên khỏi chuyến đi.');
+                toast.success('Đã xóa thành viên khỏi chuyến đi.');
                 fetchMembersAndSuggestions();
               } catch (err: any) {
-                Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa thành viên.');
+                toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa thành viên.');
               }
             },
           },
@@ -569,20 +561,19 @@ export default function TripPlanDetailScreen() {
             onPress: async () => {
               try {
                 await tripsApi.leaveTrip(trip.id);
-                Alert.alert('Thông báo', 'Bạn đã rời khỏi chuyến đi.', [
-                  { text: 'OK', onPress: () => router.replace('/(main)/trip' as any) },
-                ]);
+                toast.info('Bạn đã rời khỏi chuyến đi.');
+                router.replace('/(main)/trip' as any);
               } catch (err: any) {
-                Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.');
+                toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.');
               }
             },
           },
         ]
       );
     } else {
-      Alert.alert(
-        m.user?.fullName || 'Thành viên',
-        `Vai trò: ${isMemberLeader ? 'Trưởng nhóm 👑' : 'Thành viên'}`
+      toast.info(
+        `Vai trò: ${isMemberLeader ? 'Trưởng nhóm 👑' : 'Thành viên'}`,
+        m.user?.fullName || 'Thành viên'
       );
     }
   };
@@ -595,10 +586,10 @@ export default function TripPlanDetailScreen() {
       setSuggestionInput('');
       const updated = await tripsApi.getSuggestions(tripId);
       setSuggestions(updated);
-      Alert.alert('Thành công', 'Đã gửi góp ý của bạn tới đoàn!');
+      toast.success('Đã gửi góp ý của bạn tới đoàn!');
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || 'Không thể gửi góp ý.';
-      Alert.alert('Lỗi', typeof msg === 'string' ? msg : JSON.stringify(msg));
+      toast.error(typeof msg === 'string' ? msg : 'Không thể gửi góp ý.');
     } finally {
       setSubmittingSuggestion(false);
     }
@@ -612,10 +603,10 @@ export default function TripPlanDetailScreen() {
         prev.map((s) => (s.id === suggestionId ? { ...s, status } : s))
       );
       if (status === 'APPLIED') {
-        Alert.alert('Đã tiếp thu', 'Đã đánh dấu tiếp thu góp ý này vào kế hoạch!');
+        toast.success('Đã đánh dấu tiếp thu góp ý này vào kế hoạch!');
       }
     } catch (err: any) {
-      Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể cập nhật trạng thái.');
+      toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể cập nhật trạng thái.');
     }
   };
 
@@ -630,8 +621,9 @@ export default function TripPlanDetailScreen() {
           try {
             await tripsApi.deleteSuggestion(tripId, suggestionId);
             setSuggestions((prev) => prev.filter((s) => s.id !== suggestionId));
+            toast.success('Đã rút lại góp ý thành công.');
           } catch (err: any) {
-            Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa góp ý.');
+            toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa góp ý.');
           }
         },
       },
@@ -658,7 +650,7 @@ export default function TripPlanDetailScreen() {
   const handleConfirmPlan = () => {
     if (!trip) return;
     if (trip.status !== 'DRAFT') {
-      Alert.alert('Thông báo', 'Kế hoạch này đã được chốt từ trước.');
+      toast.info('Kế hoạch này đã được chốt từ trước.');
       return;
     }
 
@@ -674,9 +666,9 @@ export default function TripPlanDetailScreen() {
               setConfirming(true);
               const updated = await tripsApi.confirmPlan(trip.id);
               setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
-              Alert.alert('Thành công', 'Lịch trình đã được chốt chính thức!');
+              toast.success('Lịch trình đã được chốt chính thức!');
             } catch (err: any) {
-              Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.');
+              toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.');
             } finally {
               setConfirming(false);
             }
@@ -689,7 +681,7 @@ export default function TripPlanDetailScreen() {
   const handleDeletePlace = (placeId: number, placeName: string) => {
     if (!trip) return;
     if (!trip.isOwner) {
-      Alert.alert('Thông báo', 'Chỉ chủ kế hoạch mới có quyền xóa địa điểm khỏi lịch trình.');
+      toast.info('Chỉ chủ kế hoạch mới có quyền xóa địa điểm khỏi lịch trình.');
       return;
     }
     Alert.alert('Xóa địa điểm', `Bạn có chắc muốn xóa "${placeName}" khỏi lịch trình?`, [
@@ -702,14 +694,14 @@ export default function TripPlanDetailScreen() {
             await tripsApi.deletePlace(trip.id, placeId);
             const fresh = await tripsApi.getTripDetail(trip.id);
             setTrip(fresh);
-            Alert.alert('Thành công', 'Đã xóa địa điểm khỏi lịch trình.');
+            toast.success('Đã xóa địa điểm khỏi lịch trình.');
           } catch (err: any) {
             const errorMsg =
               err?.body?.message ||
               err?.message ||
               err?.response?.data?.message ||
               'Không thể xóa địa điểm.';
-            Alert.alert('Không thể xóa', typeof errorMsg === 'string' ? errorMsg : JSON.stringify(errorMsg));
+            toast.error(typeof errorMsg === 'string' ? errorMsg : 'Không thể xóa địa điểm.');
           }
         },
       },
@@ -729,10 +721,10 @@ export default function TripPlanDetailScreen() {
           onPress: async () => {
             try {
               await tripsApi.deleteTrip(trip.id);
-              Alert.alert('Đã xóa', 'Chuyến đi đã được xóa thành công.');
+              toast.success('Chuyến đi đã được xóa thành công.');
               router.replace('/(main)/trip' as any);
             } catch (err: any) {
-              Alert.alert('Lỗi', getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa chuyến đi.');
+              toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa chuyến đi.');
             }
           },
         },
@@ -1602,28 +1594,12 @@ export default function TripPlanDetailScreen() {
                       onPress={() => handleMemberPress(m)}
                     >
                       <View style={styles.memberAvatarWrap}>
-                        {m.user?.avatarUrl ? (
-                          <Image
-                            source={{ uri: m.user.avatarUrl }}
-                            style={styles.memberAvatarImg}
-                          />
-                        ) : (
-                          <View
-                            style={[
-                              styles.memberAvatarFallback,
-                              isLeader && { backgroundColor: '#EFF6FF' },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.memberAvatarInitial,
-                                isLeader && { color: '#0058A8' },
-                              ]}
-                            >
-                              {(m.user?.fullName || 'U').charAt(0).toUpperCase()}
-                            </Text>
-                          </View>
-                        )}
+                        <UserAvatar
+                          url={m.user?.id === user?.id ? user?.avatarUrl : m.user?.avatarUrl}
+                          name={m.user?.fullName}
+                          size={36}
+                          style={styles.memberAvatarImg}
+                        />
                         {isLeader && (
                           <View style={styles.memberCrownBadge}>
                             <Text style={styles.memberCrownText}>👑</Text>
@@ -1730,18 +1706,12 @@ export default function TripPlanDetailScreen() {
                         {/* Header: User avatar + name + status badge */}
                         <View style={styles.suggestionItemHeader}>
                           <View style={styles.suggestionUserRow}>
-                            {item.user?.avatarUrl ? (
-                              <Image
-                                source={{ uri: item.user.avatarUrl }}
-                                style={styles.suggestionUserAvatar}
-                              />
-                            ) : (
-                              <View style={styles.suggestionAvatarFallback}>
-                                <Text style={styles.suggestionAvatarInitial}>
-                                  {(item.user?.fullName || 'U').charAt(0).toUpperCase()}
-                                </Text>
-                              </View>
-                            )}
+                            <UserAvatar
+                              url={isAuthor ? user?.avatarUrl : item.user?.avatarUrl}
+                              name={item.user?.fullName}
+                              size={32}
+                              style={styles.suggestionUserAvatar}
+                            />
                             <View style={{ gap: 2 }}>
                               <Text style={styles.suggestionUserName}>
                                 {item.user?.fullName || 'Thành viên'}

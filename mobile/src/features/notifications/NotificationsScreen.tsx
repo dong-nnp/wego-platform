@@ -3,7 +3,6 @@ import { router } from '@/lib/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,8 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { WegoLogo } from '@/components/WegoLogo';
+import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { useAuth } from '@/lib/auth-store';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { notificationsApi } from './api/notifications.api';
 import type { NotificationItemResponse } from '@/lib/types/api.types';
@@ -83,7 +82,6 @@ function mapToDisplay(item: NotificationItemResponse): DisplayNotification {
 }
 
 export function NotificationsScreen() {
-  const { user } = useAuth();
   const [activeFilter, setActiveFilter] = useState<NotificationCategory>('all');
   const [notifications, setNotifications] = useState<DisplayNotification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -161,8 +159,6 @@ export function NotificationsScreen() {
     }
   };
 
-  const userInitial = (user?.fullName || user?.email || 'U').charAt(0).toUpperCase();
-
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <View style={styles.topBar}>
@@ -171,18 +167,18 @@ export function NotificationsScreen() {
           <Pressable
             accessibilityLabel="Tin nhắn"
             accessibilityRole="button"
-            onPress={() => router.push('/chat-history' as never)}
+            onPress={() => router.push('/chat' as never)}
           >
             <Ionicons name="chatbox-outline" size={21} color={Colors.blue600} />
           </Pressable>
           <Ionicons name="notifications" size={21} color={Colors.blue600} />
-          {user?.avatarUrl ? (
-            <Image source={{ uri: user.avatarUrl }} style={styles.headerAvatar} />
-          ) : (
-            <View style={[styles.headerAvatar, styles.avatarPlaceholder]}>
-              <Text style={styles.avatarLetter}>{userInitial}</Text>
-            </View>
-          )}
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.headerAvatar} />
+          </Pressable>
         </View>
       </View>
 
@@ -278,7 +274,7 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
             style={[styles.card, !item.unread && styles.cardRead]}
           >
             {item.avatarUrl ? (
-              <Image source={{ uri: item.avatarUrl }} style={styles.itemAvatar} />
+              <UserAvatar url={item.avatarUrl} name={item.title} size={40} style={styles.itemAvatar} />
             ) : (
               <View
                 style={[

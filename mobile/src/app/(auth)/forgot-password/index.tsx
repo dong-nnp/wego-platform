@@ -18,6 +18,7 @@ import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { FORGOT_PASSWORD_PLACEHOLDER } from './data';
 import { authApi } from '@/features/auth/api/auth.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { toast } from '@/components/ui/Toast';
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
@@ -41,6 +42,7 @@ export default function ForgotPasswordScreen() {
     try {
       const res = await authApi.forgotPassword({ email: trimmed });
       setSent(true);
+      toast.success(res.message || 'Mã xác thực đã được gửi về email của bạn.');
       setTimeout(() => {
         router.push({
           pathname: '/(auth)/otp',
@@ -48,7 +50,9 @@ export default function ForgotPasswordScreen() {
         });
       }, 500);
     } catch (err) {
-      setError(getFriendlyErrorMessage(err));
+      const msg = getFriendlyErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }

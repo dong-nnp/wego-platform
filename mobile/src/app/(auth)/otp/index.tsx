@@ -16,6 +16,7 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { OTP_CONFIG } from './data';
 import { authApi } from '@/features/auth/api/auth.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { toast } from '@/components/ui/Toast';
 
 export default function OtpScreen() {
   const params = useLocalSearchParams<{ email?: string; message?: string }>();
@@ -66,11 +67,15 @@ export default function OtpScreen() {
     setInfoMessage('');
     try {
       const res = await authApi.forgotPassword({ email });
-      setInfoMessage(res.message || 'OTP đã được gửi về email.');
+      const msg = res.message || 'OTP đã được gửi về email.';
+      setInfoMessage(msg);
+      toast.info(msg);
       setCountdown(OTP_CONFIG.initialCountdown);
       setOtp(Array(OTP_CONFIG.length).fill(''));
     } catch (err) {
-      setError(getFriendlyErrorMessage(err));
+      const msg = getFriendlyErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setResending(false);
     }
@@ -88,12 +93,15 @@ export default function OtpScreen() {
     setError('');
     try {
       const res = await authApi.verifyOtp({ email, otp: code });
+      toast.success('Mã OTP hợp lệ!');
       router.push({
         pathname: '/(auth)/reset-password',
         params: { resetToken: res.resetToken, email },
       });
     } catch (err) {
-      setError(getFriendlyErrorMessage(err));
+      const msg = getFriendlyErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }

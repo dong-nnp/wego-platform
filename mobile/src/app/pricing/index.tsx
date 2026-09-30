@@ -18,6 +18,7 @@ import { paymentsApi } from '@/features/payments/api/payments.api';
 import { usersApi } from '@/features/profile/api/users.api';
 import type { TripPackage } from '@/lib/types/api.types';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { toast } from '@/components/ui/Toast';
 
 const FALLBACK_PACKAGES: TripPackage[] = [
   {
@@ -103,7 +104,7 @@ export default function PricingScreen() {
       const res = await paymentsApi.createCheckout(pkg.id);
       
       if (!res.checkoutUrl) {
-        Alert.alert('Lỗi', 'Không thể tạo liên kết thanh toán. Vui lòng thử lại sau.');
+        toast.error('Không thể tạo liên kết thanh toán. Vui lòng thử lại sau.');
         return;
       }
 
@@ -134,7 +135,7 @@ export default function PricingScreen() {
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể kết nối đến máy chủ';
-      Alert.alert('Thanh toán thất bại', msg);
+      toast.error(msg, 'Thanh toán thất bại');
     } finally {
       setCheckingOutId(null);
     }

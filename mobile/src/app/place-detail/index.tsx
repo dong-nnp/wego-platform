@@ -18,6 +18,7 @@ import { reviewsApi } from '@/features/reviews/api/reviews.api';
 import { getSafeImageSource } from '@/lib/image';
 import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
+import { toast } from '@/components/ui/Toast';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
 
@@ -153,11 +154,20 @@ export default function PlaceDetailScreen() {
 
   const toggleBookmark = async () => {
     if (!googlePlaceId) return;
+    const prev = isBookmarked;
+    const next = !prev;
+    setIsBookmarked(next);
     try {
       const res = await placesApi.toggleFavorite(googlePlaceId);
       setIsBookmarked(res.favorited);
+      if (res.favorited) {
+        toast.success('Đã lưu địa điểm vào danh sách yêu thích.');
+      } else {
+        toast.info('Đã bỏ lưu địa điểm.');
+      }
     } catch {
-      setIsBookmarked(!isBookmarked);
+      setIsBookmarked(prev);
+      toast.error('Không thể lưu địa điểm. Vui lòng thử lại.');
     }
   };
 
@@ -235,9 +245,23 @@ export default function PlaceDetailScreen() {
               <Pressable style={styles.actionBtn} onPress={() => router.back()}>
                 <Ionicons name="arrow-back" size={20} color="#1E293B" />
               </Pressable>
-              <Pressable style={styles.actionBtn} onPress={handleShare}>
-                <Ionicons name="share-outline" size={20} color="#1E293B" />
-              </Pressable>
+              <View style={{ flexDirection: 'row', gap: Spacing.xs }}>
+                <Pressable
+                  style={styles.actionBtn}
+                  onPress={toggleBookmark}
+                  accessibilityLabel={isBookmarked ? 'Bỏ lưu địa điểm' : 'Lưu địa điểm'}
+                  accessibilityRole="button"
+                >
+                  <Ionicons
+                    name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+                    size={20}
+                    color={isBookmarked ? '#EF4444' : '#1E293B'}
+                  />
+                </Pressable>
+                <Pressable style={styles.actionBtn} onPress={handleShare}>
+                  <Ionicons name="share-outline" size={20} color="#1E293B" />
+                </Pressable>
+              </View>
             </View>
 
             <View style={styles.heroBottomContent}>

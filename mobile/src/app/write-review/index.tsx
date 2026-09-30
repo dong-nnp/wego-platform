@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { reviewsApi } from '@/features/reviews/api/reviews.api';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+import { toast } from '@/components/ui/Toast';
 
 const DEFAULT_THUMB =
   'https://images.unsplash.com/photo-1544025162-d76694265947?w=120&auto=format&fit=crop';
@@ -49,11 +50,11 @@ export default function WriteReviewScreen() {
 
   const handleSubmit = async () => {
     if (!googlePlaceId) {
-      Alert.alert('Lỗi', 'Không tìm thấy thông tin địa điểm cần đánh giá.');
+      toast.error('Không tìm thấy thông tin địa điểm cần đánh giá.');
       return;
     }
     if (rating === 0) {
-      Alert.alert('Chưa chọn số sao', 'Vui lòng chọn số sao từ 1 đến 5 để đánh giá.');
+      toast.warning('Vui lòng chọn số sao từ 1 đến 5 để đánh giá.', 'Chưa chọn số sao');
       return;
     }
 
@@ -67,9 +68,9 @@ export default function WriteReviewScreen() {
       });
       router.replace('/review-success' as any);
     } catch (err: any) {
-      Alert.alert(
-        'Lỗi gửi đánh giá',
-        err?.response?.data?.message || 'Không thể gửi đánh giá vào lúc này. Vui lòng thử lại.'
+      toast.error(
+        err?.response?.data?.message || 'Không thể gửi đánh giá vào lúc này. Vui lòng thử lại.',
+        'Lỗi gửi đánh giá'
       );
     } finally {
       setSubmitting(false);
@@ -94,7 +95,7 @@ export default function WriteReviewScreen() {
         },
       ]);
     } else {
-      Alert.alert('Thêm ảnh', 'Tính năng chọn ảnh từ thư viện sẽ được hỗ trợ trên thiết bị thật.');
+      toast.info('Tính năng chọn ảnh từ thư viện sẽ được hỗ trợ trên thiết bị thật.', 'Thêm ảnh');
     }
   };
 

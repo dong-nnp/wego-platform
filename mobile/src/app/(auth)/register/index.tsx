@@ -18,6 +18,7 @@ import { REGISTER_PLACEHOLDERS } from './data';
 import { authApi } from '@/features/auth/api/auth.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-store';
+import { toast } from '@/components/ui/Toast';
 
 export default function RegisterScreen() {
   const { login } = useAuth();
@@ -73,9 +74,12 @@ export default function RegisterScreen() {
         password,
       });
       await login(res);
+      toast.success('Đăng ký tài khoản thành công!');
       router.replace('/home');
     } catch (err) {
-      setGeneralError(getFriendlyErrorMessage(err));
+      const msg = getFriendlyErrorMessage(err);
+      setGeneralError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
