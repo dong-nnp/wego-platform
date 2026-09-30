@@ -40,6 +40,10 @@ export default function ChatScreen() {
   const [messages, setMessages] = useState<ConversationMessageItem[]>([]);
   const [initialLoading, setInitialLoading] = useState(Boolean(params.conversationId));
   const [sending, setSending] = useState(false);
+  const [streamingStatus, setStreamingStatus] = useState<string>('');
+  const [failedMessage, setFailedMessage] = useState<{ content: string; clientMessageId: string } | null>(null);
+  const lastClientMessageIdRef = useRef<string>('');
+  const abortStreamRef = useRef<(() => void) | null>(null);
   const [input, setInput] = useState('');
   const [buildingTrip, setBuildingTrip] = useState(false);
   const [selectedPlaceIds, setSelectedPlaceIds] = useState<number[]>([]);
@@ -64,7 +68,12 @@ export default function ChatScreen() {
       ])
     );
     pulseLoop.start();
-    return () => pulseLoop.stop();
+    return () => {
+      pulseLoop.stop();
+      if (abortStreamRef.current) {
+        abortStreamRef.current();
+      }
+    };
   }, [pulseAnim]);
 
   const loadConversation = useCallback(async (id: number) => {
@@ -85,14 +94,17 @@ export default function ChatScreen() {
     }
   }, [conversationId, loadConversation]);
 
-  const handleSend = useCallback(async (textToSend?: string) => {
+  const handleSend = useCallback(async (textToSend?: string, retryClientMessageId?: string) => {
     const content = (textToSend ?? input).trim();
     if (!content || sending) return;
     if (content.length > 1000) {
       toast.warning('Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.', 'Tin nhắn quá dài');
       return;
     }
-    setInput('');
+
+    if (!retryClientMessageId) {
+      setInput('');
+    }
 
     let currentConvId = conversationId;
 
@@ -105,12 +117,18 @@ export default function ChatScreen() {
       createdAt: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, tempUserMsg]);
+    const clientMessageId = retryClientMessageId || `cmsg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    lastClientMessageIdRef.current = clientMessageId;
+
+    if (!retryClientMessageId) {
+      setMessages((prev) => [...prev, tempUserMsg]);
+    }
     setSending(true);
+    setStreamingStatus('AI đang chuẩn bị xử lý...');
+    setFailedMessage(null);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
 
     try {
-      // If no conversation exists yet, create one first
       if (!currentConvId) {
         const created = await aiApi.createConversation(
           content.length > 30 ? `${content.substring(0, 30)}...` : content
@@ -119,27 +137,81 @@ export default function ChatScreen() {
         setConversationId(created.id);
       }
 
-      // Send to backend AI
-      const aiResponse = await aiApi.sendMessage(currentConvId, content);
+      const activeConvId = currentConvId;
+      const tempAiId = -Date.now();
+      let accumulatedContent = '';
 
-      // Append real AI response
-      setMessages((prev) => {
-        const filtered = prev.filter((m) => m.id !== tempUserMsg.id);
-        return [
-          ...filtered,
-          { ...tempUserMsg, conversationId: currentConvId! },
-          aiResponse,
-        ];
-      });
+      abortStreamRef.current = aiApi.sendMessageStream(
+        activeConvId,
+        content,
+        clientMessageId,
+        {
+          onStatus: (_stage, message) => {
+            setStreamingStatus(message);
+          },
+          onTextDelta: (delta) => {
+            accumulatedContent += delta;
+            setMessages((prev) => {
+              const existingAi = prev.find((m) => m.id === tempAiId);
+              if (existingAi) {
+                return prev.map((m) =>
+                  m.id === tempAiId ? { ...m, content: accumulatedContent } : m,
+                );
+              } else {
+                const newAiMsg: ConversationMessageItem = {
+                  id: tempAiId,
+                  conversationId: activeConvId,
+                  role: 'assistant',
+                  content: accumulatedContent,
+                  createdAt: new Date().toISOString(),
+                };
+                return [...prev, newAiMsg];
+              }
+            });
+            setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 40);
+          },
+          onSuggestedPlaces: (places) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAiId ? { ...m, suggestedPlaces: places } : m,
+              ),
+            );
+          },
+          onDone: (messageId) => {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === tempAiId ? { ...m, id: messageId } : m,
+              ),
+            );
+            setSending(false);
+            setStreamingStatus('');
+            setFailedMessage(null);
+            abortStreamRef.current = null;
+            setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+          },
+          onError: (err) => {
+            toast.error(
+              getFriendlyErrorMessage(err) || err?.message || 'Mất kết nối với trợ lý AI.',
+              'Lỗi kết nối',
+            );
+            setSending(false);
+            setStreamingStatus('');
+            abortStreamRef.current = null;
+            setFailedMessage({ content, clientMessageId });
+            if (!accumulatedContent && !retryClientMessageId) {
+              setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id && m.id !== tempAiId));
+            }
+          },
+        },
+      );
     } catch (err: any) {
       toast.error(
-        getFriendlyErrorMessage(err) || err?.message || 'Không thể kết nối với trợ lý AI. Vui lòng thử lại.',
-        'Lỗi gửi tin'
+        getFriendlyErrorMessage(err) || err?.message || 'Không thể kết nối với trợ lý AI.',
+        'Lỗi gửi tin',
       );
       setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id));
-    } finally {
       setSending(false);
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+      setStreamingStatus('');
     }
   }, [input, sending, conversationId]);
 
@@ -452,7 +524,9 @@ export default function ChatScreen() {
             {sending && (
               <View style={styles.aiTypingContainer}>
                 <ActivityIndicator size="small" color="#0060A9" />
-                <Text style={styles.aiTypingText}>WeGo AI đang suy nghĩ câu trả lời...</Text>
+                <Text style={styles.aiTypingText}>
+                  {streamingStatus || 'WeGo AI đang suy nghĩ câu trả lời...'}
+                </Text>
               </View>
             )}
 
@@ -486,6 +560,22 @@ export default function ChatScreen() {
               </View>
             )}
           </ScrollView>
+        )}
+
+        {/* Banner thử lại nếu bị mất mạng hoặc lỗi stream */}
+        {failedMessage && !sending && (
+          <View style={styles.retryBanner}>
+            <Ionicons name="cloud-offline-outline" size={16} color="#DC2626" />
+            <Text style={styles.retryBannerText} numberOfLines={1}>
+              Mất kết nối với AI. Nhấn để tiếp tục:
+            </Text>
+            <Pressable
+              style={styles.retryBtn}
+              onPress={() => handleSend(failedMessage.content, failedMessage.clientMessageId)}
+            >
+              <Text style={styles.retryBtnText}>Thử lại</Text>
+            </Pressable>
+          </View>
         )}
 
         {/* 3. Thanh nhập liệu Pill-Shape với icon microphone & đính kèm ảnh */}
@@ -976,5 +1066,32 @@ const styles = StyleSheet.create({
   sendBtnDisabled: {
     shadowOpacity: 0,
     elevation: 0,
+  },
+  retryBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderTopWidth: 1,
+    borderTopColor: '#FEE2E2',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  retryBannerText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#991B1B',
+    fontWeight: '500',
+  },
+  retryBtn: {
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

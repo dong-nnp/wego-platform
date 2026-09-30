@@ -16,7 +16,10 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Req,
+  Res,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiTripPlannerService } from './ai-trip-planner.service';
 import { AiConversationService } from './ai-conversation.service';
@@ -31,6 +34,7 @@ import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
 import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
 import { ApplyItineraryProposalDto } from './dto/apply-itinerary-proposal.dto';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
+import { SseStreamEmitter } from './types/ai-stream.types';
 
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -1176,6 +1180,73 @@ export class AiConversationsController {
       conversationId,
       () => this.aiConversationService.sendMessage(conversationId, userId, dto.content),
     );
+  }
+
+  /**
+   * Gửi message vào conversation qua Server-Sent Events (SSE Streaming).
+   * Stream text_delta mượt mà, sau đó gửi thẻ lịch trình / địa điểm hợp lệ, và phát done kèm messageId.
+   */
+  @Post(':id/messages/stream')
+  async sendMessageStream(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) conversationId: number,
+    @Body() dto: SendMessageDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const userId = user.id;
+
+    // Headers cho SSE
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendSse = (event: string, data: any) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      (res as any).flush?.();
+    };
+
+    const abortController = new AbortController();
+    req.on('close', () => {
+      abortController.abort();
+    });
+
+    const emitter: SseStreamEmitter = {
+      emitStatus: (stage, message) => sendSse('status', { stage, message }),
+      emitTextDelta: (delta) => sendSse('text_delta', { delta }),
+      emitItineraryCard: (proposal) => sendSse('itinerary_card', { proposal }),
+      emitDayPlanOptions: (options) => sendSse('day_plan_options', { options }),
+      emitSuggestedPlaces: (places) => sendSse('suggested_places', { places }),
+      emitDone: (messageId) => sendSse('done', { messageId, success: true }),
+      emitError: (errorMessage) => sendSse('error', { message: errorMessage }),
+    };
+
+    try {
+      await this.aiRateLimiterService.executeWithRateLimitAndLock(
+        userId,
+        conversationId,
+        () =>
+          this.aiConversationService.sendMessageStream(
+            conversationId,
+            userId,
+            dto.content,
+            emitter,
+            dto.clientMessageId,
+            abortController.signal,
+          ),
+      );
+    } catch (err: any) {
+      if (!abortController.signal.aborted) {
+        emitter.emitError(err?.message || 'Có lỗi xảy ra khi xử lý phản hồi AI');
+      }
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
   }
 
   // ─── delete conversation ───────────────────────────────────────────────────

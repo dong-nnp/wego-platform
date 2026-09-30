@@ -1047,6 +1047,10 @@ export default function TripAiChatScreen() {
   const [messages, setMessages] = useState<ConversationMessageItem[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [streamingStatus, setStreamingStatus] = useState<string>('');
+  const [failedMessage, setFailedMessage] = useState<{ content: string; clientMessageId: string } | null>(null);
+  const lastClientMessageIdRef = useRef<string>('');
+  const abortStreamRef = useRef<(() => void) | null>(null);
   const [input, setInput] = useState(params.initialPrompt || '');
   const [converting, setConverting] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -1082,7 +1086,12 @@ export default function TripAiChatScreen() {
       ])
     );
     pulseLoop.start();
-    return () => pulseLoop.stop();
+    return () => {
+      pulseLoop.stop();
+      if (abortStreamRef.current) {
+        abortStreamRef.current();
+      }
+    };
   }, [pulseAnim]);
 
   const initChat = useCallback(async () => {
@@ -1121,23 +1130,21 @@ export default function TripAiChatScreen() {
     initChat();
   }, [initChat]);
 
-  const handleSend = async (textToSend?: string) => {
+  const handleSend = async (textToSend?: string, retryClientMessageId?: string) => {
     const content = (textToSend ?? input).trim();
     if (!content || sending || !conversationId) return;
-    setInput('');
 
-    // Check edit limit
-    if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
-      Alert.alert(
-        'Hết lượt chỉnh sửa miễn phí',
-        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ]
-      );
+    if (content.length > 1000) {
+      toast.warning('Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.', 'Tin nhắn quá dài');
       return;
     }
+
+    if (!retryClientMessageId) {
+      setInput('');
+    }
+
+    const clientMessageId = retryClientMessageId || `cmsg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    lastClientMessageIdRef.current = clientMessageId;
 
     const tempUserMsg: ConversationMessageItem = {
       id: Date.now(),
@@ -1147,32 +1154,97 @@ export default function TripAiChatScreen() {
       createdAt: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, tempUserMsg]);
+    const tempAiId = -Date.now();
+    let accumulatedContent = '';
+
+    if (!retryClientMessageId) {
+      setMessages((prev) => [...prev, tempUserMsg]);
+    }
     setSending(true);
+    setStreamingStatus('AI đang chuẩn bị xử lý...');
+    setFailedMessage(null);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
 
-    try {
-      const aiResponse = await aiApi.sendMessage(conversationId, content);
-
-      setMessages((prev) => {
-        const filtered = prev.filter((m) => m.id !== tempUserMsg.id);
-        return [...filtered, tempUserMsg, aiResponse];
-      });
-
-      // Refresh trip detail to update edit counter
-      if (tripId) {
-        tripsApi.getTripDetail(tripId).then(setTrip).catch(() => { });
-      }
-    } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message || 'AI chưa thể hoàn thành yêu cầu. Vui lòng thử lại.',
-        'Lỗi phản hồi'
-      );
-      setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id));
-    } finally {
-      setSending(false);
-      setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
-    }
+    abortStreamRef.current = aiApi.sendMessageStream(
+      conversationId,
+      content,
+      clientMessageId,
+      {
+        onStatus: (_stage, message) => {
+          setStreamingStatus(message);
+        },
+        onTextDelta: (delta) => {
+          accumulatedContent += delta;
+          setMessages((prev) => {
+            const existingAi = prev.find((m) => m.id === tempAiId);
+            if (existingAi) {
+              return prev.map((m) =>
+                m.id === tempAiId ? { ...m, content: accumulatedContent } : m,
+              );
+            } else {
+              const newAiMsg: ConversationMessageItem = {
+                id: tempAiId,
+                conversationId,
+                role: 'assistant',
+                content: accumulatedContent,
+                createdAt: new Date().toISOString(),
+              };
+              return [...prev, newAiMsg];
+            }
+          });
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 40);
+        },
+        onItineraryCard: (proposal) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempAiId ? { ...m, itineraryProposal: proposal } : m,
+            ),
+          );
+        },
+        onDayPlanOptions: (options) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempAiId ? { ...m, dayPlanOptions: options } : m,
+            ),
+          );
+        },
+        onSuggestedPlaces: (places) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempAiId ? { ...m, suggestedPlaces: places } : m,
+            ),
+          );
+        },
+        onDone: (messageId) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === tempAiId ? { ...m, id: messageId } : m,
+            ),
+          );
+          setSending(false);
+          setStreamingStatus('');
+          setFailedMessage(null);
+          abortStreamRef.current = null;
+          if (tripId) {
+            tripsApi.getTripDetail(tripId).then(setTrip).catch(() => {});
+          }
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+        },
+        onError: (err) => {
+          toast.error(
+            err?.message || 'Mất kết nối với AI. Nhấn Thử lại để nhận kết quả.',
+            'Lỗi kết nối',
+          );
+          setSending(false);
+          setStreamingStatus('');
+          abortStreamRef.current = null;
+          setFailedMessage({ content, clientMessageId });
+          if (!accumulatedContent && !retryClientMessageId) {
+            setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id && m.id !== tempAiId));
+          }
+        },
+      },
+    );
   };
 
   const handleConvertCredit = async () => {
@@ -1833,7 +1905,9 @@ export default function TripAiChatScreen() {
             {sending && (
               <View style={styles.typingContainer}>
                 <ActivityIndicator size="small" color="#0060A9" />
-                <Text style={styles.typingText}>AI đang phân tích và tối ưu lịch trình...</Text>
+                <Text style={styles.typingText}>
+                  {streamingStatus || 'AI đang xử lý...'}
+                </Text>
               </View>
             )}
           </ScrollView>
@@ -1878,6 +1952,22 @@ export default function TripAiChatScreen() {
                 )}
               </Pressable>
             </View>
+          </View>
+        )}
+
+        {/* Banner thử lại nếu bị mất mạng hoặc lỗi stream */}
+        {failedMessage && !sending && (
+          <View style={styles.retryBanner}>
+            <Ionicons name="cloud-offline-outline" size={16} color="#DC2626" />
+            <Text style={styles.retryBannerText} numberOfLines={1}>
+              Mất kết nối với AI. Nhấn để tiếp tục:
+            </Text>
+            <Pressable
+              style={styles.retryBtn}
+              onPress={() => handleSend(failedMessage.content, failedMessage.clientMessageId)}
+            >
+              <Text style={styles.retryBtnText}>Thử lại</Text>
+            </Pressable>
           </View>
         )}
 
@@ -2796,5 +2886,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: '#FFFFFF',
+  },
+  retryBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderTopWidth: 1,
+    borderTopColor: '#FEE2E2',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  retryBannerText: {
+    flex: 1,
+    fontSize: 12,
+    color: '#991B1B',
+    fontWeight: '500',
+  },
+  retryBtn: {
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

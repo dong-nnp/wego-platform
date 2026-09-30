@@ -50,7 +50,7 @@ interface GroqApiResponse {
 export class GroqService {
   private readonly logger = new Logger(GroqService.name);
   private readonly apiKey: string;
-  private readonly defaultModel: string;
+  public readonly defaultModel: string;
   private readonly baseUrl: string;
 
   private readonly MAX_RETRIES = 3;
@@ -87,6 +87,75 @@ export class GroqService {
     const jsonMode = options?.jsonMode ?? false;
 
     return this.callWithRetry(messages, { model, temperature, maxTokens, jsonMode });
+  }
+
+  /**
+   * Stream tokens từ Groq thông qua SSE stream.
+   * Hỗ trợ AbortSignal để hủy request khi client ngắt kết nối.
+   */
+  async *chatCompletionStream(
+    messages: ChatMessage[],
+    options?: GroqCompletionOptions,
+    abortSignal?: AbortSignal,
+  ): AsyncGenerator<string, void, unknown> {
+    if (!this.apiKey) {
+      throw new ServiceUnavailableException('GROQ_API_KEY chưa được cấu hình. Thêm vào file api/.env.');
+    }
+
+    const model = options?.model ?? this.defaultModel;
+    const temperature = options?.temperature ?? 0.7;
+    const maxTokens = options?.maxTokens ?? 4096;
+
+    const body: Record<string, unknown> = {
+      model,
+      messages,
+      temperature,
+      max_tokens: maxTokens,
+      stream: true,
+    };
+
+    const res = await axios.post(
+      `${this.baseUrl}/chat/completions`,
+      body,
+      {
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        responseType: 'stream',
+        signal: abortSignal,
+        timeout: this.TIMEOUT_MS,
+      },
+    );
+
+    let buffer = '';
+    for await (const chunk of res.data) {
+      if (abortSignal?.aborted) {
+        break;
+      }
+      buffer += chunk.toString();
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith(':')) continue;
+        if (trimmed === 'data: [DONE]') {
+          return;
+        }
+        if (trimmed.startsWith('data: ')) {
+          try {
+            const data = JSON.parse(trimmed.slice(6));
+            const delta = data.choices?.[0]?.delta?.content;
+            if (delta) {
+              yield delta;
+            }
+          } catch {
+            // ignore non-json SSE lines
+          }
+        }
+      }
+    }
   }
 
   /**
