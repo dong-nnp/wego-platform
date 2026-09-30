@@ -19,9 +19,8 @@ import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { UserAvatar } from '@/components/UserAvatar';
 import { placesApi } from '@/features/places/api/places.api';
-import { communityApi } from '@/features/community/api/community.api';
 import { SmartImage } from '@/components/SmartImage';
-import type { CommunityPostSummary, DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
+import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
 import { DISCOVERY_CATEGORIES, EXPERIENCE_CATEGORIES, EXPERIENCE_CITIES } from './data';
 
 export default function HomeScreen() {
@@ -38,7 +37,6 @@ export default function HomeScreen() {
   const [showAllExp, setShowAllExp] = useState(false);
   const [selectedEvidenceExp, setSelectedEvidenceExp] = useState<ExperienceActivityItem | null>(null);
 
-  const [communityPosts, setCommunityPosts] = useState<CommunityPostSummary[]>([]);
   const [selectedEvidencePlace, setSelectedEvidencePlace] = useState<DiscoveryPlaceItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -47,10 +45,9 @@ export default function HomeScreen() {
   const fetchData = useCallback(async () => {
     setError('');
     try {
-      const [discoveryRes, expRes, postsRes] = await Promise.all([
+      const [discoveryRes, expRes] = await Promise.all([
         placesApi.getDiscoveryPlaces({ limit: 20 }).catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
         placesApi.getExperiences({ limit: 20 }).catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
-        communityApi.listPosts({ limit: 6 }).catch(() => ({ data: [], total: 0 })),
       ]);
 
       setDiscoveryPlaces(discoveryRes?.data || []);
@@ -58,8 +55,6 @@ export default function HomeScreen() {
 
       setExperiences(expRes?.data || []);
       setIsExperiencesStale(expRes?.isStale || false);
-
-      setCommunityPosts(Array.isArray(postsRes?.data) ? postsRes.data : []);
     } catch {
       setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
     } finally {
@@ -539,129 +534,6 @@ export default function HomeScreen() {
                 )}
               </View>
 
-            {/* Community Plans - Redesigned Cards */}
-            <View style={styles.section}>
-              <View style={styles.aiHeader}>
-                <View>
-                  <Text style={styles.communitySubTitle}>CHIA SẺ TỪ CỘNG ĐỒNG</Text>
-                  <Text style={styles.sectionTitle}>Kế hoạch & Lịch trình</Text>
-                </View>
-                <Pressable onPress={() => router.push('/(main)/community' as never)}>
-                  <Text style={styles.seeAll}>Xem tất cả</Text>
-                </Pressable>
-              </View>
-
-              {communityPosts.length === 0 ? (
-                <View style={styles.emptyBox}>
-                  <Text style={styles.emptyText}>Chưa có kế hoạch chia sẻ nào từ cộng đồng.</Text>
-                </View>
-              ) : (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={styles.horizontalScroll}
-                >
-                  {communityPosts.map((post) => {
-                    const fallbackImages = [
-                      'https://images.unsplash.com/photo-1528127269322-539801943592?w=600&auto=format&fit=crop',
-                      'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&auto=format&fit=crop',
-                      'https://images.unsplash.com/photo-1511497584788-87676104235f?w=600&auto=format&fit=crop',
-                    ];
-                    const chosenImage =
-                      post.coverImage ||
-                      post.media?.[0]?.url ||
-                      fallbackImages[post.id % fallbackImages.length];
-
-                    return (
-                      <Pressable
-                        key={post.id}
-                        style={styles.modernCommunityCard}
-                        onPress={() =>
-                          router.push({
-                            pathname: '/community-plan-detail' as any,
-                            params: {
-                              id: String(post.id),
-                              title: post.title || 'Hành trình khám phá',
-                              author: post.user?.fullName || 'Thành viên WEGO',
-                              image: chosenImage,
-                            },
-                          })
-                        }
-                      >
-                        {/* Cover Image with Gradient / Overlay */}
-                        <View style={styles.commCardImageWrap}>
-                          <Image
-                            source={{ uri: chosenImage }}
-                            style={styles.commCardImage}
-                            resizeMode="cover"
-                          />
-                          {/* Rating Badge */}
-                          {post.experienceRating ? (
-                            <View style={styles.commRatingBadge}>
-                              <Ionicons name="star" size={11} color="#F59E0B" style={{ marginRight: 2 }} />
-                              <Text style={styles.commRatingText}>{post.experienceRating}.0</Text>
-                            </View>
-                          ) : null}
-
-                          <View style={styles.commDateBadge}>
-                            <Text style={styles.commDateText}>
-                              {new Date(post.createdAt).toLocaleDateString('vi-VN')}
-                            </Text>
-                          </View>
-                        </View>
-
-                        {/* Card Body */}
-                        <View style={styles.commCardBody}>
-                          {/* User Author Row */}
-                          <View style={styles.commAuthorRow}>
-                            <UserAvatar
-                              size={24}
-                              url={post.user?.avatarUrl}
-                              name={post.user?.fullName}
-                            />
-                            <Text style={styles.commAuthorName} numberOfLines={1}>
-                              {post.user?.fullName || 'Thành viên WEGO'}
-                            </Text>
-                            <View style={styles.commVerifiedPill}>
-                              <Text style={styles.commVerifiedText}>Lịch trình</Text>
-                            </View>
-                          </View>
-
-                          {/* Title */}
-                          <Text style={styles.commCardTitle} numberOfLines={2}>
-                            {post.title || post.content.slice(0, 45)}
-                          </Text>
-
-                          {/* Snippet */}
-                          <Text style={styles.commCardSnippet} numberOfLines={2}>
-                            {post.content}
-                          </Text>
-
-                          {/* Footer: Likes, Comments, Action */}
-                          <View style={styles.commCardFooter}>
-                            <View style={styles.commInteractions}>
-                              <View style={styles.commPill}>
-                                <Ionicons name="heart" size={12} color="#EF4444" />
-                                <Text style={styles.commPillText}>{post.likeCount}</Text>
-                              </View>
-                              <View style={styles.commPill}>
-                                <Ionicons name="chatbubble-outline" size={12} color={Colors.textMuted} />
-                                <Text style={styles.commPillText}>{post.commentCount}</Text>
-                              </View>
-                            </View>
-
-                            <View style={styles.commExploreBtn}>
-                              <Text style={styles.commExploreText}>Khám phá</Text>
-                              <Ionicons name="arrow-forward" size={12} color={Colors.blue600} />
-                            </View>
-                          </View>
-                        </View>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              )}
-            </View>
 
             <View style={{ height: Spacing.xxl }} />
           </>
@@ -1332,136 +1204,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
   },
 
-  // --- MODERN COMMUNITY PLANS STYLES ---
-  communitySubTitle: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#7C3AED',
-    letterSpacing: 1,
-  },
-  modernCommunityCard: {
-    width: 275,
-    backgroundColor: Colors.white,
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    marginRight: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.separator,
-    ...Shadow.card,
-  },
-  commCardImageWrap: {
-    width: '100%',
-    height: 140,
-    position: 'relative',
-    backgroundColor: '#E2E8F0',
-  },
-  commCardImage: {
-    width: '100%',
-    height: '100%',
-  },
-  commRatingBadge: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-    ...Shadow.button,
-  },
-  commRatingText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#B45309',
-  },
-  commDateBadge: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-  },
-  commDateText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-  commCardBody: {
-    padding: Spacing.md,
-    gap: 4,
-  },
-  commAuthorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    marginBottom: 2,
-  },
-  commAuthorName: {
-    flex: 1,
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  commVerifiedPill: {
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  commVerifiedText: {
-    fontSize: 9,
-    fontWeight: '700',
-    color: Colors.blue600,
-  },
-  commCardTitle: {
-    fontSize: FontSize.sm,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-    lineHeight: 18,
-  },
-  commCardSnippet: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    lineHeight: 15,
-  },
-  commCardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: Spacing.xs,
-    paddingTop: Spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: Colors.separator,
-  },
-  commInteractions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  commPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  commPillText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: Colors.textMuted,
-  },
-  commExploreBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  commExploreText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: Colors.blue600,
-  },
+
 
   fab: {
     position: 'absolute',
