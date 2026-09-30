@@ -513,16 +513,59 @@ export class AiConversationService {
             const rawPlaces = (day.places || day.activities || day.items || []) as any[];
             const normalizedPlaces: any[] = [];
 
+            // Xác định mốc giờ bắt đầu ngày (mặc định 08:00)
+            let dayStartMinutes = 8 * 60;
+            if (day.dayStartTime) {
+              const startMatch = String(day.dayStartTime).match(/T?(\d{1,2}):(\d{2})/);
+              if (startMatch) {
+                dayStartMinutes = parseInt(startMatch[1], 10) * 60 + parseInt(startMatch[2], 10);
+              }
+            }
+            let cursorMinutes = dayStartMinutes;
+
+            // Kiểm tra xem AI có cung cấp startTime riêng biệt hay không
+            const rawTimes = rawPlaces.map((p) => {
+              let t = p.startTime || '';
+              if (!t && p.arrivalTime) {
+                const match = String(p.arrivalTime).match(/T?(\d{2}:\d{2})/);
+                if (match) t = match[1];
+              }
+              return t;
+            });
+            const validTimes = rawTimes.filter((t) => Boolean(t) && /^\d{1,2}:\d{2}$/.test(t));
+            const hasDuplicateStaticTimes =
+              validTimes.length > 1 && validTimes.every((t) => t === validTimes[0]);
+
             for (let i = 0; i < rawPlaces.length; i++) {
               const place = rawPlaces[i];
               const placeName = (place.aiPlaceName || place.name || place.placeName || place.title || `Điểm ${i + 1}`).trim();
-              let startTime = place.startTime || '';
-              if (!startTime && place.arrivalTime) {
-                const match = String(place.arrivalTime).match(/T?(\d{2}:\d{2})/);
-                if (match) startTime = match[1];
-              }
-              if (!startTime) {
-                startTime = '08:00';
+              const duration = place.duration && !isNaN(Number(place.duration)) ? Number(place.duration) : 60;
+
+              let startTime = rawTimes[i];
+              if (!startTime || hasDuplicateStaticTimes) {
+                // Tính giờ tuần tự theo mốc cursor (mỗi điểm = điểm trước + duration + 20 phút di chuyển)
+                const hh = String(Math.floor(cursorMinutes / 60) % 24).padStart(2, '0');
+                const mm = String(cursorMinutes % 60).padStart(2, '0');
+                startTime = `${hh}:${mm}`;
+                cursorMinutes += duration + 20;
+              } else {
+                const match = startTime.match(/(\d{1,2}):(\d{2})/);
+                if (match) {
+                  const placeMin = parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+                  if (i === 0 || placeMin >= cursorMinutes) {
+                    cursorMinutes = placeMin + duration + 20;
+                  } else {
+                    const hh = String(Math.floor(cursorMinutes / 60) % 24).padStart(2, '0');
+                    const mm = String(cursorMinutes % 60).padStart(2, '0');
+                    startTime = `${hh}:${mm}`;
+                    cursorMinutes += duration + 20;
+                  }
+                } else {
+                  const hh = String(Math.floor(cursorMinutes / 60) % 24).padStart(2, '0');
+                  const mm = String(cursorMinutes % 60).padStart(2, '0');
+                  startTime = `${hh}:${mm}`;
+                  cursorMinutes += duration + 20;
+                }
               }
 
               let placeCacheId = place.placeCacheId ? Number(place.placeCacheId) : null;

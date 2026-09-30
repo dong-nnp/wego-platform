@@ -843,18 +843,52 @@ function ItineraryPreviewCard({
                 />
               </Pressable>
 
-              {isExpanded && day.places && day.places.length > 0 && (
-                <View style={styles.itineraryPlacesList}>
-                  {day.places.map((place, pIdx) => {
-                    const placeName =
-                      place.aiPlaceName ||
-                      place.name ||
-                      (place as any).placeName ||
-                      (place as any).title ||
-                      'Địa điểm';
-                    const timeStr = formatMiniTime(
-                      place.arrivalTime || (place as any).startTime
-                    );
+              {isExpanded && day.places && day.places.length > 0 && (() => {
+                let cursorMinutes = 8 * 60;
+                if ((day as any).dayStartTime) {
+                  const m = String((day as any).dayStartTime).match(/T?(\d{1,2}):(\d{2})/);
+                  if (m) cursorMinutes = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+                }
+
+                const rawTimes = day.places.map((p) =>
+                  formatMiniTime(p.arrivalTime || (p as any).startTime)
+                );
+                const validTimes = rawTimes.filter(Boolean);
+                const allIdentical =
+                  validTimes.length > 1 && validTimes.every((t) => t === validTimes[0]);
+
+                const displayTimes = day.places.map((place, idx) => {
+                  const raw = rawTimes[idx];
+                  const duration =
+                    typeof place.duration === 'number' && place.duration > 0
+                      ? place.duration
+                      : 60;
+                  if (raw && !allIdentical) {
+                    const match = raw.match(/(\d{1,2}):(\d{2})/);
+                    if (match) {
+                      const placeMins = parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+                      if (placeMins >= cursorMinutes || idx === 0) {
+                        cursorMinutes = placeMins + duration + 20;
+                        return raw;
+                      }
+                    }
+                  }
+                  const hh = String(Math.floor(cursorMinutes / 60) % 24).padStart(2, '0');
+                  const mm = String(cursorMinutes % 60).padStart(2, '0');
+                  cursorMinutes += duration + 20;
+                  return `${hh}:${mm}`;
+                });
+
+                return (
+                  <View style={styles.itineraryPlacesList}>
+                    {day.places.map((place, pIdx) => {
+                      const placeName =
+                        place.aiPlaceName ||
+                        place.name ||
+                        (place as any).placeName ||
+                        (place as any).title ||
+                        'Địa điểm';
+                      const timeStr = displayTimes[pIdx];
                     return (
                       <View key={pIdx} style={styles.itineraryPlaceItem}>
                         <View
@@ -903,7 +937,8 @@ function ItineraryPreviewCard({
                     );
                   })}
                 </View>
-              )}
+              );
+            })()}
             </View>
           );
         })}
