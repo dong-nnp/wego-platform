@@ -205,6 +205,9 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
         }
       }
 
+      // Xen kẽ các thể loại để hiển thị đa dạng luân phiên trên giao diện
+      const orderedActivities = this.interleaveByCategory(uniqueActivities);
+
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000); // 14 ngày
 
@@ -215,7 +218,7 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
         });
 
         await tx.experienceActivity.createMany({
-          data: uniqueActivities.map((act, idx) => ({
+          data: orderedActivities.map((act, idx) => ({
             activityTitle: act.activityTitle,
             category: act.category,
             venueName: act.venueName,
@@ -245,12 +248,12 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
         });
       });
 
-      this.logger.log(`✅ Hoàn thành refresh experience: ${uniqueActivities.length} hoạt động mới đã active.`);
+      this.logger.log(`✅ Hoàn thành refresh experience: ${orderedActivities.length} hoạt động mới đã active.`);
       this.retryCount = 0;
 
       // Nguồn 2: Tự động trích xuất ảnh thật từ bài viết nguồn (og:image) và gán vào PlacePhoto
       Promise.all(
-        uniqueActivities.map(async (act) => {
+        orderedActivities.map(async (act) => {
           const urls = act.sourceIds.map((id) => sourcesMap.get(id)?.url).filter(Boolean) as string[];
           await this.sourceImageExtractor.attachSourcePhotoToPlace(act.placeCacheId, urls);
         }),
@@ -277,37 +280,49 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
     // Dựa vào tuần hiện tại để xoay vòng danh sách
     const weekIndex = Math.floor(now.getTime() / (7 * 24 * 60 * 60 * 1000));
 
-    const cities = ['TP.HCM', 'Hà Nội', 'Đà Lạt', 'Đà Nẵng'];
+    const cities = ['Hồ Chí Minh', 'Hà Nội', 'Đà Lạt', 'Đà Nẵng'];
     const selectedQueries: string[] = [];
 
-    // 1. Luôn giữ 1-2 truy vấn rộng để khám phá ý tưởng mới lạ chưa có trong danh sách
-    const openCity1 = cities[weekIndex % 2]; // Tuần này TP.HCM, tuần sau Hà Nội
-    const openCity2 = cities[(weekIndex + 1) % 2];
+    // 1. Luôn giữ 1-2 truy vấn rộng để khám phá ý tưởng mới lạ
+    const openCity1 = cities[weekIndex % cities.length];
+    const openCity2 = cities[(weekIndex + 1) % cities.length];
     selectedQueries.push(
       EXPERIENCE_QUERY_GROUPS.openDiscovery[0](openCity1, currentYear),
       EXPERIENCE_QUERY_GROUPS.openDiscovery[1](openCity2, currentYear),
     );
 
-    // 2. Chọn luân phiên các nhóm chuyên biệt theo từng thành phố
+    // 2. Phân bổ BẮT BUỘC tất cả 5 nhóm thể loại chuyên sâu (mỗi nhóm 2 truy vấn ở 2 thành phố khác nhau)
     const specificGroups: Array<keyof typeof EXPERIENCE_QUERY_GROUPS> = [
-      'craft',
-      'art',
-      'cooking',
-      'sport',
-      'nature',
+      'craft',    // Thủ công & sáng tạo (gốm, nến, len, đồ da, tufting...)
+      'art',      // Nghệ thuật & chụp ảnh (vẽ tranh, tô tượng, photobooth, cổ phục...)
+      'cooking',  // Ăn uống & tự tay chế biến (làm bánh, pha cà phê, nấu ăn, thưởng trà...)
+      'sport',    // Vui chơi & vận động (board game, bắn cung, leo núi, chèo SUP...)
+      'nature',   // Thiên nhiên & dã ngoại (nông trại trải nghiệm, hái trái cây, cắm trại...)
     ];
 
-    cities.forEach((city, cityIdx) => {
-      const groupKey = specificGroups[(weekIndex + cityIdx) % specificGroups.length];
+    specificGroups.forEach((groupKey, groupIdx) => {
       const templates = EXPERIENCE_QUERY_GROUPS[groupKey];
-      const templateFn = templates[(weekIndex + cityIdx) % templates.length];
-      if (typeof templateFn === 'function') {
-        selectedQueries.push(templateFn(city, currentYear, currentMonth));
+      if (!templates || templates.length === 0) return;
+
+      const t1Idx = (weekIndex * 2 + groupIdx) % templates.length;
+      const t2Idx = (weekIndex * 2 + groupIdx + 1) % templates.length;
+
+      const city1 = cities[(groupIdx * 2) % cities.length];
+      const city2 = cities[(groupIdx * 2 + 1) % cities.length];
+
+      const fn1 = templates[t1Idx];
+      const fn2 = templates[t2Idx];
+
+      if (typeof fn1 === 'function') {
+        selectedQueries.push(fn1(city1, currentYear, currentMonth));
+      }
+      if (typeof fn2 === 'function' && t1Idx !== t2Idx) {
+        selectedQueries.push(fn2(city2, currentYear, currentMonth));
       }
     });
 
     this.logger.log(
-      `[Query Rotation] Tuần ${weekIndex}: Đã phân bổ ${selectedQueries.length} truy vấn theo từng thành phố:\n` +
+      `[Query Rotation] Tuần ${weekIndex}: Đã phân bổ ${selectedQueries.length} truy vấn đa dạng qua tất cả thể loại:\n` +
         selectedQueries.map((q) => `  - "${q}"`).join('\n'),
     );
 
@@ -366,32 +381,22 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
     }));
 
     const systemPrompt = `Bạn là chuyên gia phân tích hoạt động trải nghiệm văn hóa, thủ công, ẩm thực, vận động và giải trí bản địa tại Việt Nam cho nền tảng WEGO.
-Nhiệm vụ: Đọc kỹ các bài viết/thông báo được cung cấp và trích xuất danh sách 15 đến 20 hoạt động trải nghiệm thực tế cụ thể ("Ăn gì, chơi đâu?").
+Nhiệm vụ: Đọc kỹ các bài viết/thông báo được cung cấp và trích xuất danh sách 18 đến 24 hoạt động trải nghiệm thực tế cụ thể ("Ăn gì, chơi đâu?").
 
 QUY TẮC BẮT BUỘC:
 1. Mỗi mục PHẢI là một HOẠT ĐỘNG CỤ THỂ (activityTitle) gắn liền với CƠ SỞ/QUÁN/STUDIO TỔ CHỨC CỤ THỂ (venueName).
-   Ví dụ:
-   - activityTitle: "Làm móc khóa hạt nhựa ủi Perler Beads" -> venueName: "Tiệm Cà Phê Họa Sĩ" (craft)
-   - activityTitle: "Workshop thêu len xù Punch Needle" -> venueName: "Tiệm Len May Mắn" (craft)
-   - activityTitle: "Workshop làm đồ da thủ công & Tufting súng len" -> venueName: "Craft Lab Studio" (craft)
-   - activityTitle: "Tự xoay gốm thủ công mộc mạc" -> venueName: "Vườn Gốm Bát Tràng" (craft)
-   - activityTitle: "Chụp ảnh photobooth concept Hàn Quốc" -> venueName: "Life Four Cuts" (photobooth)
-   - activityTitle: "Trải nghiệm bắn cung thể thao trong nhà" -> venueName: "Archery Club" (sport)
-   - activityTitle: "Chèo SUP đón bình minh trên sông" -> venueName: "Saigon Watersports Club" (sport/outdoor)
-   - activityTitle: "Workshop pha chế cà phê & làm bánh ngọt" -> venueName: "Cà phê Giảng" (cooking)
-   - activityTitle: "Trải nghiệm thưởng trà đạo & bánh wagashi" -> venueName: "Hiên Trà Trường Xuân" (cooking)
-   - activityTitle: "Tham quan nông trại hái dâu tây hữu cơ" -> venueName: "Vườn Dâu Biofresh" (nature/outdoor)
-2. Phân loại 'category' CHỈ thuộc một trong các nhóm sau:
-   - 'craft': Thủ công, sáng tạo (làm gốm, hạt nhựa ủi, nến thơm, trang sức, móc len, đồ da, tufting, terrarium...)
-   - 'art': Nghệ thuật, chụp ảnh (vẽ tranh, tô tượng, photobooth, cổ phục, acoustic, triển lãm...)
-   - 'cooking': Ăn uống, tự chế biến (làm bánh, nấu ăn, pha cà phê, thưởng trà, ẩm thực...)
-   - 'sport': Vui chơi, vận động (board game, escape room, bắn cung, leo núi, trượt băng, patin, chèo SUP kayak...)
-   - 'outdoor': Hoạt động ngoài trời, dã ngoại
-   - 'photobooth': Chụp ảnh photobooth lấy liền
-   - 'workshop': Các workshop trải nghiệm chung khác
-3. Phải xác định rõ 'city' là Tỉnh/Thành phố (ví dụ: "Hồ Chí Minh", "Hà Nội", "Đà Lạt", "Đà Nẵng") và 'district' (quận/huyện) nếu bài viết có nhắc.
+2. YÊU CẦU ĐA DẠNG BẮT BUỘC VỀ THỂ LOẠI (BẮT BUỘC CÓ ĐỦ CÁC NHÓM SAU):
+   - 'craft' (Thủ công & sáng tạo): 3-4 hoạt động. TUYỆT ĐỐI KHÔNG lấy trùng lặp cùng một phân môn (VD: tối đa 1 cắm hoa/terrarium, 1 làm gốm, 1 nến thơm/nước hoa, 1 móc len/hạt nhựa ủi/làm đồ da).
+   - 'art' (Nghệ thuật & chụp ảnh): 3-4 hoạt động (vẽ tranh, tô tượng, cổ phục, acoustic, triển lãm nghệ thuật).
+   - 'photobooth': 2 hoạt động chụp ảnh lấy liền photobooth (phong cách Hàn Quốc, vintage, retro).
+   - 'cooking' (Ẩm thực & tự chế biến): 3-4 hoạt động (làm bánh, pha cà phê, thưởng trà đạo, lớp dạy nấu ăn, ẩm thực món ngon).
+   - 'sport' (Vui chơi & vận động): 3-4 hoạt động (bắn cung, board game cafe, escape room, leo núi trong nhà, trượt băng/patin, chèo SUP kayak).
+   - 'outdoor' (Thiên nhiên & dã ngoại): 2-3 hoạt động (nông trại trải nghiệm, hái dâu/trái cây, cắm trại picnic).
+3. PHÂN BỔ THÀNH PHỐ:
+   - Phải phân bổ đều giữa các thành phố: "Hồ Chí Minh", "Hà Nội", "Đà Lạt", "Đà Nẵng".
+   - Tuyệt đối không để dồn tất cả hoạt động vào chỉ 1 thành phố.
 4. Trích xuất 'priceRange' (ví dụ: "80.000đ - 150.000đ") và 'duration' (ví dụ: "1 - 2 giờ") nếu có, hoặc ước tính hợp lý.
-5. 'badge': Đặt nhãn thu hút (ví dụ: "Workshop hot", "Trải nghiệm mới", "Phù hợp cặp đôi", "Thư giãn cuối tuần").
+5. 'badge': Đặt nhãn thu hút phù hợp với đặc thù hoạt động (ví dụ: "Workshop hot", "Trải nghiệm mới", "Phù hợp cặp đôi", "Thư giãn cuối tuần", "Vận động sảng khoái", "Ẩm thực đặc sắc").
 6. 'sourceIds': Chỉ dùng sourceId từ dữ liệu cung cấp.
 
 Trả về định dạng JSON thuần (mảng các object):
@@ -410,7 +415,7 @@ Trả về định dạng JSON thuần (mảng các object):
   }
 ]`;
 
-    const userPrompt = `Dưới đây là các nguồn bài viết trải nghiệm gần đây:\n${JSON.stringify(compactSources, null, 2)}\n\nHãy trích xuất danh sách 15-20 hoạt động:`;
+    const userPrompt = `Dưới đây là các nguồn bài viết trải nghiệm gần đây:\n${JSON.stringify(compactSources, null, 2)}\n\nHãy trích xuất danh sách 18-24 hoạt động đa dạng thể loại và thành phố:`;
 
     try {
       const response = await this.groqService.chatCompletion(
@@ -461,8 +466,27 @@ Trả về định dạng JSON thuần (mảng các object):
       const validSources = (item.sourceIds || []).filter((id) => sourcesMap.has(id));
       if (validSources.length === 0) continue;
 
+      // Chuẩn hóa tên thành phố để khớp chính xác với bộ lọc mobile (Hồ Chí Minh, Hà Nội, Đà Lạt, Đà Nẵng)
+      let normalizedCity = item.city.trim();
+      const cityLower = normalizedCity.toLowerCase();
+      if (
+        cityLower.includes('hồ chí minh') ||
+        cityLower.includes('tphcm') ||
+        cityLower.includes('tp.hcm') ||
+        cityLower.includes('sài gòn')
+      ) {
+        normalizedCity = 'Hồ Chí Minh';
+      } else if (cityLower.includes('hà nội')) {
+        normalizedCity = 'Hà Nội';
+      } else if (cityLower.includes('đà lạt')) {
+        normalizedCity = 'Đà Lạt';
+      } else if (cityLower.includes('đà nẵng')) {
+        normalizedCity = 'Đà Nẵng';
+      }
+
       validated.push({
         ...item,
+        city: normalizedCity,
         category: validCategories.includes(item.category) ? item.category : 'workshop',
         sourceIds: validSources,
       });
@@ -478,30 +502,108 @@ Trả về định dạng JSON thuần (mảng các object):
 
     for (const candidate of candidates) {
       try {
-        const searchQuery = `${candidate.venueName}, ${candidate.city}`;
-        const searchResults = await this.googlePlacesService.searchText(searchQuery, 3);
+        // 1. Thử tìm trong DB local trước
+        const localMatch = await this.prisma.placeCache.findFirst({
+          where: {
+            name: { contains: candidate.venueName, mode: 'insensitive' },
+          },
+        });
 
-        if (!searchResults || searchResults.length === 0) {
+        if (localMatch) {
+          verified.push({
+            ...candidate,
+            googlePlaceId: localMatch.googlePlaceId,
+            placeCacheId: localMatch.id,
+          });
           continue;
         }
 
-        const match = searchResults[0]; // Ưu tiên kết quả cao nhất từ Google Places
-        const cached = await this.placesService.getByGooglePlaceId(match.id);
-        if (!cached || !cached.id) {
+        // 2. Thử tìm trên Google Places nếu có quota
+        let googleMatchId: string | null = null;
+        let cachedId: number | null = null;
+
+        try {
+          const searchQuery = `${candidate.venueName}, ${candidate.city}`;
+          const searchResults = await this.googlePlacesService.searchText(searchQuery, 3);
+          if (searchResults && searchResults.length > 0) {
+            googleMatchId = searchResults[0].id;
+            const cached = await this.placesService.getByGooglePlaceId(googleMatchId);
+            if (cached && cached.id) {
+              cachedId = cached.id;
+            }
+          }
+        } catch (gpErr: any) {
+          this.logger.debug(
+            `Google Places API không khả dụng (${gpErr?.response?.status || gpErr?.message}), dùng cache địa điểm nội bộ cho "${candidate.venueName}"`,
+          );
+        }
+
+        if (googleMatchId && cachedId) {
+          verified.push({
+            ...candidate,
+            googlePlaceId: googleMatchId,
+            placeCacheId: cachedId,
+          });
           continue;
         }
+
+        // 3. Fallback nội bộ: Tự động khởi tạo PlaceCache để không bao giờ bị nghẽn do hạn ngạch Google Places
+        const slug = candidate.venueName
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]/g, '_')
+          .slice(0, 30);
+        const syntheticGooglePlaceId = `wego_venue_${slug}_${Date.now()}`;
+        const newPlace = await this.prisma.placeCache.create({
+          data: {
+            googlePlaceId: syntheticGooglePlaceId,
+            name: candidate.venueName,
+            formattedAddress: `${candidate.venueName}, ${candidate.district ? candidate.district + ', ' : ''}${candidate.city}`,
+            isCurated: true,
+          },
+        });
 
         verified.push({
           ...candidate,
-          googlePlaceId: match.id,
-          placeCacheId: cached.id,
+          googlePlaceId: syntheticGooglePlaceId,
+          placeCacheId: newPlace.id,
         });
       } catch (err) {
-        this.logger.warn(`Lỗi verify Google Places cho cơ sở "${candidate.venueName}":`, err);
+        this.logger.warn(`Lỗi verify cơ sở "${candidate.venueName}":`, err);
       }
     }
 
     return verified;
+  }
+
+  /**
+   * Xen kẽ (Round-Robin) các nhóm thể loại để thứ tự hiển thị luôn phong phú,
+   * tránh bị dồn nhiều hoạt động cùng 1 loại lên đầu trang chủ.
+   */
+  private interleaveByCategory(items: VerifiedExperienceCandidate[]): VerifiedExperienceCandidate[] {
+    const buckets: Record<string, VerifiedExperienceCandidate[]> = {};
+    for (const item of items) {
+      const cat = item.category || 'workshop';
+      if (!buckets[cat]) buckets[cat] = [];
+      buckets[cat].push(item);
+    }
+
+    const priorityOrder = ['craft', 'cooking', 'sport', 'art', 'outdoor', 'photobooth', 'workshop'];
+    const allKeys = Array.from(new Set([...priorityOrder, ...Object.keys(buckets)]));
+
+    const result: VerifiedExperienceCandidate[] = [];
+    let added = true;
+    while (added) {
+      added = false;
+      for (const cat of allKeys) {
+        if (buckets[cat] && buckets[cat].length > 0) {
+          result.push(buckets[cat].shift()!);
+          added = true;
+        }
+      }
+    }
+    return result;
   }
 
   async getExperiences(query: GetExperiencesQueryDto): Promise<ExperiencesResponseDto> {
@@ -688,6 +790,60 @@ Trả về định dạng JSON thuần (mảng các object):
         url: 'https://thanhnien.vn/hai-dau-tay-va-picnic-cam-trai-da-lat',
         title: 'Trải nghiệm hái dâu tây hữu cơ và cắm trại dã ngoại ven hồ tại Đà Lạt',
         snippet: 'Nông trại sinh thái cho du khách tự tay thu hoạch dâu tươi ngon và tổ chức tiệc trà picnic giữa thiên nhiên thơ mộng.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_11',
+        url: 'https://kenh14.vn/workshop-ve-tranh-acrylic-canvas-da-nang',
+        title: 'Workshop vẽ tranh thư giãn Acrylic Canvas bên bờ biển Mỹ Khê Đà Nẵng',
+        snippet: 'Studio nghệ thuật mở hướng biển, có giáo viên mỹ thuật hướng dẫn từng nét cọ vẽ tranh hoàng hôn biển mang về.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_12',
+        url: 'https://znews.vn/trai-nghiem-co-phuc-viet-nam-chup-anh-pho-co-ha-noi',
+        title: 'Trải nghiệm mặc Cổ phục Việt Nam Nhật Bình chụp ảnh di tích phố cổ Hà Nội',
+        snippet: 'Cửa tiệm cho thuê trang phục cổ truyền Việt Nam may thêu tinh xảo kèm dịch vụ trang điểm, làm tóc và chụp ảnh ngoại cảnh.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_13',
+        url: 'https://tuoitre.vn/workshop-lam-banh-ngot-phap-croissant-tphcm',
+        title: 'Workshop tự tay cán bột làm bánh sừng bò Croissant chuẩn vị Pháp tại TP.HCM',
+        snippet: 'Tiệm bánh thủ công tổ chức lớp học cuối tuần, du khách được tự tay cán từng lớp bơ thơm ngát và nướng bánh vàng ươm.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_14',
+        url: 'https://kenh14.vn/board-game-cafe-giai-tri-nhom-ban-da-lat',
+        title: 'Quán Board Game Cafe ấm cúng hàng trăm trò chơi giải trí tại Đà Lạt',
+        snippet: 'Không gian ấm áp với hơn 200 bộ board game từ nhập môn đến giải đố tư duy, có nhân viên hướng dẫn luật chơi nhiệt tình.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_15',
+        url: 'https://thanhnien.vn/escape-room-phong-choi-giai-ma-kich-tinh-tphcm',
+        title: 'Phòng chơi giải mã Escape Room nhập vai nghẹt thở tại TP.HCM',
+        snippet: 'Mô hình trò chơi phiêu lưu thực tế với hệ thống mật mã cơ học, ánh sáng âm thanh ma mị thử thách trí tuệ đồng đội.',
+        publishedDate: now,
+        dateLabel: 'Mới đây',
+        isRecent: true,
+      },
+      {
+        sourceId: 'exp_src_16',
+        url: 'https://vnexpress.net/workshop-pha-ca-phe-specialty-pour-over-ha-noi',
+        title: 'Workshop nhập môn pha cà phê thủ công Pour-over & Cupping tại Hà Nội',
+        snippet: 'Trải nghiệm nếm thử các tầng hương vị hạt cà phê Arabica đặc sản Việt Nam và học kỹ thuật rót nước điêu luyện.',
         publishedDate: now,
         dateLabel: 'Mới đây',
         isRecent: true,
