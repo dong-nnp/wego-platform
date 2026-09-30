@@ -45,17 +45,14 @@ export function sanitizeMediaFileInput(
 async function buildFormData(file: ImageFileInput): Promise<FormData> {
   const formData = new FormData();
 
-  if (Platform.OS === 'web') {
-    try {
-      const res = await fetch(file.uri);
-      const blob = await res.blob();
-      formData.append('file', blob, file.name);
-    } catch {
-      // Fallback
-      formData.append('file', file as unknown as Blob);
-    }
-  } else {
-    // Trên React Native iOS & Android
+  try {
+    // Trên Expo mới (SDK 51+) và Web: fetch local URI để lấy Blob chuẩn
+    const res = await fetch(file.uri);
+    const blob = await res.blob();
+    formData.append('file', blob, file.name);
+  } catch (err) {
+    console.warn('[uploadApi] fetch blob failed, falling back to legacy RN object:', err);
+    // Fallback cho môi trường React Native cũ nếu có
     formData.append('file', {
       uri: file.uri,
       name: file.name,
