@@ -1136,7 +1136,7 @@ export class AiConversationService {
     timer.start('t_intent');
     const intentResponse = await this.groqService.chatCompletion(
       buildIntentAnalysisPrompt(chatHistory, userMessage),
-      { temperature: 0.3, jsonMode: true, maxTokens: 600 },
+      { temperature: 0.3, jsonMode: true, maxTokens: 600, cacheTtlMs: 180_000 },
     );
     timer.end('t_intent');
 
@@ -1546,7 +1546,7 @@ export class AiConversationService {
     timer.start('t_intent');
     const intentResponse = await this.groqService.chatCompletion(
       buildIntentAnalysisPrompt(chatHistory, userMessage),
-      { temperature: 0.3, jsonMode: true, maxTokens: 600 },
+      { temperature: 0.3, jsonMode: true, maxTokens: 600, cacheTtlMs: 180_000 },
     );
     timer.end('t_intent');
 

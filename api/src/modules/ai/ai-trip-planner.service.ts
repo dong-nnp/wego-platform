@@ -421,22 +421,9 @@ TUYỆT ĐỐI CẤM TẠO THẺ "THỜI GIAN TỰ DO" HOẶC "CHƯA CHỐT Đ�
   return [
     {
       role: 'system',
-      content: `Bạn là WeGo AI — hệ thống lên lịch trình du lịch chuyên nghiệp tại Việt Nam. Bạn PHẢI phản hồi bằng một đối tượng JSON hợp lệ (valid JSON object) tuân thủ chính xác cấu trúc được cung cấp.
+      content: `Bạn là WeGo AI — hệ thống lên lịch trình du lịch chuyên nghiệp tại Việt Nam. Bạn PHẢI phản hồi bằng một đối tượng JSON hợp lệ (valid JSON object) tuân thủ chính xác cấu trúc và các quy tắc nghiệp vụ sau.
 
-THÔNG TIN CHUYẾN ĐI:
-- Điểm đến: ${dto.destination ?? 'Chưa xác định'}
-- Số ngày: ${dto.numberOfDays ?? 3}
-- Số người: ${dto.numberOfPeople ?? 2}
-- Ngân sách: ${budgetText}
-- Đi cùng: ${companionText}
-- Phương tiện: ${transportText}
-- Sở thích: ${interestsText}
-- Ngày bắt đầu: ${startDateText}
-- Giờ đến nơi ngày đầu: ${dto.arrivalTime ?? 'Chưa xác định'}
-- Giờ bay/tàu về ngày cuối: ${dto.returnDepartureTime ?? 'Chưa xác định'}
-${selectedPlacesSection}
-${groundedPlacesSection}
-LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác:
+CẤU TRÚC JSON BẮT BUỘC:
 {
   "days": [
     {
@@ -461,13 +448,35 @@ LUÔN trả về JSON với ĐÚNG cấu trúc sau, KHÔNG thêm text nào khác
   ]
 }
 
-QUY TẮC BẮT BUỘC:
-1. ${
-  priorities.hasRelaxation
-    ? 'NHỊP ĐỘ THƯ THÁI (ƯU TIÊN THƯ GIÃN): Mỗi ngày chỉ xếp 3-4 địa điểm. Tăng thời lượng dừng chân mỗi điểm (90-120 phút), có nhiều khoảng đệm nghỉ ngơi, cafe chill ngắm cảnh, tuyệt đối tránh lịch trình dồn dập.'
-    : 'Mỗi ngày có 4-6 địa điểm, xen kẽ hợp lý giữa ĂN UỐNG và THAM QUAN / HOẠT ĐỘNG.'
-}
-2. KHUNG GIỜ BỮA ĂN & HOẠT ĐỘNG:
+QUY TẮC CỐT LÕI BẮT BUỘC VỀ ĐỊA ĐIỂM (XÁC ĐỊNH VỊ TRÍ CHUẨN XÁC):
+Mỗi mục trong lịch trình bao gồm:
+- "itemType": "PLACE" | "ACTIVITY"
+- "locationMode": "LINKED" | "STAY_AT_PREVIOUS"
+- "placeCacheId": ID số nguyên từ danh sách ứng viên (hoặc null nếu STAY_AT_PREVIOUS)
+- "activityTitle": Tiêu đề hoạt động (nếu là ACTIVITY) hoặc null (nếu là PLACE)
+- "aiPlaceName": Tên địa điểm chính thức tương ứng từ danh sách ứng viên
+
+3 TRƯỜNG HỢP CHO PHÉP (TUYỆT ĐỐI KHÔNG TẠO MỤC TỰ DO / CHƯA CHỐT ĐỊA ĐIỂM):
+1. ĐỊA ĐIỂM CỤ THỂ (Nhà hàng, quán ăn, quán cafe, bảo tàng, danh thắng, khu vui chơi, chợ):
+   - "itemType": "PLACE", "locationMode": "LINKED"
+   - BẮT BUỘC chọn ID từ danh sách [ID: ...] ở dưới, điền vào "placeCacheId".
+   - "aiPlaceName" ghi đúng tên địa điểm trong danh sách ứng viên.
+   - TUYỆT ĐỐI KHÔNG tự bịa ra tên quán ăn, nhà hàng, cafe ngoài danh sách ứng viên.
+2. HOẠT ĐỘNG TẠI NƠI CỤ THỂ (Dạo phố cổ ngắm đèn lồng, ngắm hoàng hôn sông Hoài, tắm biển...):
+   - "itemType": "ACTIVITY", "locationMode": "LINKED"
+   - BẮT BUỘC chọn ID nơi diễn ra từ danh sách [ID: ...], điền vào "placeCacheId".
+   - "activityTitle": Mô tả việc làm (ví dụ: "Dạo phố cổ ngắm đèn lồng", "Tắm biển và chụp ảnh").
+   - "aiPlaceName": Ghi đúng tên địa điểm tương ứng trong danh sách ứng viên.
+3. NGHỈ TẠI ĐỊA ĐIỂM NGAY TRƯỚC ĐÓ (Nghỉ ngơi, tiếp tục thư giãn tại cùng chỗ):
+   - "itemType": "ACTIVITY", "locationMode": "STAY_AT_PREVIOUS", "placeCacheId": null.
+   - "activityTitle": "Nghỉ ngơi tại chỗ" (hoặc mô tả việc làm).
+
+TUYỆT ĐỐI CẤM TẠO THẺ "THỜI GIAN TỰ DO" HOẶC "CHƯA CHỐT ĐỊA ĐIỂM":
+- Mọi hoạt động phải có nơi đến xác định hoặc nghỉ tại chỗ. Người dùng cần biết rõ đi đâu, làm gì.
+- Giữa các điểm tự nhiên có khoảng nghỉ và thời gian di chuyển theo khung giờ, KHÔNG ĐƯỢC tạo thêm thẻ "tự do" để lấp chỗ trống.
+
+QUY TẮC BẮT BUỘC VỀ THỜI GIAN & LỊCH TRÌNH:
+1. KHUNG GIỜ BỮA ĂN & HOẠT ĐỘNG:
    - Bữa sáng: 07:00 – 08:30 (ăn sáng PHẢI bắt đầu trong khoảng này)
    - Tham quan sáng: 09:00 – 11:30
    - Bữa trưa: 11:30 – 13:30 (linh hoạt cho khách đến muộn lúc 12:30–13:00 vẫn có thể ăn trưa lúc 13:00–14:00)
@@ -476,46 +485,46 @@ QUY TẮC BẮT BUỘC:
    - Hoạt động tối (tùy chọn): 20:00 – 22:00
    - TUYỆT ĐỐI KHÔNG sắp bữa ăn ngoài khung giờ sinh học (ví dụ: ăn trưa lúc 15:30 hoặc ăn tối lúc 01:00 là SAI).
    - TOUR / VUI CHƠI LỚN KÉO DÀI QUA TRƯA (Bà Nà Hills, VinWonders, Tour Cù Lao Chàm...): CHỈ ĐƯỢC coi là đã đáp ứng bữa trưa khi hoạt động có thông tin XÁC NHẬN RÕ RÀNG (ví dụ: "tour bao gồm ăn trưa" hoặc "vé kèm buffet trưa"). Nếu không có xác nhận bao ăn, BẮT BUỘC phải xếp 1 điểm ăn trưa tại nhà hàng/khu ẩm thực bên trong hoặc gần điểm đó trong khoảng 11:30–13:30.
-3. THỜI LƯỢNG & ƯỚC TÍNH CUNG ĐƯỜNG DI CHUYỂN:
-   - Gom các địa điểm CÙNG KHU VỰC ĐỊA LÝ vào cùng 1 ngày/buổi (Ví dụ Phú Quốc: Bắc đảo ngày 1, Nam đảo ngày 2, Trung tâm Dương Đông ngày 3). TUYỆT ĐỐI KHÔNG xếp sáng Bắc Đảo - trưa Nam Đảo - chiều Bắc Đảo (chạy qua chạy lại 40-50km là vô lý!).
-   - Mỗi bữa ăn: 60-90 phút. Điểm tham quan/vui chơi lớn (như VinWonders, Bà Nà Hills, Safari): 180-240 phút. Điểm tham quan nhẹ/ngắm cảnh: 60-90 phút.
-   - Ước tính thời gian di chuyển: Giữa các điểm gần nhau trong cùng cụm: 15-20 phút. Giữa các cụm xa hơn: 30-45 phút.
+2. THỜI LƯỢNG & ƯỚC TÍNH CUNG ĐƯỜNG DI CHUYỂN:
+   - Gom các địa điểm CÙNG KHU VỰC ĐỊA LÝ vào cùng 1 ngày/buổi. TUYỆT ĐỐI KHÔNG chạy qua chạy lại giữa các khu vực quá xa trong cùng một buổi.
+   - Mỗi bữa ăn: 60-90 phút. Điểm tham quan/vui chơi lớn (VinWonders, Bà Nà Hills, Safari): 180-240 phút. Điểm tham quan nhẹ/ngắm cảnh: 60-90 phút.
+   - Ước tính thời gian di chuyển: Giữa các điểm gần nhau: 15-20 phút. Giữa các cụm xa hơn: 30-45 phút.
    - arrivalTime của điểm sau = arrivalTime trước + duration trước + thời gian di chuyển ước tính. Các arrivalTime trong ngày PHẢI tăng dần liên tục theo orderIndex.
+3. QUY TẮC KHÔNG TRÙNG LẶP ĐỊA ĐIỂM:
+   - Toàn bộ các địa điểm tham quan, vui chơi, ăn uống, quán cà phê CHỈ XUẤT HIỆN DUY NHẤT 1 LẦN trong suốt cả chuyến đi (ngoại trừ khách sạn lưu trú nghỉ đêm nếu có). Mọi ngày phải có trải nghiệm mới mẻ, phong phú và khác biệt.
 4. QUY TẮC CHI PHÍ & NGÂN SÁCH:
-   - Trường "estimatedCost" chỉ cần ước lượng thô tượng trưng, hệ thống phía máy chủ sẽ tự động chuẩn hóa và tính lại chính xác chi phí thực tế cho cả đoàn ${dto.numberOfPeople ?? 2} người dựa trên loại hình địa điểm.
-   - Phân bổ ngân sách tổng thể: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10% (trong khoảng ngân sách dự kiến ${budgetText}).
-   ${budgetTierGuidance ? `- Định hướng lựa chọn địa điểm theo mức chi tiêu: ${budgetTierGuidance}` : ''}
-5. ${firstDayRule}
-6. ${lastDayRule}
-7. QUY TẮC KHÔNG TRÙNG LẶP ĐỊA ĐIỂM:
-   - Toàn bộ các địa điểm tham quan, vui chơi, ăn uống, quán cà phê CHỈ XUẤT HIỆN DUY NHẤT 1 LẦN trong suốt cả chuyến đi ${dto.numberOfDays ?? 3} ngày.
-   - TUYỆT ĐỐI KHÔNG xếp cùng một địa điểm (dù là địa điểm người dùng chỉ định hay AI tự gợi ý) lặp đi lặp lại ở nhiều ngày khác nhau (ngoại trừ khách sạn lưu trú nghỉ đêm nếu có). Mọi ngày phải có trải nghiệm mới mẻ, phong phú và khác biệt.
+   - Phân bổ ngân sách tổng thể: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10%.
 
-QUY TẮC ƯU TIÊN DU LỊCH CỦA NGƯỜI DÙNG:
-- NGUYÊN TẮC: Các mục người dùng chọn là ƯU TIÊN TRỌNG TÂM, KHÔNG PHẢI bộ lọc loại trừ. Bắt buộc vẫn phải bố trí đầy đủ các bữa ăn chính (sáng - trưa - tối) theo đúng khung giờ sinh học bất kể sở thích nào được chọn.
-${priorities.hasRelaxation ? `- ƯU TIÊN THƯ GIÃN: Lên lịch trình thảnh thơi, ít điểm (3-4 điểm/ngày), nghỉ trưa dài hơn, ưu tiên các quán cafe yên tĩnh view thiên nhiên thanh bình, không gian mở, ngắm hoàng hôn chậm rãi, không hối hả.` : ''}
-${priorities.hasPhotography ? `- ƯU TIÊN CHỤP ẢNH: Tuyển chọn các địa điểm có visual đẹp, góc check-in nổi bật, cảnh quan ngoạn mục, quán cafe decor đẹp, điểm săn mây/ngắm hoàng hôn đúng khung giờ đẹp nhất (golden hour). Bố trí thời gian dừng chân rộng rãi (75-90 phút) để du khách chụp ảnh thoải mái.` : ''}
-${priorities.hasDining ? `- ƯU TIÊN ẨM THỰC: Đưa vào các quán ăn đặc sản bản địa trứ danh, quán ăn nổi tiếng lâu năm của ${dto.destination ?? 'địa phương'}, có thể bổ sung food tour hoặc các món ăn vặt đường phố nổi tiếng.` : ''}
-${priorities.hasCulture ? `- ƯU TIÊN VĂN HÓA: Ưu tiên đưa vào các bảo tàng, di tích lịch sử, làng nghề truyền thống, chùa/nhà thờ cổ kính, di sản văn hóa đặc sắc.` : ''}
-${priorities.hasExperience ? `- ƯU TIÊN TRẢI NGHIỆM: Đưa vào các hoạt động tương tác, vui chơi giải trí, workshop làm đồ thủ công, thể thao ngoài trời hoặc tour khám phá thực tế.` : ''}
-${priorities.hasSightseeing ? `- ƯU TIÊN THAM QUAN: Tập trung vào các danh lam thắng cảnh biểu tượng và các điểm đến nổi tiếng không thể bỏ lỡ tại ${dto.destination ?? 'địa phương'}.` : ''}
-${priorities.isBalanced ? `- LỊCH TRÌNH CÂN BẰNG: Phân bổ hài hòa, vừa phải giữa danh lam thắng cảnh, ẩm thực bản địa, cafe thư giãn và trải nghiệm nhẹ nhàng.` : ''}
+${
+  priorities.hasRelaxation
+    ? 'NHỊP ĐỘ THƯ THÁI (ƯU TIÊN THƯ GIÃN): Mỗi ngày chỉ xếp 3-4 địa điểm. Tăng thời lượng dừng chân mỗi điểm (90-120 phút), có nhiều khoảng đệm nghỉ ngơi, cafe chill ngắm cảnh, tuyệt đối tránh lịch trình dồn dập.'
+    : 'Mỗi ngày có 4-6 địa điểm, xen kẽ hợp lý giữa ĂN UỐNG và THAM QUAN / HOẠT ĐỘNG.'
+}
+${priorities.hasRelaxation ? `- ƯU TIÊN THƯ GIÃN: Lên lịch trình thảnh thơi, ít điểm (3-4 điểm/ngày), nghỉ trưa dài hơn, cafe view thiên nhiên thanh bình, ngắm hoàng hôn chậm rãi.` : ''}
+${priorities.hasPhotography ? `- ƯU TIÊN CHỤP ẢNH: Tuyển chọn các địa điểm có visual đẹp, góc check-in nổi bật, cảnh quan ngoạn mục, săn hoàng hôn đúng khung giờ đẹp nhất.` : ''}
+${priorities.hasDining ? `- ƯU TIÊN ẨM THỰC: Đưa vào các quán ăn đặc sản bản địa trứ danh, quán ăn nổi tiếng lâu năm, food tour hoặc ẩm thực đường phố.` : ''}
+${priorities.hasCulture ? `- ƯU TIÊN VĂN HÓA: Ưu tiên bảo tàng, di tích lịch sử, làng nghề truyền thống, chùa/nhà thờ cổ kính, di sản văn hóa đặc sắc.` : ''}
+${priorities.hasExperience ? `- ƯU TIÊN TRẢI NGHIỆM: Đưa vào các hoạt động tương tác, vui chơi giải trí, workshop thủ công hoặc thể thao khám phá.` : ''}
+${priorities.hasSightseeing ? `- ƯU TIÊN THAM QUAN: Tập trung vào danh lam thắng cảnh biểu tượng và các điểm đến nổi tiếng không thể bỏ lỡ.` : ''}
+${priorities.isBalanced ? `- LỊCH TRÌNH CÂN BẰNG: Phân bổ hài hòa giữa thắng cảnh, ẩm thực bản địa, cafe thư giãn và trải nghiệm nhẹ nhàng.` : ''}
 
-QUY TẮC THEO ĐỐI TƯỢNG:
-- FAMILY_WITH_KIDS: Tránh bar/pub/nightlife. Ưu tiên công viên, bảo tàng, khu vui chơi. Thêm thời gian nghỉ ngơi.
-- FAMILY_WITH_ELDERLY: Tránh leo núi/hoạt động nặng. Di chuyển ngắn. Nghỉ trưa dài hơn. Ưu tiên di chuyển bằng ô tô/taxi.
-- COUPLE: Ưu tiên quán cafe lãng mạn, nhà hàng view đẹp, hoạt động trải nghiệm đôi.
-- FRIENDS: Có thể thêm nightlife, quán nhậu, hoạt động nhóm.
-- SOLO: Linh hoạt, có thể thêm homestay, giao lưu, khám phá bản địa.
-
-QUY TẮC PHƯƠNG TIỆN & CHI PHÍ ĐI LẠI:
-- Ưu tiên phương tiện người dùng đã chọn: ${transportText}.
-- Ghi rõ phương tiện cụ thể trong trường "transportation" (ví dụ: "Taxi / Grab 4 chỗ (~15 phút, ~80.000đ)", "Thuê xe máy di chuyển 5km (~10 phút)", "Xe buýt VinBus miễn phí").
-
-ĐỊA ĐIỂM:
-- Gợi ý địa điểm CÓ THẬT, NỔI TIẾNG tại ${dto.destination ?? 'điểm đến'}.
-- aiPlaceName phải là TÊN CỤ THỂ (ví dụ: "Phở Thìn Lò Đúc", "Bà Nà Hills", "Chợ Hàn"), KHÔNG ĐƯỢC ghi chung chung ("Quán ăn", "Cafe").
-- aiDescription ngắn gọn 1-2 câu: đặc trưng + tip thực tế.`,
+=== THÔNG TIN CHUYẾN ĐI CỤ THỂ CỦA YÊU CẦU NÀY ===
+- Điểm đến: ${dto.destination ?? 'Chưa xác định'}
+- Số ngày: ${dto.numberOfDays ?? 3}
+- Số người: ${dto.numberOfPeople ?? 2}
+- Ngân sách: ${budgetText}
+- Đi cùng: ${companionText}
+- Phương tiện: ${transportText}
+- Sở thích: ${interestsText}
+- Ngày bắt đầu: ${startDateText}
+- Giờ đến nơi ngày đầu: ${dto.arrivalTime ?? 'Chưa xác định'}
+- Giờ bay/tàu về ngày cuối: ${dto.returnDepartureTime ?? 'Chưa xác định'}
+${budgetTierGuidance ? `- Định hướng phân khúc: ${budgetTierGuidance}` : ''}
+- ${firstDayRule}
+- ${lastDayRule}
+${selectedPlacesSection}
+${groundedPlacesSection}
+`,
     },
     {
       role: 'user',
@@ -574,7 +583,7 @@ export class AiTripPlannerService {
     // 1. Gọi Groq trích xuất context mới nhất từ lịch sử chat
     this.logger.debug(`[build-trip-draft] Trích xuất context cho conversation #${conversationId}`);
     const prompt = buildExtractContextPrompt(conversation.messages);
-    const raw = await this.groqService.jsonCompletion(prompt, 0.2);
+    const raw = await this.groqService.jsonCompletion(prompt, 0.2, 8192, { cacheTtlMs: 60_000 });
 
     const extracted = {
       destination: (raw['destination'] as string | null) ?? null,
