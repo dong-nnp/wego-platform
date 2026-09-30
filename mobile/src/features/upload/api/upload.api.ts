@@ -69,7 +69,7 @@ async function buildFormData(file: ImageFileInput): Promise<FormData> {
 export const uploadApi = {
   async uploadImage(
     file: ImageFileInput,
-    purpose: 'avatar' | 'community' | 'general' = 'avatar',
+    purpose: 'AVATAR' | 'REVIEW' | 'POST_COVER' | 'POST_MEDIA' | 'COMMUNITY' | 'GENERAL' = 'AVATAR',
   ): Promise<UploadImageResponse> {
     const formData = await buildFormData(file);
 

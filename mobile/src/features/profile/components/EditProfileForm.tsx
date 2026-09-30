@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   ImageBackground,
   Modal,
@@ -12,10 +13,14 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 
 import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { TopDestinationResponse } from '@/lib/types/api.types';
+import { uploadApi, sanitizeMediaFileInput } from '@/features/upload/api/upload.api';
+import { toast } from '@/components/ui/Toast';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { ALL_INTEREST_OPTIONS, favoriteDestination, travelStyles } from '../data';
 
 const AVATAR_PRESETS = [
@@ -86,6 +91,52 @@ export function EditProfileForm({
 }: EditProfileFormProps) {
   const [pickerVisible, setPickerVisible] = useState(false);
   const [customUrlInput, setCustomUrlInput] = useState('');
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+
+  const handlePickAvatarFromDevice = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền truy cập thư viện ảnh để chọn ảnh đại diện.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.85,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      setIsUploadingAvatar(true);
+
+      const fileInput = sanitizeMediaFileInput(
+        asset.uri,
+        asset.fileName ?? undefined,
+        asset.mimeType ?? undefined,
+        false,
+      );
+
+      const res = await uploadApi.uploadImage(fileInput, 'AVATAR');
+
+      if (setAvatarUrl) {
+        setAvatarUrl(res.url);
+      }
+      toast.success('Đã tải ảnh đại diện lên thành công!');
+      setPickerVisible(false);
+    } catch (err: any) {
+      const msg = getFriendlyErrorMessage(err) || err?.message || 'Không thể tải ảnh đại diện lên máy chủ.';
+      toast.error(msg, 'Lỗi tải ảnh đại diện');
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
   const toggleInterest = (interest: string) => {
     setSelectedInterests((current) =>
       current.includes(interest)
@@ -261,7 +312,42 @@ export function EditProfileForm({
               </Pressable>
             </View>
 
-            <Text style={styles.modalSubtitle}>Chọn hình đại diện du lịch bạn yêu thích:</Text>
+            {/* Nút chọn ảnh từ thiết bị */}
+            <Pressable
+              style={[styles.uploadDeviceBtn, isUploadingAvatar && styles.uploadDeviceBtnDisabled]}
+              onPress={handlePickAvatarFromDevice}
+              disabled={isUploadingAvatar}
+              accessibilityLabel="Tải ảnh từ thiết bị"
+              accessibilityRole="button"
+            >
+              {isUploadingAvatar ? (
+                <View style={styles.uploadDeviceLoadingRow}>
+                  <ActivityIndicator size="small" color="#0058A8" />
+                  <Text style={styles.uploadDeviceLoadingText}>Đang tải ảnh lên máy chủ...</Text>
+                </View>
+              ) : (
+                <View style={styles.uploadDeviceContentRow}>
+                  <View style={styles.uploadDeviceIconWrap}>
+                    <Ionicons name="cloud-upload" size={20} color="#0058A8" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.uploadDeviceTitle}>Tải ảnh từ máy của bạn</Text>
+                    <Text style={styles.uploadDeviceSubtitle}>
+                      Chọn từ thư viện ảnh và cắt vuông làm ảnh đại diện
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                </View>
+              )}
+            </Pressable>
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>HOẶC CHỌN ẢNH CÓ SẴN</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <Text style={styles.modalSubtitle}>Hình đại diện du lịch gợi ý:</Text>
             <View style={styles.presetsGrid}>
               {AVATAR_PRESETS.map((preset) => (
                 <Pressable
@@ -481,6 +567,69 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '600',
     color: Colors.textMuted,
+  },
+  uploadDeviceBtn: {
+    backgroundColor: '#F0F7FF',
+    borderWidth: 1.5,
+    borderColor: '#BAE6FD',
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.xs,
+  },
+  uploadDeviceBtnDisabled: {
+    opacity: 0.6,
+  },
+  uploadDeviceContentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  uploadDeviceLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    paddingVertical: 4,
+  },
+  uploadDeviceLoadingText: {
+    fontSize: FontSize.sm,
+    color: '#0058A8',
+    fontWeight: '600',
+  },
+  uploadDeviceIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#E0F2FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  uploadDeviceTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#0058A8',
+  },
+  uploadDeviceSubtitle: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginVertical: 12,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E2E8F0',
+  },
+  dividerText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#94A3B8',
+    letterSpacing: 0.5,
   },
   presetsGrid: {
     flexDirection: 'row',
