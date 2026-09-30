@@ -22,7 +22,7 @@ import { placesApi } from '@/features/places/api/places.api';
 import { communityApi } from '@/features/community/api/community.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { CommunityPostSummary, DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
-import { DISCOVERY_CATEGORIES, EXPERIENCE_CATEGORIES, EXPERIENCE_CITIES, FALLBACK_EXPERIENCES } from './data';
+import { DISCOVERY_CATEGORIES, EXPERIENCE_CATEGORIES, EXPERIENCE_CITIES } from './data';
 
 export default function HomeScreen() {
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
@@ -30,7 +30,8 @@ export default function HomeScreen() {
   const [activeCategory, setActiveCategory] = useState('all');
 
   // Trải nghiệm địa phương ("Ăn gì, chơi đâu?")
-  const [experiences, setExperiences] = useState<ExperienceActivityItem[]>(FALLBACK_EXPERIENCES as any);
+  const [experiences, setExperiences] = useState<ExperienceActivityItem[]>([]);
+  const [loadingExp, setLoadingExp] = useState(true);
   const [isExperiencesStale, setIsExperiencesStale] = useState(false);
   const [activeExpCity, setActiveExpCity] = useState('all');
   const [activeExpCategory, setActiveExpCategory] = useState('all');
@@ -55,12 +56,14 @@ export default function HomeScreen() {
       setDiscoveryPlaces(discoveryRes?.data || []);
       setIsDiscoveryStale(discoveryRes?.isStale || false);
 
-      setExperiences(expRes?.data && expRes.data.length > 0 ? expRes.data : (FALLBACK_EXPERIENCES as any));
+      setExperiences(expRes?.data || []);
       setIsExperiencesStale(expRes?.isStale || false);
 
       setCommunityPosts(Array.isArray(postsRes?.data) ? postsRes.data : []);
     } catch {
       setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
+    } finally {
+      setLoadingExp(false);
     }
   }, []);
 
@@ -390,7 +393,20 @@ export default function HomeScreen() {
                 </ScrollView>
 
                 {/* Vertical List of Experience Horizontal Cards */}
-                {filteredExperiences.length === 0 ? (
+                {loadingExp ? (
+                  <View style={styles.expVerticalList}>
+                    {[1, 2, 3].map((k) => (
+                      <View key={k} style={styles.skeletonCard}>
+                        <View style={styles.skeletonThumb} />
+                        <View style={styles.skeletonContent}>
+                          <View style={styles.skeletonLineTitle} />
+                          <View style={styles.skeletonLineSub} />
+                          <View style={styles.skeletonLineMeta} />
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : filteredExperiences.length === 0 ? (
                   <View style={styles.emptyCategoryWrap}>
                     <Text style={styles.emptyText}>Chưa có trải nghiệm phù hợp với bộ lọc này.</Text>
                   </View>
@@ -1273,6 +1289,47 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '700',
     color: Colors.textPrimary,
+  },
+
+  // --- SKELETON LOADING STYLES ---
+  skeletonCard: {
+    flexDirection: 'row',
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.sm,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    ...Shadow.card,
+  },
+  skeletonThumb: {
+    width: 94,
+    height: 94,
+    borderRadius: BorderRadius.md,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonContent: {
+    flex: 1,
+    marginLeft: Spacing.sm,
+    justifyContent: 'space-around',
+    paddingVertical: 4,
+  },
+  skeletonLineTitle: {
+    width: '80%',
+    height: 15,
+    borderRadius: 4,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonLineSub: {
+    width: '50%',
+    height: 12,
+    borderRadius: 4,
+    backgroundColor: '#F1F5F9',
+  },
+  skeletonLineMeta: {
+    width: '65%',
+    height: 11,
+    borderRadius: 4,
+    backgroundColor: '#F1F5F9',
   },
 
   // --- MODERN COMMUNITY PLANS STYLES ---
