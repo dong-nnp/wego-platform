@@ -5,6 +5,7 @@ import { GooglePlacesService, GooglePlace } from './google-places.service';
 import { PlacesService } from './places.service';
 import { SerperService } from './serper.service';
 import { GroqService } from '../ai/groq.service';
+import { SourceImageExtractorService } from './source-image-extractor.service';
 import {
   ExperiencesResponseDto,
   ExperienceActivityItemDto,
@@ -116,6 +117,7 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
     private readonly googlePlacesService: GooglePlacesService,
     private readonly placesService: PlacesService,
     private readonly groqService: GroqService,
+    private readonly sourceImageExtractor: SourceImageExtractorService,
   ) {}
 
   async onModuleInit() {
@@ -127,6 +129,13 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
           this.logger.error('Khởi tạo experience ban đầu thất bại:', err),
         );
       }, 7000);
+    } else {
+      // Nguồn 2: Tự động trích xuất ảnh thật từ bài viết nguồn cho các trải nghiệm đang active
+      setTimeout(() => {
+        this.enrichExistingExperiencesWithRealPhotos().catch((err) =>
+          this.logger.debug('Lỗi enrich ảnh thật trải nghiệm:', err),
+        );
+      }, 3000);
     }
   }
 
@@ -238,6 +247,16 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
 
       this.logger.log(`✅ Hoàn thành refresh experience: ${uniqueActivities.length} hoạt động mới đã active.`);
       this.retryCount = 0;
+
+      // Nguồn 2: Tự động trích xuất ảnh thật từ bài viết nguồn (og:image) và gán vào PlacePhoto
+      Promise.all(
+        uniqueActivities.map(async (act) => {
+          const urls = act.sourceIds.map((id) => sourcesMap.get(id)?.url).filter(Boolean) as string[];
+          await this.sourceImageExtractor.attachSourcePhotoToPlace(act.placeCacheId, urls);
+        }),
+      ).catch((err) =>
+        this.logger.debug('Lỗi trích xuất ảnh thật bài viết nguồn sau refresh:', err),
+      );
     } catch (error) {
       this.logger.error('❌ Experience refresh gặp sự cố:', error);
     } finally {
@@ -674,5 +693,23 @@ Trả về định dạng JSON thuần (mảng các object):
         isRecent: true,
       },
     ];
+  }
+
+  /**
+   * Quét các trải nghiệm đang active, trích xuất ảnh thật từ bài viết nguồn của chúng nếu chưa có ảnh thật
+   */
+  async enrichExistingExperiencesWithRealPhotos(): Promise<void> {
+    const activeExps = await this.prisma.experienceActivity.findMany({
+      where: { isActive: true },
+      select: { id: true, placeCacheId: true, sources: true },
+    });
+
+    for (const exp of activeExps) {
+      const sourcesList = (exp.sources as unknown as ExperienceSourceDto[]) || [];
+      const urls = sourcesList.map((s) => s.url).filter(Boolean);
+      if (urls.length > 0 && exp.placeCacheId) {
+        await this.sourceImageExtractor.attachSourcePhotoToPlace(exp.placeCacheId, urls);
+      }
+    }
   }
 }

@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { PhotoSource } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { UpdateReviewDto } from './dto/update-review.dto';
@@ -147,6 +148,7 @@ export class ReviewsService {
 
       if (dto.photoUrls?.length) {
         await this.attachAssets(dto.photoUrls);
+        await this.syncCommunityPhotosToPlace(place.id, dto.photoUrls, userId);
       }
 
       return this.formatReview(updated);
@@ -186,6 +188,7 @@ export class ReviewsService {
 
     if (dto.photoUrls?.length) {
       await this.attachAssets(dto.photoUrls);
+      await this.syncCommunityPhotosToPlace(place.id, dto.photoUrls, userId);
     }
 
     return this.formatReview(review);
@@ -373,5 +376,36 @@ export class ReviewsService {
         isPrimary: p.isPrimary,
       })) ?? [],
     };
+  }
+
+  /**
+   * Nguồn 3: Tự động đưa ảnh thật do cộng đồng WEGO upload khi review vào kho ảnh PlacePhoto của địa điểm
+   */
+  private async syncCommunityPhotosToPlace(placeCacheId: number, photoUrls: string[], userId: number) {
+    if (!photoUrls || photoUrls.length === 0) return;
+    for (const url of photoUrls) {
+      try {
+        const existing = await this.prisma.placePhoto.findFirst({
+          where: { placeCacheId, url },
+        });
+        if (!existing) {
+          const count = await this.prisma.placePhoto.count({
+            where: { placeCacheId },
+          });
+          await this.prisma.placePhoto.create({
+            data: {
+              placeCacheId,
+              url,
+              source: PhotoSource.USER_UPLOAD,
+              isPrimary: count === 0,
+              isIllustrative: false,
+              uploadedById: userId,
+            },
+          });
+        }
+      } catch {
+        // bỏ qua nếu có race condition hoặc lỗi trùng
+      }
+    }
   }
 }

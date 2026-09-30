@@ -5,6 +5,7 @@ import { GooglePlacesService, GooglePlace } from './google-places.service';
 import { PlacesService } from './places.service';
 import { SerperService, SerperOrganicResult } from './serper.service';
 import { GroqService } from '../ai/groq.service';
+import { SourceImageExtractorService } from './source-image-extractor.service';
 import {
   DiscoveryResponseDto,
   DiscoveryPlaceItemDto,
@@ -54,6 +55,7 @@ export class DiscoveryService implements OnModuleInit, OnModuleDestroy {
     private readonly googlePlacesService: GooglePlacesService,
     private readonly placesService: PlacesService,
     private readonly groqService: GroqService,
+    private readonly sourceImageExtractor: SourceImageExtractorService,
   ) {}
 
   async onModuleInit() {
@@ -67,6 +69,13 @@ export class DiscoveryService implements OnModuleInit, OnModuleDestroy {
           this.logger.error('Khởi tạo discovery ban đầu thất bại:', err),
         );
       }, 5000);
+    } else {
+      // Nguồn 2: Tự động trích xuất ảnh thật từ bài viết nguồn cho các điểm đến discovery đang active
+      setTimeout(() => {
+        this.enrichExistingDiscoveryWithRealPhotos().catch((err) =>
+          this.logger.debug('Lỗi enrich ảnh thật discovery:', err),
+        );
+      }, 4000);
     }
   }
 
@@ -220,6 +229,16 @@ export class DiscoveryService implements OnModuleInit, OnModuleDestroy {
       });
 
       this.logger.log(`✅ Hoàn thành refresh discovery: ${uniquePlaces.length} địa điểm mới đã active.`);
+
+      // Nguồn 2: Trích xuất ảnh thật từ bài viết nguồn (og:image) và gán vào PlacePhoto
+      Promise.all(
+        uniquePlaces.map(async (p) => {
+          const urls = p.sourceIds.map((id) => sourcesMap.get(id)?.url).filter(Boolean) as string[];
+          await this.sourceImageExtractor.attachSourcePhotoToPlace(p.placeCacheId, urls);
+        }),
+      ).catch((err) =>
+        this.logger.debug('Lỗi trích xuất ảnh thật bài viết nguồn discovery sau refresh:', err),
+      );
 
       // Reset retry count khi thành công
       this.retryCount = 0;
@@ -846,5 +865,23 @@ QUY TẮC BẮT BUỘC:
         isRecent: true,
       },
     ];
+  }
+
+  /**
+   * Quét các địa điểm discovery đang active, trích xuất ảnh thật từ bài viết nguồn nếu chưa có ảnh thật
+   */
+  async enrichExistingDiscoveryWithRealPhotos(): Promise<void> {
+    const activePlaces = await this.prisma.discoveryPlace.findMany({
+      where: { isActive: true },
+      select: { id: true, placeCacheId: true, sources: true },
+    });
+
+    for (const place of activePlaces) {
+      const sourcesList = (place.sources as unknown as DiscoverySourceDto[]) || [];
+      const urls = sourcesList.map((s) => s.url).filter(Boolean);
+      if (urls.length > 0 && place.placeCacheId) {
+        await this.sourceImageExtractor.attachSourcePhotoToPlace(place.placeCacheId, urls);
+      }
+    }
   }
 }

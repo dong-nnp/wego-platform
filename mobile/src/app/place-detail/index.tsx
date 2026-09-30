@@ -5,11 +5,13 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Modal,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -105,6 +107,11 @@ export default function PlaceDetailScreen() {
 
   const googlePlaceId =
     params.googlePlaceId || params.id || params.placeId || '';
+
+  const { width: windowWidth } = useWindowDimensions();
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [lightboxVisible, setLightboxVisible] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
 
   const [place, setPlace] = useState<PlaceCacheItem | null>(null);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
@@ -239,32 +246,91 @@ export default function PlaceDetailScreen() {
   const heroPhotoUrl = candidatePhotos[0] || null;
   const otherCandidatePhotos = candidatePhotos.slice(1);
 
-  // Gallery chỉ lấy ảnh thật, loại bỏ ảnh đang dùng làm hero để không trùng, và không nhét ảnh minh họa
-  const gallery = candidatePhotos.filter((url) => url !== heroPhotoUrl).slice(0, 6);
+  // Gallery hiển thị danh sách các ảnh thật
+  const gallery = candidatePhotos;
 
   return (
     <View style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Hero image area */}
+        {/* Hero image area with Horizontal Swiper */}
         <View style={styles.heroContainer}>
-          <SmartImage
-            source={heroPhotoUrl ? { uri: heroPhotoUrl } : null}
-            candidateUris={otherCandidatePhotos}
-            categoryInfo={{
-              name: place.name,
-              primaryType: place.primaryType,
-            }}
-            style={styles.heroImage}
-            resizeMode="cover"
-            showIllustrationBadge={true}
-            badgePosition="bottom-right"
-          />
+          {candidatePhotos.length > 1 ? (
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={(e) => {
+                const offsetX = e.nativeEvent.contentOffset.x;
+                const idx = Math.round(offsetX / windowWidth);
+                setActivePhotoIdx(idx);
+              }}
+              style={styles.heroScroll}
+            >
+              {candidatePhotos.map((url, idx) => (
+                <Pressable
+                  key={idx}
+                  style={{ width: windowWidth, height: 380 }}
+                  onPress={() => {
+                    setLightboxIndex(idx);
+                    setLightboxVisible(true);
+                  }}
+                >
+                  <SmartImage
+                    source={{ uri: url }}
+                    categoryInfo={{
+                      name: place.name,
+                      primaryType: place.primaryType,
+                    }}
+                    style={styles.heroImage}
+                    resizeMode="cover"
+                    showIllustrationBadge={idx === 0}
+                    badgePosition="bottom-right"
+                  />
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : (
+            <Pressable
+              style={{ width: windowWidth, height: 380 }}
+              onPress={() => {
+                if (heroPhotoUrl) {
+                  setLightboxIndex(0);
+                  setLightboxVisible(true);
+                }
+              }}
+            >
+              <SmartImage
+                source={heroPhotoUrl ? { uri: heroPhotoUrl } : null}
+                candidateUris={otherCandidatePhotos}
+                categoryInfo={{
+                  name: place.name,
+                  primaryType: place.primaryType,
+                }}
+                style={styles.heroImage}
+                resizeMode="cover"
+                showIllustrationBadge={true}
+                badgePosition="bottom-right"
+              />
+            </Pressable>
+          )}
+
           <LinearGradient
             colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.85)']}
             style={styles.heroGradient}
+            pointerEvents="none"
           />
 
-          <SafeAreaView style={styles.heroSafe}>
+          {/* Badge đếm số ảnh khi có nhiều ảnh: 📷 1 / 4 */}
+          {candidatePhotos.length > 1 && (
+            <View style={styles.photoCountBadge} pointerEvents="none">
+              <Ionicons name="images" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Text style={styles.photoCountText}>
+                {activePhotoIdx + 1} / {candidatePhotos.length}
+              </Text>
+            </View>
+          )}
+
+          <SafeAreaView style={styles.heroSafe} pointerEvents="box-none">
             <View style={styles.heroActions}>
               <Pressable style={styles.actionBtn} onPress={() => router.back()}>
                 <Ionicons name="arrow-back" size={20} color="#1E293B" />
@@ -288,7 +354,7 @@ export default function PlaceDetailScreen() {
               </View>
             </View>
 
-            <View style={styles.heroBottomContent}>
+            <View style={styles.heroBottomContent} pointerEvents="box-none">
               <View style={styles.badgeRow}>
                 {place.primaryType ? (
                   <View style={styles.typeBadge}>
@@ -382,11 +448,24 @@ export default function PlaceDetailScreen() {
           {gallery.length > 0 && (
             <View style={styles.section}>
               <View style={styles.galleryHeader}>
-                <Text style={styles.sectionTitle}>Hình ảnh nổi bật</Text>
+                <Text style={styles.sectionTitle}>Hình ảnh nổi bật ({gallery.length})</Text>
+                <Text style={styles.gallerySubHint}>Chạm để phóng to</Text>
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.galleryRow}>
                 {gallery.map((img, idx) => (
-                  <Image key={idx} source={getSafeImageSource(img)} style={styles.galleryImage} />
+                  <Pressable
+                    key={idx}
+                    onPress={() => {
+                      setLightboxIndex(idx);
+                      setLightboxVisible(true);
+                    }}
+                    style={styles.galleryThumbWrap}
+                  >
+                    <Image source={getSafeImageSource(img)} style={styles.galleryImage} />
+                    <View style={styles.thumbZoomIcon}>
+                      <Ionicons name="expand" size={12} color="#FFFFFF" />
+                    </View>
+                  </Pressable>
                 ))}
               </ScrollView>
             </View>
@@ -474,6 +553,63 @@ export default function PlaceDetailScreen() {
           />
         </Pressable>
       </View>
+
+      {/* Lightbox Modal xem ảnh toàn màn hình */}
+      <Modal
+        visible={lightboxVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setLightboxVisible(false)}
+      >
+        <View style={styles.lightboxContainer}>
+          <SafeAreaView style={styles.lightboxHeader}>
+            <View style={styles.lightboxIndexBadge}>
+              <Text style={styles.lightboxIndexText}>
+                {lightboxIndex + 1} / {candidatePhotos.length}
+              </Text>
+            </View>
+            <Pressable
+              style={styles.lightboxCloseBtn}
+              onPress={() => setLightboxVisible(false)}
+            >
+              <Ionicons name="close" size={24} color="#FFFFFF" />
+            </Pressable>
+          </SafeAreaView>
+
+          <View style={styles.lightboxBody}>
+            {candidatePhotos[lightboxIndex] && (
+              <Image
+                source={getSafeImageSource(candidatePhotos[lightboxIndex])}
+                style={styles.lightboxFullImage}
+                resizeMode="contain"
+              />
+            )}
+          </View>
+
+          {candidatePhotos.length > 1 && (
+            <View style={styles.lightboxFooter}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.lightboxThumbList}
+              >
+                {candidatePhotos.map((url, idx) => {
+                  const isSelected = idx === lightboxIndex;
+                  return (
+                    <Pressable
+                      key={idx}
+                      onPress={() => setLightboxIndex(idx)}
+                      style={[styles.lightboxThumbBtn, isSelected && styles.lightboxThumbBtnActive]}
+                    >
+                      <Image source={getSafeImageSource(url)} style={styles.lightboxThumb} />
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -818,5 +954,109 @@ const styles = StyleSheet.create({
   bookmarkBtnActive: {
     backgroundColor: '#0060A9',
     borderColor: '#0060A9',
+  },
+
+  heroScroll: {
+    width: '100%',
+    height: 380,
+  },
+  photoCountBadge: {
+    position: 'absolute',
+    bottom: Spacing.xl + 4,
+    right: Spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    zIndex: 10,
+  },
+  photoCountText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  gallerySubHint: {
+    fontSize: 12,
+    color: Colors.textMuted,
+  },
+  galleryThumbWrap: {
+    position: 'relative',
+    marginRight: 8,
+    borderRadius: BorderRadius.md,
+    overflow: 'hidden',
+  },
+  thumbZoomIcon: {
+    position: 'absolute',
+    right: 5,
+    bottom: 5,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    borderRadius: 4,
+    padding: 3,
+  },
+  lightboxContainer: {
+    flex: 1,
+    backgroundColor: '#000000',
+    justifyContent: 'space-between',
+  },
+  lightboxHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    zIndex: 20,
+  },
+  lightboxIndexBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+  },
+  lightboxIndexText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  lightboxCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lightboxBody: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  lightboxFullImage: {
+    width: '100%',
+    height: '100%',
+  },
+  lightboxFooter: {
+    paddingVertical: Spacing.md,
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+  },
+  lightboxThumbList: {
+    paddingHorizontal: Spacing.md,
+    gap: Spacing.sm,
+  },
+  lightboxThumbBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  lightboxThumbBtnActive: {
+    borderColor: '#38BDF8',
+  },
+  lightboxThumb: {
+    width: '100%',
+    height: '100%',
   },
 });

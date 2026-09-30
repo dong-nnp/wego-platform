@@ -6,6 +6,7 @@ import { WikipediaImageService } from './wikipedia-image.service';
 import { SerperService } from './serper.service';
 import { DiscoveryService } from './discovery.service';
 import { ExperienceService } from './experience.service';
+import { SourceImageExtractorService } from './source-image-extractor.service';
 import { PrismaModule } from '../../prisma/prisma.module';
 import { AiModule } from '../ai/ai.module';
 
@@ -22,7 +23,8 @@ import { AiModule } from '../ai/ai.module';
     SerperService,
     DiscoveryService,
     ExperienceService,
+    SourceImageExtractorService,
   ],
-  exports: [PlacesService, DiscoveryService, ExperienceService],
+  exports: [PlacesService, DiscoveryService, ExperienceService, SourceImageExtractorService],
 })
 export class PlacesModule {}
