@@ -248,6 +248,8 @@ export class DiscoveryService implements OnModuleInit, OnModuleDestroy {
       `địa điểm du lịch mới nổi tháng ${currentMonth} năm ${currentYear} Việt Nam`,
       `điểm đến hot nhất gần đây Việt Nam review`,
       `xu hướng du lịch Việt Nam ${currentYear}`,
+      `địa điểm du lịch thiên nhiên biển đảo đẹp nhất Việt Nam ${currentYear}`,
+      `kinh nghiệm du lịch khám phá văn hóa di sản Việt Nam gần đây`,
     ];
 
     const results: NormalizedSource[] = [];
@@ -256,7 +258,7 @@ export class DiscoveryService implements OnModuleInit, OnModuleDestroy {
     const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
 
     for (const q of queries) {
-      const organic = await this.serperService.search(q, { num: 10, gl: 'vn', hl: 'vi' });
+      const organic = await this.serperService.search(q, { num: 12, gl: 'vn', hl: 'vi' });
 
       for (const item of organic) {
         const parsedDate = this.parseDate(item.date);
@@ -349,7 +351,7 @@ export class DiscoveryService implements OnModuleInit, OnModuleDestroy {
     }));
 
     const systemPrompt = `Bạn là chuyên gia phân tích xu hướng du lịch tại Việt Nam cho nền tảng WEGO.
-Nhiệm vụ của bạn là đọc các bài viết được cung cấp và trích xuất danh sách 6 đến 10 địa điểm du lịch đang được quan tâm nhất tại Việt Nam.
+Nhiệm vụ của bạn là đọc các bài viết được cung cấp và trích xuất danh sách 18 đến 25 địa điểm du lịch nổi bật, trải dài khắp các vùng miền Việt Nam (Bắc, Trung, Nam, Tây Nguyên) và đa dạng các nhóm chủ đề (thiên nhiên, biển đảo, văn hóa, thành phố).
 
 QUY TẮC BẮT BUỘC:
 1. CHỈ sử dụng thông tin và sourceId từ danh sách bài viết được cung cấp. Tuyệt đối KHÔNG tự tạo sourceId ngoài danh sách.
@@ -357,9 +359,10 @@ QUY TẮC BẮT BUỘC:
 3. Phân biệt rõ loại địa điểm (placeType):
    - 'REGION': vùng hoặc thị trấn du lịch rộng (ví dụ: Măng Đen, Phú Quốc, Sapa, Tà Xùa, Côn Đảo).
    - 'SPECIFIC': địa điểm tham quan hoặc cơ sở cụ thể (ví dụ: Bảo tàng Chứng tích Chiến tranh, Đồi chè Cầu Đất, Cổng Trời Đông Giang).
-4. Phải chỉ rõ 'administrativeArea' là Tỉnh hoặc Thành phố cụ thể (ví dụ: "Kon Tum", "Lâm Đồng", "Kiên Giang", "Đà Nẵng", "Quảng Nam", "Sơn La") để đối chiếu bản đồ.
+4. Phải chỉ rõ 'administrativeArea' là Tỉnh hoặc Thành phố cụ thể (ví dụ: "Kon Tum", "Lâm Đồng", "Kiên Giang", "Đà Nẵng", "Quảng Nam", "Sơn La", "Hà Giang", "Bình Thuận") để đối chiếu bản đồ.
 5. 'category' chỉ được là một trong: 'nature', 'beach', 'city', 'culture'.
-6. Trả về định dạng JSON thuần (KHÔNG bọc trong markdown block, không chú thích văn bản).
+6. 'badge': Nếu có từ 2 sourceIds trở lên thì đặt "Đang được quan tâm" hoặc "Thịnh hành". Nếu chỉ có 1 sourceId thì đặt "Được giới thiệu gần đây".
+7. Trả về định dạng JSON thuần (KHÔNG bọc trong markdown block, không chú thích văn bản).
 
 ĐỊNH DẠNG JSON MẪU:
 [
@@ -375,7 +378,7 @@ QUY TẮC BẮT BUỘC:
   }
 ]`;
 
-    const userPrompt = `Dưới đây là các nguồn bài viết du lịch gần đây:\n${JSON.stringify(compactSources, null, 2)}\n\nHãy phân tích và trả về danh sách JSON các địa điểm đang được quan tâm:`;
+    const userPrompt = `Dưới đây là các nguồn bài viết du lịch gần đây:\n${JSON.stringify(compactSources, null, 2)}\n\nHãy phân tích và trả về danh sách JSON các địa điểm đang được quan tâm (từ 18 đến 25 địa điểm):`;
 
     try {
       const response = await this.groqService.chatCompletion(
@@ -385,7 +388,7 @@ QUY TẮC BẮT BUỘC:
         ],
         {
           temperature: 0.2,
-          maxTokens: 2500,
+          maxTokens: 4000,
           jsonMode: true,
         },
       );
@@ -673,8 +676,10 @@ QUY TẮC BẮT BUỘC:
 
   private getFallbackRecentSources(): NormalizedSource[] {
     const now = new Date();
+    const twoDaysAgo = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
     const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
     const fiveDaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000);
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const tenDaysAgo = new Date(now.getTime() - 10 * 24 * 60 * 60 * 1000);
 
     return [
@@ -719,6 +724,123 @@ QUY TẮC BẮT BUỘC:
         url: 'https://thanhnien.vn/du-lich-ninh-binh-kham-pha-trang-an-thu-hut-khach-quoc-te',
         title: 'Tràng An Ninh Bình lọt top điểm đến thiên nhiên ngoạn mục',
         snippet: 'Khu du lịch sinh thái Tràng An tiếp tục giữ vững vị trí hàng đầu nhờ cảnh quan di sản và dịch vụ chèo thuyền thuyền truyền thống.',
+        publishedDate: fiveDaysAgo,
+        dateLabel: fiveDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_6',
+        url: 'https://vnexpress.net/ha-giang-mua-hoa-tam-giac-mach-no-ro',
+        title: 'Hà Giang rực rỡ mùa hoa tam giác mạch trên cao nguyên đá',
+        snippet: 'Đèo Mã Pí Lèng và dòng sông Nho Quế tại Hà Giang đón lượng khách tham quan kỷ lục vào mùa hoa nở rộ.',
+        publishedDate: twoDaysAgo,
+        dateLabel: twoDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_7',
+        url: 'https://znews.vn/pho-co-hoi-an-lung-linh-dem-hoa-dang',
+        title: 'Phố cổ Hội An quyến rũ du khách trong đêm rằm hoa đăng',
+        snippet: 'Hội An Quảng Nam tiếp tục là điểm hẹn văn hóa nổi tiếng với các hoạt động trải nghiệm chèo thuyền thả đèn trên sông Hoài.',
+        publishedDate: sevenDaysAgo,
+        dateLabel: sevenDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_8',
+        url: 'https://tuoitre.vn/dao-con-dao-thien-duong-nghi-duong-hoang-so',
+        title: 'Côn Đảo điểm đến chữa lành lý tưởng với biển xanh hoang sơ',
+        snippet: 'Bãi Đầm Trầu và Vườn quốc gia Côn Đảo Bà Rịa - Vũng Tàu thu hút khách yêu thiên nhiên và mong muốn tìm không gian thanh bình.',
+        publishedDate: fiveDaysAgo,
+        dateLabel: fiveDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_9',
+        url: 'https://kenh14.vn/check-in-mui-ne-doi-cat-bay-phan-thiet',
+        title: 'Mũi Né Bình Thuận sôi động với các tour xe jeep đồi cát',
+        snippet: 'Đồi Cát Trắng Bàu Trắng và cung đường ven biển Phan Thiết ghi nhận sức hút lớn từ giới trẻ yêu thích chụp ảnh và khám phá.',
+        publishedDate: threeDaysAgo,
+        dateLabel: threeDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_10',
+        url: 'https://vnexpress.net/kham-pha-quy-nhon-ky-co-eo-gio',
+        title: 'Quy Nhơn Bình Định mùa nắng đẹp khám phá Kỳ Co Eo Gió',
+        snippet: 'Cung đường đi bộ ven biển Eo Gió và làn nước ngọc bích tại Kỳ Co làm say lòng du khách yêu biển miền Trung.',
+        publishedDate: sevenDaysAgo,
+        dateLabel: sevenDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_11',
+        url: 'https://thanhnien.vn/pu-luong-thanh-hoa-mua-lua-chin-vang-ong',
+        title: 'Pù Luông Thanh Hóa mùa lúa chín vàng óng thung lũng',
+        snippet: 'Khu bảo tồn thiên nhiên Pù Luông với các khu nghỉ dưỡng sinh thái ngắm ruộng bậc thang là lựa chọn nghỉ dưỡng cuối tuần hàng đầu.',
+        publishedDate: twoDaysAgo,
+        dateLabel: twoDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_12',
+        url: 'https://znews.vn/kham-pha-dao-ly-son-quang-ngai',
+        title: 'Đảo Lý Sơn Quảng Ngãi kỳ quan núi lửa triệu năm giữa đại dương',
+        snippet: 'Cổng Tò Vò và đỉnh núi Thới Lới tại đảo ngọc Lý Sơn đem lại trải nghiệm ngắm bình minh tuyệt mỹ không thể bỏ lỡ.',
+        publishedDate: tenDaysAgo,
+        dateLabel: tenDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_13',
+        url: 'https://tuoitre.vn/du-lich-sapa-chinh-phuc-dinh-fansipan',
+        title: 'Sa Pa Lào Cai mùa mây luồn trên nóc nhà Đông Dương',
+        snippet: 'Đỉnh Fansipan và bản Cát Cát tại Sa Pa đón lượng du khách nườm nượp đến thưởng thức không khí lạnh vùng cao.',
+        publishedDate: threeDaysAgo,
+        dateLabel: threeDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_14',
+        url: 'https://kenh14.vn/kham-pha-vinh-lan-ha-cat-ba-hai-phong',
+        title: 'Vịnh Lan Hạ Cát Bà Hải Phòng chèo kayak giữa vịnh ngọc',
+        snippet: 'Cát Bà thu hút du khách nhờ các tour du thuyền ngủ đêm và trải nghiệm khám phá hang động trên Vịnh Lan Hạ.',
+        publishedDate: fiveDaysAgo,
+        dateLabel: fiveDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_15',
+        url: 'https://vnexpress.net/du-lich-hue-di-san-co-do-ngay-thu',
+        title: 'Huế cổ kính mùa thu với Đại Nội và các lăng tẩm trầm mặc',
+        snippet: 'Quần thể di tích Cố đô Huế và các trải nghiệm thưởng thức ẩm thực cung đình thu hút đông đảo du khách trong và ngoài nước.',
+        publishedDate: sevenDaysAgo,
+        dateLabel: sevenDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_16',
+        url: 'https://thanhnien.vn/vuon-quoc-gia-phong-nha-ke-bang-quang-binh',
+        title: 'Phong Nha Kẻ Bàng Quảng Bình vương quốc hang động thế giới',
+        snippet: 'Động Phong Nha và động Thiên Đường tiếp tục khẳng định vị thế điểm đến thám hiểm kỳ thú bậc nhất Việt Nam.',
+        publishedDate: tenDaysAgo,
+        dateLabel: tenDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_17',
+        url: 'https://znews.vn/chinh-phuc-dinh-nui-ba-den-tay-ninh',
+        title: 'Núi Bà Đen Tây Ninh nóc nhà Nam Bộ ngập tràn mây ngàn',
+        snippet: 'Tượng Phật Bà Tây Bổ Đà Sơn và cảnh quan hoa rực rỡ tại đỉnh núi Bà Đen trở thành điểm du lịch tâm linh và check-in hot nhất miền Nam.',
+        publishedDate: twoDaysAgo,
+        dateLabel: twoDaysAgo.toISOString().slice(0, 10),
+        isRecent: true,
+      },
+      {
+        sourceId: 'src_18',
+        url: 'https://tuoitre.vn/ho-ba-be-bac-kan-vien-ngoc-xanh-dong-bac',
+        title: 'Hồ Ba Bể Bắc Kạn không gian thanh bình giữa đại ngàn Đông Bắc',
+        snippet: 'Hồ Ba Bể quyến rũ du khách với mặt nước phẳng lặng như gương và trải nghiệm đi thuyền độc mộc thưởng ngoạn thiên nhiên.',
         publishedDate: fiveDaysAgo,
         dateLabel: fiveDaysAgo.toISOString().slice(0, 10),
         isRecent: true,

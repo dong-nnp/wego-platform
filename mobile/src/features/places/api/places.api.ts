@@ -116,10 +116,22 @@ export const placesApi = {
   },
 
   async getDiscoveryPlaces(
-    category?: string,
-    limit = 10,
+    categoryOrOptions?: string | { category?: string; limit?: number },
+    limitParam = 20,
   ): Promise<DiscoveryResponse> {
     const params = new URLSearchParams();
+    let category: string | undefined;
+    let limit = limitParam;
+
+    if (typeof categoryOrOptions === 'object' && categoryOrOptions !== null) {
+      category = categoryOrOptions.category;
+      if (categoryOrOptions.limit !== undefined) {
+        limit = categoryOrOptions.limit;
+      }
+    } else {
+      category = categoryOrOptions;
+    }
+
     if (category && category !== 'all') params.set('category', category);
     params.set('limit', String(limit));
 

@@ -38,7 +38,7 @@ export default function HomeScreen() {
     setError('');
     try {
       const [discoveryRes, postsRes] = await Promise.all([
-        placesApi.getDiscoveryPlaces().catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
+        placesApi.getDiscoveryPlaces({ limit: 20 }).catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
         communityApi.listPosts({ limit: 4 }).catch(() => ({ data: [], total: 0 })),
       ]);
 
