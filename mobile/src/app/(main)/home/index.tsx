@@ -97,18 +97,6 @@ export default function HomeScreen() {
     });
   };
 
-  const handlePlanWithExperience = (exp: ExperienceActivityItem) => {
-    router.push({
-      pathname: '/(main)/trip' as any,
-      params: {
-        destination: exp.city || 'TP. Hồ Chí Minh',
-        placeName: exp.venueName,
-        googlePlaceId: exp.googlePlaceId,
-        activityTitle: exp.activityTitle,
-      },
-    });
-  };
-
   const goToChat = () => router.push('/chat');
 
   const currentCityLabel = EXPERIENCE_CITIES.find((c) => c.id === activeExpCity)?.label || 'Toàn quốc';
@@ -504,22 +492,12 @@ export default function HomeScreen() {
                             ) : null}
                           </View>
 
-                          {/* 4. Bottom Row: Lên lịch trình */}
-                          <View style={styles.expItemBottomRow}>
-                            <Text style={styles.expItemReason} numberOfLines={1}>
+                          {/* 4. Dòng lý do / điểm đặc sắc */}
+                          {exp.reason ? (
+                            <Text style={styles.expItemReason} numberOfLines={2}>
                               {exp.reason}
                             </Text>
-                            <Pressable
-                              style={styles.expInlinePlanBtn}
-                              onPress={(e) => {
-                                e.stopPropagation();
-                                handlePlanWithExperience(exp);
-                              }}
-                            >
-                              <Ionicons name="calendar-outline" size={12} color={Colors.blue600} />
-                              <Text style={styles.expInlinePlanText}>Lên lịch</Text>
-                            </Pressable>
-                          </View>
+                          ) : null}
                         </View>
                       </Pressable>
                     ))}
@@ -1275,34 +1253,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#047857',
   },
-  expItemBottomRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 4,
-    paddingTop: 4,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
   expItemReason: {
-    flex: 1,
-    fontSize: 10,
+    fontSize: 11,
     color: Colors.textMuted,
-    marginRight: 6,
-  },
-  expInlinePlanBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-    gap: 3,
-  },
-  expInlinePlanText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.blue600,
+    lineHeight: 15,
+    marginTop: 4,
   },
   seeMoreExpBtn: {
     flexDirection: 'row',
