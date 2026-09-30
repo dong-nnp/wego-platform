@@ -620,14 +620,20 @@ export class AiTripPlannerService {
         }
 
         const uniqueTerms = Array.from(new Set(allPlaceTerms));
-        let preloadedPlaceCaches: Array<{ id: number; name: string; types: string | null; searchText: string | null }> = [];
+        let preloadedPlaceCaches: Array<{
+          id: number;
+          name: string;
+          types: string | null;
+          searchText: string | null;
+          formattedAddress: string | null;
+        }> = [];
         if (uniqueTerms.length > 0) {
           preloadedPlaceCaches = await tx.placeCache.findMany({
             where: {
               businessStatus: { not: 'CLOSED_PERMANENTLY' },
               OR: uniqueTerms.map((term) => ({ searchText: { contains: term } })),
             },
-            select: { id: true, name: true, types: true, searchText: true },
+            select: { id: true, name: true, types: true, searchText: true, formattedAddress: true },
           });
         }
         timer.end('t_batch_place_resolution');
@@ -662,27 +668,52 @@ export class AiTripPlannerService {
               const aiNorm = stripDiacritics(aiRawName);
               if (!aiNorm) continue;
 
-              // 1. Match trong pool known places (selected + grounded từ Google)
-              let matchedPlace = allKnownPlaces.find((kp) => {
-                const kpNorm = stripDiacritics(kp.name ?? '');
-                return (
-                  kpNorm === aiNorm ||
-                  kpNorm.includes(aiNorm) ||
-                  aiNorm.includes(kpNorm)
-                );
-              });
+              // 0. Ưu tiên 1: Khớp bằng ID nếu AI đã trả về ID (ID-First Matching)
+              let matchedPlace: typeof allKnownPlaces[0] | undefined;
+              const rawPlaceCacheId = (place as any).placeCacheId ? Number((place as any).placeCacheId) : null;
+              const rawGooglePlaceId = (place as any).googlePlaceId ? String((place as any).googlePlaceId).trim() : null;
+
+              if (rawPlaceCacheId) {
+                matchedPlace = allKnownPlaces.find((kp) => kp.id === rawPlaceCacheId);
+              }
+              if (!matchedPlace && rawGooglePlaceId) {
+                matchedPlace = allKnownPlaces.find((kp) => kp.googlePlaceId === rawGooglePlaceId);
+              }
+
+              // 1. Ưu tiên 2: Match trong pool known places (selected + grounded từ Google theo đúng điểm đến)
+              if (!matchedPlace) {
+                matchedPlace = allKnownPlaces.find((kp) => {
+                  const kpNorm = stripDiacritics(kp.name ?? '');
+                  return (
+                    kpNorm === aiNorm ||
+                    kpNorm.includes(aiNorm) ||
+                    aiNorm.includes(kpNorm)
+                  );
+                });
+              }
 
               let placeCacheId: number | null = matchedPlace ? matchedPlace.id : null;
               let isVerified = !!matchedPlace;
-
               let matchedTypes: string | null = matchedPlace?.types ?? null;
 
-              // 2. Nếu chưa match trong grounded pool, tra cứu từ batch PlaceCache đã preload sẵn
+              // 2. Ưu tiên 3: Nếu chưa match trong grounded pool, tra cứu từ batch PlaceCache đã preload sẵn
+              // RÀNG BUỘC: Bắt buộc kiểm tra khu vực/điểm đến để loại trừ trùng tên khác tỉnh/khác chi nhánh
               if (!placeCacheId && aiNorm.length >= 3) {
+                const destNorm = dest ? stripDiacritics(dest).toLowerCase() : '';
                 const dbMatch = preloadedPlaceCaches.find((cached) => {
-                  const sText = (cached.searchText ?? '').toLowerCase();
                   const cNorm = stripDiacritics(cached.name ?? '');
-                  return sText.includes(aiNorm.toLowerCase()) || cNorm.includes(aiNorm) || aiNorm.includes(cNorm);
+                  const nameMatches = cNorm === aiNorm || cNorm.includes(aiNorm) || aiNorm.includes(cNorm);
+                  if (!nameMatches) return false;
+
+                  // Kiểm tra khu vực/tỉnh thành để tránh trùng tên khác tỉnh/khác chi nhánh
+                  if (destNorm) {
+                    const searchNorm = (cached.searchText ?? '').toLowerCase();
+                    const addrNorm = stripDiacritics(cached.formattedAddress ?? '').toLowerCase();
+                    if (!searchNorm.includes(destNorm) && !addrNorm.includes(destNorm)) {
+                      return false;
+                    }
+                  }
+                  return true;
                 });
                 if (dbMatch) {
                   placeCacheId = dbMatch.id;

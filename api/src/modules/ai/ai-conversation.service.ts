@@ -1940,6 +1940,37 @@ export class AiConversationService {
       throw new NotFoundException('Không tìm thấy đề xuất lịch trình hợp lệ trong tin nhắn');
     }
 
+    // 3b. Kiểm tra xung đột phiên bản (Conflict Detection):
+    // Nếu chuyến đi hoặc bất kỳ ngày nào có updatedAt mới hơn thời điểm tạo proposal,
+    // hoặc đã có phương án khác áp dụng sau đó, lập tức báo ConflictException
+    const newerMessages = await this.prisma.message.findMany({
+      where: {
+        conversationId: message.conversationId,
+        createdAt: { gt: message.createdAt },
+      },
+      select: { id: true, itinerarySnapshot: true },
+    });
+    const newerConfirmation = newerMessages.find(
+      (m) =>
+        m.itinerarySnapshot != null &&
+        typeof m.itinerarySnapshot === 'object' &&
+        Object.keys(m.itinerarySnapshot).length > 0,
+    );
+    if (newerConfirmation) {
+      throw new ConflictException(
+        'Đề xuất trong câu trả lời này đã hết hiệu lực do lịch trình đã được cập nhật bởi một thao tác mới hơn.',
+      );
+    }
+
+    const hasNewerModifications =
+      trip.days.some((d) => d.updatedAt.getTime() > message.createdAt.getTime() + 1000) ||
+      trip.updatedAt.getTime() > message.createdAt.getTime() + 1000;
+    if (hasNewerModifications) {
+      throw new ConflictException(
+        'Lịch trình chuyến đi đã có thay đổi mới kể từ khi tạo đề xuất này. Vui lòng kiểm tra lại trước khi áp dụng.',
+      );
+    }
+
     // 4. Chuẩn bị Snapshot toàn bộ chuyến đi trước khi sửa (để hoàn tác)
     const fullTripSnapshot = trip.days.map((day) => ({
       dayNumber: day.dayNumber,
