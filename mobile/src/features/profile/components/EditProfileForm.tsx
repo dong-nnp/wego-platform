@@ -97,7 +97,10 @@ export function EditProfileForm({
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền truy cập thư viện ảnh để chọn ảnh đại diện.');
+        Alert.alert(
+          'Cần quyền truy cập',
+          'Vui lòng cấp quyền truy cập thư viện ảnh để chọn ảnh đại diện.',
+        );
         return;
       }
 
@@ -130,7 +133,8 @@ export function EditProfileForm({
       toast.success('Đã tải ảnh đại diện lên thành công!');
       setPickerVisible(false);
     } catch (err: any) {
-      const msg = getFriendlyErrorMessage(err) || err?.message || 'Không thể tải ảnh đại diện lên máy chủ.';
+      const msg =
+        getFriendlyErrorMessage(err) || err?.message || 'Không thể tải ảnh đại diện lên máy chủ.';
       toast.error(msg, 'Lỗi tải ảnh đại diện');
     } finally {
       setIsUploadingAvatar(false);
@@ -154,7 +158,9 @@ export function EditProfileForm({
     >
       <View style={styles.intro}>
         <Text style={styles.title}>Hồ sơ cá nhân</Text>
-        <Text style={styles.description}>Cập nhật thông tin để WEGO gợi ý hành trình tốt nhất cho bạn.</Text>
+        <Text style={styles.description}>
+          Cập nhật thông tin để WEGO gợi ý hành trình tốt nhất cho bạn.
+        </Text>
       </View>
 
       {!!error && (
@@ -213,7 +219,9 @@ export function EditProfileForm({
                 onPress={() => toggleInterest(interest)}
                 style={[styles.chip, selected && styles.chipSelected]}
               >
-                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{interest}</Text>
+                <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
+                  {interest}
+                </Text>
               </Pressable>
             );
           })}
@@ -252,7 +260,9 @@ export function EditProfileForm({
 
       <View style={styles.fieldGroup}>
         <Text style={styles.label}>ĐIỂM ĐẾN YÊU THÍCH</Text>
-        <Text style={styles.fieldHint}>Điểm đến xuất hiện nhiều nhất trong các chuyến đã hoàn thành</Text>
+        <Text style={styles.fieldHint}>
+          Điểm đến xuất hiện nhiều nhất trong các chuyến đã hoàn thành
+        </Text>
         {topDestination?.destination ? (
           <ImageBackground
             source={
@@ -352,10 +362,7 @@ export function EditProfileForm({
               {AVATAR_PRESETS.map((preset) => (
                 <Pressable
                   key={preset.id}
-                  style={[
-                    styles.presetItem,
-                    avatarUrl === preset.url && styles.presetItemSelected,
-                  ]}
+                  style={[styles.presetItem, avatarUrl === preset.url && styles.presetItemSelected]}
                   onPress={() => {
                     if (setAvatarUrl) setAvatarUrl(preset.url);
                     setPickerVisible(false);
@@ -419,7 +426,11 @@ const styles = StyleSheet.create({
   description: { marginTop: 4, fontSize: FontSize.xs, color: Colors.textMuted, lineHeight: 18 },
   avatarSection: { alignItems: 'center', marginTop: Spacing.xs },
   avatar: { width: 92, height: 92, borderRadius: 46 },
-  fallbackAvatar: { backgroundColor: Colors.blue500, alignItems: 'center', justifyContent: 'center' },
+  fallbackAvatar: {
+    backgroundColor: Colors.blue500,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   fallbackInitial: { color: '#FFFFFF', fontSize: 36, fontWeight: '700' },
   editAvatarButton: {
     position: 'absolute',
@@ -474,7 +485,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.white,
   },
   travelCardSelected: { borderWidth: 2, borderColor: Colors.blue600 },
-  travelIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.blue50 },
+  travelIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.blue50,
+  },
   travelIconSelected: { backgroundColor: Colors.blue600 },
   travelCopy: { marginLeft: Spacing.md },
   travelTitle: { fontSize: FontSize.base, fontWeight: '700', color: Colors.textPrimary },

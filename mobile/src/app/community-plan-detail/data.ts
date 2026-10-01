@@ -35,9 +35,11 @@ export const DEFAULT_COMMUNITY_TOUR: CommunityTourDetail = {
   title: 'Đà Lạt Tour',
   author: {
     name: 'Minh Anh',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop',
+    avatar:
+      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop',
   },
-  heroImage: 'https://images.unsplash.com/photo-1511497584788-87676104235f?w=900&auto=format&fit=crop',
+  heroImage:
+    'https://images.unsplash.com/photo-1511497584788-87676104235f?w=900&auto=format&fit=crop',
   duration: '4 Ngày 3 Đêm',
   budget: '4.5M VND',
   likesCount: '1.2k Likes',
@@ -55,14 +57,16 @@ export const DAY_SCHEDULES: DaySchedule[] = [
         timeTag: '08:30 • MORNING COFFEE',
         name: 'An Café',
         description: 'Khởi đầu ngày mới với ly cà phê ấm nóng giữa không gian xanh.',
-        image: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=500&auto=format&fit=crop',
+        image:
+          'https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=500&auto=format&fit=crop',
       },
       {
         id: 'act-1-2',
         timeTag: '18:00 • BBQ DINNER',
         name: 'Tiệm Nướng Trong Rừng',
         description: 'Thưởng thức đồ nướng trong không gian rừng thông cực chill.',
-        image: 'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop',
+        image:
+          'https://images.unsplash.com/photo-1544025162-d76694265947?w=500&auto=format&fit=crop',
       },
     ],
   },

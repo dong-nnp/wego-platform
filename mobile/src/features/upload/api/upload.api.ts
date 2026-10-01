@@ -88,15 +88,22 @@ export const uploadApi = {
   async uploadMedia(
     file: ImageFileInput,
     purpose: 'POST_MEDIA' | 'POST_COVER' | 'AVATAR' | 'REVIEW' = 'POST_MEDIA',
-  ): Promise<{ url: string; publicId?: string; mediaType?: 'IMAGE' | 'VIDEO'; thumbnailUrl?: string }> {
+  ): Promise<{
+    url: string;
+    publicId?: string;
+    mediaType?: 'IMAGE' | 'VIDEO';
+    thumbnailUrl?: string;
+  }> {
     const formData = await buildFormData(file);
 
-    return apiFetch<{ url: string; publicId?: string; mediaType?: 'IMAGE' | 'VIDEO'; thumbnailUrl?: string }>(
-      `/api/v1/upload/media?purpose=${purpose}`,
-      {
-        method: 'POST',
-        body: formData,
-      },
-    );
+    return apiFetch<{
+      url: string;
+      publicId?: string;
+      mediaType?: 'IMAGE' | 'VIDEO';
+      thumbnailUrl?: string;
+    }>(`/api/v1/upload/media?purpose=${purpose}`, {
+      method: 'POST',
+      body: formData,
+    });
   },
 };

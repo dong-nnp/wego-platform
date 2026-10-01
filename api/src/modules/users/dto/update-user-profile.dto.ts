@@ -63,4 +63,3 @@ export class UpdateUserProfileDto {
   @IsString({ each: true })
   travelStyles?: string[];
 }
-

@@ -52,8 +52,9 @@ export class SourceImageExtractorService {
       }
 
       return null;
-    } catch (err: any) {
-      this.logger.debug(`Không thể cào og:image từ "${articleUrl}": ${err?.message || err}`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.debug(`Không thể cào og:image từ "${articleUrl}": ${message}`);
       return null;
     }
   }
@@ -104,7 +105,9 @@ export class SourceImageExtractorService {
     try {
       finalPhotoUrl = await this.cloudinaryService.uploadFromUrl(candidateImageUrl, 'wego_places');
     } catch {
-      this.logger.warn(`Upload ảnh cào lên Cloudinary thất bại cho place #${placeCacheId}, dùng URL gốc.`);
+      this.logger.warn(
+        `Upload ảnh cào lên Cloudinary thất bại cho place #${placeCacheId}, dùng URL gốc.`,
+      );
     }
 
     try {
@@ -125,9 +128,11 @@ export class SourceImageExtractorService {
         },
       });
 
-      this.logger.log(`✅ [Nguồn 2] Đã gán ảnh thật từ bài viết cho địa điểm #${placeCacheId}: ${finalPhotoUrl}`);
+      this.logger.log(
+        `✅ [Nguồn 2] Đã gán ảnh thật từ bài viết cho địa điểm #${placeCacheId}: ${finalPhotoUrl}`,
+      );
       return created.url;
-    } catch (err: any) {
+    } catch (err: unknown) {
       this.logger.warn(`Lỗi khi lưu PlacePhoto thật từ bài viết cho place #${placeCacheId}:`, err);
       return null;
     }

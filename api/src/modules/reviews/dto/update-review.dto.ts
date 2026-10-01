@@ -11,7 +11,10 @@ export class UpdateReviewDto {
   @Max(5)
   rating?: number;
 
-  @ApiPropertyOptional({ description: 'Nội dung đánh giá', example: 'Đồ uống rất ngon và phục vụ nhiệt tình!' })
+  @ApiPropertyOptional({
+    description: 'Nội dung đánh giá',
+    example: 'Đồ uống rất ngon và phục vụ nhiệt tình!',
+  })
   @IsOptional()
   @IsString()
   comment?: string;

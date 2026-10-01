@@ -20,7 +20,15 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import axios from 'axios';
-import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiQuery,
+  ApiParam,
+  ApiConsumes,
+  ApiBody,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import { PlacesService, SeedPlaceItem } from './places.service';
@@ -35,6 +43,8 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
+import { ContentModerationService } from '../admin/content-moderation.service';
+import { DeletePlacePhotoDto } from '../admin/dto/content-moderation.dto';
 
 @ApiTags('places')
 @Controller('places')
@@ -44,6 +54,7 @@ export class PlacesController {
     private readonly cloudinaryService: CloudinaryService,
     private readonly discoveryService: DiscoveryService,
     private readonly experienceService: ExperienceService,
+    private readonly contentModerationService: ContentModerationService,
   ) {}
 
   // GET /places/discovery
@@ -65,7 +76,10 @@ export class PlacesController {
 
   // GET /places/experiences
   @Get('experiences')
-  @ApiOperation({ summary: 'Lấy danh sách hoạt động trải nghiệm "Ăn gì, chơi đâu?" (Workshop, Photobooth, Cooking...)' })
+  @ApiOperation({
+    summary:
+      'Lấy danh sách hoạt động trải nghiệm "Ăn gì, chơi đâu?" (Workshop, Photobooth, Cooking...)',
+  })
   getExperiences(@Query() dto: GetExperiencesQueryDto) {
     return this.experienceService.getExperiences(dto);
   }
@@ -136,7 +150,12 @@ export class PlacesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Dọn cache cũ > 6 tháng (admin, mặc định dry-run)' })
-  @ApiQuery({ name: 'dryRun', required: false, example: 'true', description: 'true = chỉ liệt kê, false = xóa thật' })
+  @ApiQuery({
+    name: 'dryRun',
+    required: false,
+    example: 'true',
+    description: 'true = chỉ liệt kê, false = xóa thật',
+  })
   cleanup(@Query('dryRun') dryRun?: string) {
     const isDryRun = dryRun !== 'false';
     return this.placesService.cleanupStaleRecords(isDryRun);
@@ -204,15 +223,16 @@ export class PlacesController {
           new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp)$/i }),
         ],
       }),
-    ) file: Express.Multer.File,
+    )
+    file: Express.Multer.File,
   ) {
     if (!file) {
       throw new BadRequestException('Vui lòng đính kèm file ảnh');
     }
-    
+
     // Upload lên Cloudinary
     const photoUrl = await this.cloudinaryService.uploadFile(file);
-    
+
     // Lưu URL vào database
     return this.placesService.addPhoto(googlePlaceId, user.id, photoUrl);
   }
@@ -227,8 +247,9 @@ export class PlacesController {
     @Param('googlePlaceId') googlePlaceId: string,
     @Param('photoId', ParseIntPipe) photoId: number,
     @CurrentUser() user: AuthenticatedUser,
+    @Body() dto?: DeletePlacePhotoDto,
   ) {
-    return this.placesService.deletePhoto(googlePlaceId, photoId, user.id, user.role);
+    return this.contentModerationService.deletePlacePhoto(user, googlePlaceId, photoId, dto);
   }
 
   // POST /places/:id/favorite
@@ -238,11 +259,7 @@ export class PlacesController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Lưu hoặc bỏ lưu địa điểm yêu thích (Toggle)' })
   @ApiParam({ name: 'id', description: 'Place Cache ID (số) hoặc Google Place ID (chuỗi)' })
-  toggleFavorite(
-    @Param('id') placeIdentifier: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
+  toggleFavorite(@Param('id') placeIdentifier: string, @CurrentUser() user: AuthenticatedUser) {
     return this.placesService.toggleFavorite(placeIdentifier, user.id);
   }
 }
-

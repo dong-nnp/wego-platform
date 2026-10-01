@@ -33,11 +33,7 @@ export default function SplashScreen() {
   const goToLogin = () => router.push('/(auth)/login');
 
   return (
-    <LinearGradient
-      colors={Gradients.splash}
-      locations={[0, 0.55, 1]}
-      style={styles.container}
-    >
+    <LinearGradient colors={Gradients.splash} locations={[0, 0.55, 1]} style={styles.container}>
       <SafeAreaView style={styles.safe}>
         {/* Center: Logo & Tagline */}
         <View style={styles.center}>
@@ -71,8 +67,7 @@ export default function SplashScreen() {
 
           <Pressable onPress={goToLogin}>
             <Text style={styles.loginLink}>
-              Đã có tài khoản?{' '}
-              <Text style={styles.loginLinkBold}>Đăng nhập</Text>
+              Đã có tài khoản? <Text style={styles.loginLinkBold}>Đăng nhập</Text>
             </Text>
           </Pressable>
 

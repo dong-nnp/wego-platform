@@ -6,7 +6,7 @@
  * - Kiểm tra tràn ngày (Overflow Check) kết hợp returnDepartureTime ngày cuối hoặc sau 22:30.
  */
 export async function cascadePlacesInDay(
-  tx: any,
+  tx: Prisma.TransactionClient,
   dayId: number,
   fromOrderIndex: number = 0,
 ): Promise<{ overflowWarning?: string }> {
@@ -39,8 +39,7 @@ export async function cascadePlacesInDay(
     cursor = new Date(validDayStart);
   } else {
     const prevPlace =
-      places.find((p: any) => p.orderIndex === fromOrderIndex - 1) ||
-      places[fromOrderIndex - 1];
+      places.find((p) => p.orderIndex === fromOrderIndex - 1) || places[fromOrderIndex - 1];
     if (prevPlace && prevPlace.arrivalTime && !isNaN(new Date(prevPlace.arrivalTime).getTime())) {
       const prevDuration = prevPlace.duration ?? 60;
       cursor = new Date(new Date(prevPlace.arrivalTime).getTime() + (prevDuration + 20) * 60000);
@@ -70,9 +69,7 @@ export async function cascadePlacesInDay(
 
     place.arrivalTime = newArrival;
     const duration =
-      typeof place.duration === 'number' && !isNaN(place.duration)
-        ? place.duration
-        : 60;
+      typeof place.duration === 'number' && !isNaN(place.duration) ? place.duration : 60;
     cursor = new Date(cursor.getTime() + (duration + 20) * 60000);
   }
 
@@ -110,3 +107,5 @@ export async function cascadePlacesInDay(
 
   return { overflowWarning };
 }
+import { Prisma } from '@prisma/client';
+

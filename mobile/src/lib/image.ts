@@ -9,7 +9,7 @@ const WIKIMEDIA_USER_AGENT =
  * Tự động gắn User-Agent cho các URL từ Wikimedia để tránh lỗi 403 Forbidden trên Android OkHttp.
  */
 export function getSafeImageSource(url?: string | null, fallback = DEFAULT_PLACE_COVER) {
-  const uri = (url && url.trim().length > 0 ? url.trim() : fallback);
+  const uri = url && url.trim().length > 0 ? url.trim() : fallback;
 
   if (uri.includes('wikimedia.org')) {
     return {

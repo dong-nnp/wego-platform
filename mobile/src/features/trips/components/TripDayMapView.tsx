@@ -126,7 +126,7 @@ export function TripDayMapView({
   const missingCoordsCount = Math.max(0, placeItemsCount - validPlaces.length);
 
   const [selectedPlaceId, setSelectedPlaceId] = useState<number | null>(
-    validPlaces.length > 0 ? validPlaces[0].place.id : null
+    validPlaces.length > 0 ? validPlaces[0].place.id : null,
   );
 
   useEffect(() => {
@@ -155,7 +155,7 @@ export function TripDayMapView({
         lat: p.lat,
         lng: p.lng,
         name: p.name,
-      }))
+      })),
     );
 
     const initialSelectedId = selectedPlaceId ?? validPlaces[0]?.place.id;
@@ -406,11 +406,7 @@ export function TripDayMapView({
             <Pressable
               style={styles.directionBtn}
               onPress={() =>
-                openGoogleMapsDirections(
-                  selectedPlace.lat,
-                  selectedPlace.lng,
-                  selectedPlace.name
-                )
+                openGoogleMapsDirections(selectedPlace.lat, selectedPlace.lng, selectedPlace.name)
               }
             >
               <Ionicons name="navigate-circle" size={20} color="#FFFFFF" />

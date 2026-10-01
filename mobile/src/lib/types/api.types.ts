@@ -386,12 +386,12 @@ export interface ConversationSummaryItem {
 
 export interface DayPlanPlaceItem {
   orderIndex: number;
-  startTime: string;      // "07:30"
-  endTime: string;        // "08:30"
+  startTime: string; // "07:30"
+  endTime: string; // "08:30"
   placeName: string;
   category: 'MEAL' | 'ATTRACTION' | 'ACTIVITY' | 'CAFE';
-  mealType?: string;      // "Bữa sáng" | "Bữa trưa" | "Bữa tối" | "Cafe"
-  duration: number;       // Thời lượng tính bằng phút
+  mealType?: string; // "Bữa sáng" | "Bữa trưa" | "Bữa tối" | "Cafe"
+  duration: number; // Thời lượng tính bằng phút
   description: string;
   isVerified: boolean;
   placeCacheId?: number | null;
@@ -591,7 +591,6 @@ export interface MyReviewListResponse {
   };
 }
 
-
 // --- PAYMENTS ---
 export type TripPackageCode = 'STARTER' | 'EXPLORER' | 'GROUP';
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
@@ -763,13 +762,7 @@ export interface AcceptInviteResponse {
 
 // --- NOTIFICATIONS ---
 export type NotificationType =
-  | 'SYSTEM'
-  | 'LIKE'
-  | 'COMMENT'
-  | 'INVITE'
-  | 'BADGE'
-  | 'PROMOTION'
-  | 'TRIP_UPDATE';
+  'SYSTEM' | 'LIKE' | 'COMMENT' | 'INVITE' | 'BADGE' | 'PROMOTION' | 'TRIP_UPDATE';
 
 export type ReferenceType = 'TRIP' | 'POST' | 'PLACE' | 'BADGE';
 
@@ -848,5 +841,3 @@ export interface ExperiencesResponse {
   isStale: boolean;
   expiresAt: string | null;
 }
-
-

@@ -1,13 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Image,
-  ImageStyle,
-  StyleProp,
-  StyleSheet,
-  Text,
-  View,
-  ViewStyle,
-} from 'react-native';
+import { Image, ImageStyle, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useAuth } from '@/lib/auth-store';
 import { Colors } from '@/lib/theme';
 
@@ -78,12 +70,7 @@ export function UserAvatar({
             style as ViewStyle,
           ]}
         >
-          <Text
-            style={[
-              styles.initialText,
-              { fontSize: Math.max(12, Math.floor(size * 0.42)) },
-            ]}
-          >
+          <Text style={[styles.initialText, { fontSize: Math.max(12, Math.floor(size * 0.42)) }]}>
             {initial}
           </Text>
         </View>

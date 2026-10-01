@@ -5,10 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { hasSeenOnboarding, getAuthToken } from '@/lib/storage';
 import { Colors } from '@/lib/theme';
 
-type AppRoute =
-  | '/(onboarding)/splash'
-  | '/(auth)/login'
-  | '/(main)/home';
+type AppRoute = '/(onboarding)/splash' | '/(auth)/login' | '/(main)/home';
 
 export default function IndexScreen() {
   const [route, setRoute] = useState<AppRoute | null>(null);
@@ -27,10 +24,7 @@ export default function IndexScreen() {
         // silent fail
       }
 
-      const [onboardingDone, token] = await Promise.all([
-        hasSeenOnboarding(),
-        getAuthToken(),
-      ]);
+      const [onboardingDone, token] = await Promise.all([hasSeenOnboarding(), getAuthToken()]);
 
       if (!onboardingDone) {
         setRoute('/(onboarding)/splash');

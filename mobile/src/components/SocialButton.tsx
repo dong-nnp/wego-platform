@@ -1,11 +1,7 @@
 /* eslint-disable react-hooks/immutability */
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 
 type SocialProvider = 'google' | 'facebook';
@@ -40,8 +36,12 @@ export function SocialButton({ provider, onPress }: SocialButtonProps) {
     <AnimatedPressable
       style={[styles.button, animStyle]}
       onPress={onPress}
-      onPressIn={() => { scale.value = withSpring(0.96); }}
-      onPressOut={() => { scale.value = withSpring(1); }}
+      onPressIn={() => {
+        scale.value = withSpring(0.96);
+      }}
+      onPressOut={() => {
+        scale.value = withSpring(1);
+      }}
     >
       <View style={styles.iconCircle}>
         <Ionicons name={config.iconName} size={18} color="#1E293B" />
@@ -75,4 +75,3 @@ const styles = StyleSheet.create({
     color: '#1E293B',
   },
 });
-

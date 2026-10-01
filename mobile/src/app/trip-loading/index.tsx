@@ -2,14 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import {
-  Alert,
-  Animated,
-  Easing,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Alert, Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
@@ -59,7 +52,7 @@ export default function TripLoadingScreen() {
           easing: Easing.inOut(Easing.ease),
           useNativeDriver: true,
         }),
-      ])
+      ]),
     );
     pulseLoop.start();
 
@@ -69,7 +62,7 @@ export default function TripLoadingScreen() {
         duration: 4000,
         easing: Easing.linear,
         useNativeDriver: true,
-      })
+      }),
     );
     rotateLoop.start();
 
@@ -206,14 +199,11 @@ export default function TripLoadingScreen() {
                   });
                 },
               },
-            ]
+            ],
           );
         } else if (pollCount >= maxPolls) {
           if (pollTimer) clearInterval(pollTimer);
-          toast.info(
-            'Lịch trình đang được xử lý. Đang mở chi tiết chuyến đi...',
-            'Đang hoàn tất'
-          );
+          toast.info('Lịch trình đang được xử lý. Đang mở chi tiết chuyến đi...', 'Đang hoàn tất');
           navigateToDetail();
         }
       } catch (err: any) {
@@ -233,7 +223,7 @@ export default function TripLoadingScreen() {
           toast.warning(
             errMsg.includes('403')
               ? 'Bạn không có quyền truy cập chuyến đi này.'
-              : 'Không tìm thấy thông tin chuyến đi.'
+              : 'Không tìm thấy thông tin chuyến đi.',
           );
           router.replace('/(main)/trip' as any);
           return;
@@ -261,7 +251,7 @@ export default function TripLoadingScreen() {
                   pollTimer = setInterval(checkStatus, 2000);
                 },
               },
-            ]
+            ],
           );
         }
       }
@@ -321,10 +311,7 @@ export default function TripLoadingScreen() {
               },
             ]}
           >
-            <LinearGradient
-              colors={['#0060A9', '#0284C7', '#38BDF8']}
-              style={styles.iconGradient}
-            >
+            <LinearGradient colors={['#0060A9', '#0284C7', '#38BDF8']} style={styles.iconGradient}>
               <Ionicons name="sparkles" size={42} color="#FFFFFF" />
             </LinearGradient>
           </Animated.View>
@@ -333,8 +320,8 @@ export default function TripLoadingScreen() {
         {/* Title & Destination */}
         <Text style={styles.mainTitle}>AI đang thiết kế chuyến đi</Text>
         <Text style={styles.subTitle}>
-          Tối ưu hóa lịch trình khám phá{' '}
-          <Text style={styles.destHighlight}>{destination}</Text> dành riêng cho bạn
+          Tối ưu hóa lịch trình khám phá <Text style={styles.destHighlight}>{destination}</Text>{' '}
+          dành riêng cho bạn
         </Text>
 
         {/* Progress Bar */}

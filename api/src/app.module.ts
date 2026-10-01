@@ -26,13 +26,7 @@ import { TripsModule } from './modules/trips/trips.module';
       cache: true,
       load: [configuration],
       validate: validateEnv,
-      envFilePath: [
-        '.env.local',
-        '.env',
-        'api/.env',
-        '/etc/secrets/.env',
-        '/etc/secrets/env',
-      ],
+      envFilePath: ['.env.local', '.env', 'api/.env', '/etc/secrets/.env', '/etc/secrets/env'],
     }),
     PrismaModule,
 

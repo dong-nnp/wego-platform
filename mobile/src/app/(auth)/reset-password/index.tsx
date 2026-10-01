@@ -51,7 +51,9 @@ export default function ResetPasswordScreen() {
         resetToken,
         newPassword: password,
       });
-      toast.success(res.message || 'Mật khẩu của bạn đã được đặt lại thành công. Vui lòng đăng nhập.');
+      toast.success(
+        res.message || 'Mật khẩu của bạn đã được đặt lại thành công. Vui lòng đăng nhập.',
+      );
       router.replace('/(auth)/login');
     } catch (err) {
       const msg = getFriendlyErrorMessage(err);

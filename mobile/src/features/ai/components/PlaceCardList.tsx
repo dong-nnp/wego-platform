@@ -22,9 +22,7 @@ export const PlaceCardList: React.FC<PlaceCardListProps> = ({
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <Ionicons name="location-outline" size={15} color="#0060A9" />
-        <Text style={styles.headerTitle}>
-          Địa điểm gợi ý ({places.length})
-        </Text>
+        <Text style={styles.headerTitle}>Địa điểm gợi ý ({places.length})</Text>
       </View>
 
       <ScrollView
@@ -39,7 +37,11 @@ export const PlaceCardList: React.FC<PlaceCardListProps> = ({
 
           return (
             <PlaceCard
-              key={place.placeCacheId ? `place-${place.placeCacheId}` : `place-g-${place.googlePlaceId}-${idx}`}
+              key={
+                place.placeCacheId
+                  ? `place-${place.placeCacheId}`
+                  : `place-g-${place.googlePlaceId}-${idx}`
+              }
               place={place}
               isSelected={isSelected}
               onToggleSelect={onToggleSelectPlace}

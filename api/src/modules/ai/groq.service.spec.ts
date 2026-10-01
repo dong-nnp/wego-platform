@@ -100,7 +100,9 @@ describe('GroqService Prompt & Response Caching', () => {
         },
       });
 
-      const res = await service.chatCompletion([{ role: 'system', content: 'Long static instructions' }]);
+      const res = await service.chatCompletion([
+        { role: 'system', content: 'Long static instructions' },
+      ]);
       expect(res.usage.prompt_tokens_details?.cached_tokens).toBe(1200);
       expect(res.usage.total_tokens).toBe(1800);
     });

@@ -84,8 +84,7 @@ export default function CommunityPlanDetailScreen() {
         if (Array.isArray(day.places)) {
           for (const pl of day.places) {
             const u =
-              pl.placeCache?.photos?.[0]?.photoUrl ||
-              (pl.placeCache?.photos?.[0] as any)?.url;
+              pl.placeCache?.photos?.[0]?.photoUrl || (pl.placeCache?.photos?.[0] as any)?.url;
             if (u && !list.includes(u)) {
               list.push(u);
             }
@@ -142,7 +141,10 @@ export default function CommunityPlanDetailScreen() {
     setIsSaved((prev) => {
       const next = !prev;
       if (next) {
-        toast.success(`Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`, 'Đã lưu bài viết');
+        toast.success(
+          `Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`,
+          'Đã lưu bài viết',
+        );
       } else {
         toast.info(`Đã bỏ lưu bài viết "${tourTitle}".`, 'Đã bỏ lưu');
       }
@@ -153,10 +155,14 @@ export default function CommunityPlanDetailScreen() {
   const handleCloneTrip = async () => {
     if (!postId) return;
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.', [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-      ]);
+      Alert.alert(
+        'Yêu cầu đăng nhập',
+        'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+        ],
+      );
       return;
     }
 
@@ -224,11 +230,16 @@ export default function CommunityPlanDetailScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
       >
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
           {loading ? (
             <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center' }}>
               <ActivityIndicator size="large" color={Colors.blue600} />
-              <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>Đang tải bài viết...</Text>
+              <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>
+                Đang tải bài viết...
+              </Text>
             </View>
           ) : (
             <>
@@ -252,7 +263,12 @@ export default function CommunityPlanDetailScreen() {
                 <View style={styles.heroInfoOverlay}>
                   <Text style={styles.heroTitle}>{tourTitle}</Text>
                   <View style={styles.creatorRow}>
-                    <UserAvatar url={authorAvatar} name={authorName} size={36} style={styles.creatorAvatar} />
+                    <UserAvatar
+                      url={authorAvatar}
+                      name={authorName}
+                      size={36}
+                      style={styles.creatorAvatar}
+                    />
                     <View style={styles.creatorInfo}>
                       <Text style={styles.creatorName}>{authorName}</Text>
                       <Text style={styles.creatorDate}>{formattedDate}</Text>
@@ -308,9 +324,7 @@ export default function CommunityPlanDetailScreen() {
                       <Ionicons name="map" size={16} color="#0058A8" />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.tripHeading}>
-                        Lịch trình: {postDetail.trip.title}
-                      </Text>
+                      <Text style={styles.tripHeading}>Lịch trình: {postDetail.trip.title}</Text>
                       <Text style={styles.tripSubHeading}>
                         {postDetail.trip.days?.length || 0} ngày khám phá • Lịch trình thực tế
                       </Text>
@@ -322,7 +336,9 @@ export default function CommunityPlanDetailScreen() {
                       <View key={idx} style={styles.dayCard}>
                         <View style={styles.dayHeader}>
                           <View style={styles.dayNumber}>
-                            <Text style={styles.dayNumberText}>Ngày {dayItem.dayNumber || idx + 1}</Text>
+                            <Text style={styles.dayNumberText}>
+                              Ngày {dayItem.dayNumber || idx + 1}
+                            </Text>
                           </View>
                           <Text style={styles.daySubTitle} numberOfLines={1}>
                             {dayItem.title || `Khám phá ngày ${dayItem.dayNumber || idx + 1}`}
@@ -368,7 +384,9 @@ export default function CommunityPlanDetailScreen() {
                                         pathname: '/place-detail',
                                         params: {
                                           googlePlaceId,
-                                          id: place.placeCacheId ? String(place.placeCacheId) : undefined,
+                                          id: place.placeCacheId
+                                            ? String(place.placeCacheId)
+                                            : undefined,
                                           name: pName,
                                         },
                                       });
@@ -416,13 +434,17 @@ export default function CommunityPlanDetailScreen() {
                               );
                             })
                           ) : (
-                            <Text style={styles.emptyDayPlacesText}>Chưa có địa điểm cho ngày này.</Text>
+                            <Text style={styles.emptyDayPlacesText}>
+                              Chưa có địa điểm cho ngày này.
+                            </Text>
                           )}
                         </View>
                       </View>
                     ))
                   ) : (
-                    <Text style={styles.emptyTripText}>Chuyến đi này chưa có lịch trình chi tiết.</Text>
+                    <Text style={styles.emptyTripText}>
+                      Chuyến đi này chưa có lịch trình chi tiết.
+                    </Text>
                   )}
                 </View>
               )}
@@ -544,7 +566,13 @@ const styles = StyleSheet.create({
   heroBanner: { height: 260, position: 'relative', backgroundColor: '#0F172A' },
   heroImage: { width: '100%', height: '100%' },
   heroGradient: { ...StyleSheet.absoluteFill },
-  heroInfoOverlay: { position: 'absolute', bottom: 40, left: Spacing.lg, right: Spacing.lg, gap: 8 },
+  heroInfoOverlay: {
+    position: 'absolute',
+    bottom: 40,
+    left: Spacing.lg,
+    right: Spacing.lg,
+    gap: 8,
+  },
   heroTitle: {
     fontSize: 22,
     fontWeight: '800',
@@ -554,7 +582,13 @@ const styles = StyleSheet.create({
     textShadowRadius: 4,
   },
   creatorRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  creatorAvatar: { width: 38, height: 38, borderRadius: 19, borderWidth: 1.5, borderColor: '#FFFFFF' },
+  creatorAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
   creatorInfo: { gap: 1 },
   creatorName: {
     fontSize: FontSize.sm + 1,
@@ -711,7 +745,12 @@ const styles = StyleSheet.create({
   commentBody: { flex: 1, backgroundColor: '#F8FAFC', padding: 10, borderRadius: 12 },
   commentAuthor: { fontSize: 12, fontWeight: '700', color: '#1E293B', marginBottom: 2 },
   commentText: { fontSize: 13, color: '#334155' },
-  emptyCommentText: { fontSize: 13, color: Colors.textMuted, fontStyle: 'italic', paddingVertical: 4 },
+  emptyCommentText: {
+    fontSize: 13,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
+    paddingVertical: 4,
+  },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',

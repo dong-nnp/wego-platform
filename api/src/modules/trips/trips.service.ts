@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
-import { InviteStatus, TripMemberStatus, TripStatus } from '@prisma/client';
+import { InviteStatus, Prisma, TripMemberStatus, TripStatus } from '@prisma/client';
 import * as crypto from 'crypto';
 import QRCode from 'qrcode';
 import {
@@ -278,10 +278,7 @@ export class TripsService {
    * Chấp nhận lời mời tham gia trip (Yêu cầu JWT).
    * Thêm user vào TripMember với status ACTIVE.
    */
-  async acceptInvite(
-    token: string,
-    userId: number,
-  ): Promise<{ message: string; tripId: number }> {
+  async acceptInvite(token: string, userId: number): Promise<{ message: string; tripId: number }> {
     const invite = await this.prisma.tripInvite.findUnique({
       where: { token },
       include: {
@@ -554,7 +551,7 @@ export class TripsService {
     const limit = query.limit && query.limit > 0 ? Math.min(query.limit, 50) : 10;
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: Prisma.TripWhereInput = {};
 
     if (query.status) {
       where.status = query.status;
@@ -570,10 +567,7 @@ export class TripsService {
       };
     } else {
       // ALL: hoặc là owner hoặc là active member
-      where.OR = [
-        { userId },
-        { members: { some: { userId, status: TripMemberStatus.ACTIVE } } },
-      ];
+      where.OR = [{ userId }, { members: { some: { userId, status: TripMemberStatus.ACTIVE } } }];
     }
 
     const [total, trips] = await Promise.all([
@@ -602,7 +596,11 @@ export class TripsService {
             select: { id: true, fullName: true, avatarUrl: true },
           },
           _count: {
-            select: { days: true, members: { where: { status: TripMemberStatus.ACTIVE } }, places: true },
+            select: {
+              days: true,
+              members: { where: { status: TripMemberStatus.ACTIVE } },
+              places: true,
+            },
           },
           places: {
             take: 1,
@@ -676,7 +674,7 @@ export class TripsService {
       throw new ForbiddenException('Chỉ chủ chuyến đi mới có quyền cập nhật thông tin chuyến đi');
     }
 
-    const data: any = {};
+    const data: Prisma.TripUpdateInput = {};
     if (dto.title !== undefined) data.title = dto.title.trim();
     if (dto.description !== undefined) data.description = dto.description;
     if (dto.numberOfPeople !== undefined) data.numberOfPeople = dto.numberOfPeople;
@@ -901,7 +899,9 @@ export class TripsService {
       // 4. Rút ngắn endDate của chuyến đi nếu có startDate
       const remainingCount = trip.days.length - 1;
       if (trip.startDate && remainingCount > 0) {
-        const newEndDate = new Date(trip.startDate.getTime() + (remainingCount - 1) * 24 * 60 * 60 * 1000);
+        const newEndDate = new Date(
+          trip.startDate.getTime() + (remainingCount - 1) * 24 * 60 * 60 * 1000,
+        );
         await tx.trip.update({
           where: { id: tripId },
           data: { endDate: newEndDate },
@@ -935,7 +935,9 @@ export class TripsService {
     const isMember = trip.members.length > 0;
 
     if (!isOwner && !isMember) {
-      throw new ForbiddenException('Bạn không có quyền truy cập hoặc ghi chi tiêu cho chuyến đi này');
+      throw new ForbiddenException(
+        'Bạn không có quyền truy cập hoặc ghi chi tiêu cho chuyến đi này',
+      );
     }
 
     return trip;
@@ -1037,8 +1039,8 @@ export class TripsService {
         category: dto.category !== undefined ? dto.category : undefined,
         date: dto.date !== undefined ? (dto.date ? new Date(dto.date) : null) : undefined,
         dayNumber: dto.dayNumber !== undefined ? dto.dayNumber : undefined,
-        note: dto.note !== undefined ? (dto.note?.trim() || null) : undefined,
-        payerName: dto.payerName !== undefined ? (dto.payerName?.trim() || null) : undefined,
+        note: dto.note !== undefined ? dto.note?.trim() || null : undefined,
+        payerName: dto.payerName !== undefined ? dto.payerName?.trim() || null : undefined,
       },
       include: {
         payer: {
@@ -1071,4 +1073,3 @@ export class TripsService {
     return { success: true, message: 'Đã xóa khoản chi thành công' };
   }
 }
-

@@ -1,5 +1,11 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { PostStatus, PostVisibility, TripStatus, UploadAssetStatus, UploadPurpose } from '@prisma/client';
+import {
+  PostStatus,
+  PostVisibility,
+  TripStatus,
+  UploadAssetStatus,
+  UploadPurpose,
+} from '@prisma/client';
 
 import { PrismaService } from '../../prisma/prisma.service';
 import { CommunityService } from './community.service';

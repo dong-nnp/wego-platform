@@ -129,10 +129,10 @@ export const SmartImage: React.FC<SmartImageProps> = ({
     badgePosition === 'top-left'
       ? styles.badgeTopLeft
       : badgePosition === 'top-right'
-      ? styles.badgeTopRight
-      : badgePosition === 'bottom-left'
-      ? styles.badgeBottomLeft
-      : styles.badgeBottomRight;
+        ? styles.badgeTopRight
+        : badgePosition === 'bottom-left'
+          ? styles.badgeBottomLeft
+          : styles.badgeBottomRight;
 
   return (
     <View style={[styles.wrapper, containerStyle, style]}>

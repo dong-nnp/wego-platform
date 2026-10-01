@@ -1,10 +1,5 @@
 import React from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SmartImage } from '@/components/SmartImage';
 
@@ -82,12 +77,8 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
           {hasWegoReviews ? (
             <View style={styles.wegoRatingBadge}>
               <Ionicons name="star" size={13} color="#F59E0B" />
-              <Text style={styles.wegoRatingText}>
-                {place.wegoRating!.toFixed(1)}
-              </Text>
-              <Text style={styles.reviewCountText}>
-                ({place.wegoReviewCount})
-              </Text>
+              <Text style={styles.wegoRatingText}>{place.wegoRating!.toFixed(1)}</Text>
+              <Text style={styles.reviewCountText}>({place.wegoReviewCount})</Text>
             </View>
           ) : (
             <View style={styles.noRatingBadge}>
@@ -106,10 +97,7 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
 
         {/* 3. Nút bấm xem chi tiết */}
         {onPressDetail && (
-          <Pressable
-            style={styles.detailBtn}
-            onPress={() => onPressDetail(place)}
-          >
+          <Pressable style={styles.detailBtn} onPress={() => onPressDetail(place)}>
             <Text style={styles.detailBtnText}>Xem chi tiết</Text>
             <Ionicons name="chevron-forward" size={14} color="#0060A9" />
           </Pressable>

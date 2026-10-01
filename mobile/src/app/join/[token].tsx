@@ -2,14 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
@@ -64,7 +57,7 @@ export default function JoinTripScreen() {
           setError(
             getFriendlyErrorMessage(err) ||
               err?.message ||
-              'Lời mời này đã hết hạn hoặc không tồn tại.'
+              'Lời mời này đã hết hạn hoặc không tồn tại.',
           );
         }
       } finally {
@@ -93,7 +86,10 @@ export default function JoinTripScreen() {
         getFriendlyErrorMessage(err) ||
         err?.message ||
         'Không thể tham gia chuyến đi. Vui lòng thử lại.';
-      toast.error(typeof msg === 'string' ? msg : 'Không thể tham gia chuyến đi.', 'Không thể tham gia');
+      toast.error(
+        typeof msg === 'string' ? msg : 'Không thể tham gia chuyến đi.',
+        'Không thể tham gia',
+      );
     } finally {
       setJoining(false);
     }
@@ -182,22 +178,16 @@ export default function JoinTripScreen() {
                     {preview.numberOfDays ? `${preview.numberOfDays} ngày` : 'Linh hoạt'}
                   </Text>
                   {preview.startDate ? (
-                    <Text style={styles.specSub}>
-                      {formatDate(preview.startDate)}
-                    </Text>
+                    <Text style={styles.specSub}>{formatDate(preview.startDate)}</Text>
                   ) : null}
                 </View>
 
                 <View style={styles.specItem}>
                   <Ionicons name="people-outline" size={16} color="#0284C7" />
                   <Text style={styles.specLabel}>Thành viên</Text>
-                  <Text style={styles.specValue}>
-                    {preview.memberCount} người tham gia
-                  </Text>
+                  <Text style={styles.specValue}>{preview.memberCount} người tham gia</Text>
                   {preview.numberOfPeople ? (
-                    <Text style={styles.specSub}>
-                      Dự kiến {preview.numberOfPeople} người
-                    </Text>
+                    <Text style={styles.specSub}>Dự kiến {preview.numberOfPeople} người</Text>
                   ) : null}
                 </View>
               </View>

@@ -1,3 +1,5 @@
+jest.mock('@nestjs/schedule', () => ({ Cron: jest.fn(() => jest.fn()) }));
+
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
 import { Role } from '@prisma/client';
@@ -5,11 +7,15 @@ import { PlacesController } from './places.controller';
 import { PlacesService } from './places.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
+import { ContentModerationService } from '../admin/content-moderation.service';
+import { DiscoveryService } from './discovery.service';
+import { ExperienceService } from './experience.service';
 
 describe('PlacesController', () => {
   let controller: PlacesController;
   let placesService: jest.Mocked<PlacesService>;
   let cloudinaryService: jest.Mocked<CloudinaryService>;
+  let contentModerationService: jest.Mocked<ContentModerationService>;
 
   const mockUser: AuthenticatedUser = {
     id: 42,
@@ -33,7 +39,6 @@ describe('PlacesController', () => {
       getByGooglePlaceId: jest.fn(),
       getPhotos: jest.fn(),
       addPhoto: jest.fn(),
-      deletePhoto: jest.fn(),
     };
 
     const mockCloudinaryService = {
@@ -45,19 +50,32 @@ describe('PlacesController', () => {
       providers: [
         { provide: PlacesService, useValue: mockPlacesService },
         { provide: CloudinaryService, useValue: mockCloudinaryService },
+        {
+          provide: DiscoveryService,
+          useValue: { getDiscoveryPlaces: jest.fn(), triggerRefresh: jest.fn() },
+        },
+        {
+          provide: ExperienceService,
+          useValue: { getExperiences: jest.fn(), triggerRefresh: jest.fn() },
+        },
+        {
+          provide: ContentModerationService,
+          useValue: { deletePlacePhoto: jest.fn() },
+        },
       ],
     }).compile();
 
     controller = module.get<PlacesController>(PlacesController);
     placesService = module.get(PlacesService);
     cloudinaryService = module.get(CloudinaryService);
+    contentModerationService = module.get(ContentModerationService);
   });
 
   describe('uploadPhoto', () => {
     it('throws BadRequestException if no file is provided', async () => {
-      await expect(
-        controller.uploadPhoto('place123', mockUser, null as any),
-      ).rejects.toThrow(BadRequestException);
+      await expect(controller.uploadPhoto('place123', mockUser, null as any)).rejects.toThrow(
+        BadRequestException,
+      );
     });
 
     it('uploads to cloudinary and calls placesService.addPhoto with authenticated user id', async () => {
@@ -82,16 +100,16 @@ describe('PlacesController', () => {
   });
 
   describe('deletePhoto', () => {
-    it('calls placesService.deletePhoto with authenticated user id and role', async () => {
-      placesService.deletePhoto.mockResolvedValue(undefined as any);
+    it('delegates deletion to moderation with the authenticated user', async () => {
+      contentModerationService.deletePlacePhoto.mockResolvedValue(undefined);
 
-      await controller.deletePhoto('place123', 99, mockUser);
+      await controller.deletePhoto('place123', 99, mockUser, { reason: 'Duplicate photo' });
 
-      expect(placesService.deletePhoto).toHaveBeenCalledWith(
+      expect(contentModerationService.deletePlacePhoto).toHaveBeenCalledWith(
+        mockUser,
         'place123',
         99,
-        mockUser.id,
-        mockUser.role,
+        { reason: 'Duplicate photo' },
       );
     });
   });

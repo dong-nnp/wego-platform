@@ -101,13 +101,23 @@ describe('AI Streaming Phase 2 (SSE)', () => {
     const events: { type: string; payload: any }[] = [];
     return {
       events,
-      emitStatus: jest.fn((stage, message) => events.push({ type: 'status', payload: { stage, message } })),
+      emitStatus: jest.fn((stage, message) =>
+        events.push({ type: 'status', payload: { stage, message } }),
+      ),
       emitTextDelta: jest.fn((delta) => events.push({ type: 'text_delta', payload: { delta } })),
-      emitItineraryCard: jest.fn((proposal) => events.push({ type: 'itinerary_card', payload: { proposal } })),
-      emitDayPlanOptions: jest.fn((options) => events.push({ type: 'day_plan_options', payload: { options } })),
-      emitSuggestedPlaces: jest.fn((places) => events.push({ type: 'suggested_places', payload: { places } })),
+      emitItineraryCard: jest.fn((proposal) =>
+        events.push({ type: 'itinerary_card', payload: { proposal } }),
+      ),
+      emitDayPlanOptions: jest.fn((options) =>
+        events.push({ type: 'day_plan_options', payload: { options } }),
+      ),
+      emitSuggestedPlaces: jest.fn((places) =>
+        events.push({ type: 'suggested_places', payload: { places } }),
+      ),
       emitDone: jest.fn((messageId) => events.push({ type: 'done', payload: { messageId } })),
-      emitError: jest.fn((errorMessage) => events.push({ type: 'error', payload: { errorMessage } })),
+      emitError: jest.fn((errorMessage) =>
+        events.push({ type: 'error', payload: { errorMessage } }),
+      ),
     };
   }
 
@@ -431,12 +441,8 @@ describe('AI Streaming Phase 2 (SSE)', () => {
       const mockCachedProposal = {
         days: [{ dayNumber: 1, places: [{ placeName: 'Điểm khôi phục' }] }],
       };
-      const mockCachedOptions = [
-        { optionId: 'opt-1', title: 'Phương án 1', places: [] },
-      ];
-      const mockCachedPlaces = [
-        { placeCacheId: 99, name: 'Quán ăn ngon' },
-      ];
+      const mockCachedOptions = [{ optionId: 'opt-1', title: 'Phương án 1', places: [] }];
+      const mockCachedPlaces = [{ placeCacheId: 99, name: 'Quán ăn ngon' }];
 
       // Existing cached operation log with cards
       prismaMock.aiOperationLog.findUnique.mockResolvedValueOnce({
@@ -496,7 +502,12 @@ describe('AI Streaming Phase 2 (SSE)', () => {
         conversationId,
         userId: 1, // Original owner
         status: 'SUCCESS',
-        resultData: { conversationId, userMessage: 'Hack message', messageId: 502, content: 'Private data' },
+        resultData: {
+          conversationId,
+          userMessage: 'Hack message',
+          messageId: 502,
+          content: 'Private data',
+        },
       });
 
       const abortController = new AbortController();
@@ -531,7 +542,12 @@ describe('AI Streaming Phase 2 (SSE)', () => {
         conversationId: 999,
         userId: 5,
         status: 'SUCCESS',
-        resultData: { conversationId: 999, userMessage: 'Tin nhắn cũ', messageId: 503, content: 'Data' },
+        resultData: {
+          conversationId: 999,
+          userMessage: 'Tin nhắn cũ',
+          messageId: 503,
+          content: 'Data',
+        },
       });
 
       const abortController = new AbortController();

@@ -30,8 +30,7 @@ export default function RestaurantDetailScreen() {
     name?: string;
   }>();
 
-  const googlePlaceId =
-    params.googlePlaceId || params.id || params.placeId || '';
+  const googlePlaceId = params.googlePlaceId || params.id || params.placeId || '';
 
   const [place, setPlace] = useState<PlaceCacheItem | null>(null);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
@@ -55,9 +54,7 @@ export default function RestaurantDetailScreen() {
       setPlace(placeData);
       setReviews(reviewsData.data || []);
     } catch (err: any) {
-      setError(
-        err?.response?.data?.message || err?.message || 'Không thể tải thông tin nhà hàng.'
-      );
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải thông tin nhà hàng.');
     } finally {
       setLoading(false);
     }
@@ -174,9 +171,7 @@ export default function RestaurantDetailScreen() {
                   {place.rating ? place.rating.toFixed(1) : 'Chưa có đánh giá'}
                 </Text>
                 {place.userRatingsTotal ? (
-                  <Text style={styles.reviewCount}>
-                    ({place.userRatingsTotal} đánh giá)
-                  </Text>
+                  <Text style={styles.reviewCount}>({place.userRatingsTotal} đánh giá)</Text>
                 ) : null}
               </View>
               {place.formattedAddress ? (
@@ -199,7 +194,11 @@ export default function RestaurantDetailScreen() {
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Hình ảnh thực tế</Text>
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.imagesRow}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.imagesRow}
+              >
                 {gallery.map((img, idx) => (
                   <Image key={idx} source={getSafeImageSource(img)} style={styles.galleryImage} />
                 ))}
@@ -277,9 +276,7 @@ export default function RestaurantDetailScreen() {
                         style={styles.userAvatar}
                       />
                       <View style={styles.userInfo}>
-                        <Text style={styles.userName}>
-                          {review.user?.fullName || 'Thực khách'}
-                        </Text>
+                        <Text style={styles.userName}>{review.user?.fullName || 'Thực khách'}</Text>
                         <View style={styles.starsRow}>
                           {[1, 2, 3, 4, 5].map((s) => (
                             <Ionicons

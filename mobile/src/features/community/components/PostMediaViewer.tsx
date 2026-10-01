@@ -54,11 +54,7 @@ const PostVideoItem: React.FC<{ uri: string }> = ({ uri }) => {
         }}
         hitSlop={8}
       >
-        <Ionicons
-          name={isMuted ? 'volume-mute' : 'volume-high'}
-          size={16}
-          color="#FFFFFF"
-        />
+        <Ionicons name={isMuted ? 'volume-mute' : 'volume-high'} size={16} color="#FFFFFF" />
       </Pressable>
     </View>
   );
@@ -79,9 +75,7 @@ export const PostMediaViewer: React.FC<PostMediaViewerProps> = ({
       {experienceRating != null && experienceRating > 0 && (
         <View style={styles.ratingBadge}>
           <Ionicons name="star" size={14} color="#F59E0B" />
-          <Text style={styles.ratingText}>
-            {experienceRating}.0/5 Trải nghiệm
-          </Text>
+          <Text style={styles.ratingText}>{experienceRating}.0/5 Trải nghiệm</Text>
         </View>
       )}
 
@@ -121,11 +115,7 @@ export const PostMediaViewer: React.FC<PostMediaViewerProps> = ({
       ) : coverImage ? (
         // Tương thích ngược: hiển thị ảnh coverImage bài cũ
         <Pressable onPress={() => setFullscreenImage(coverImage)}>
-          <Image
-            source={{ uri: coverImage }}
-            style={styles.coverImageSingle}
-            resizeMode="cover"
-          />
+          <Image source={{ uri: coverImage }} style={styles.coverImageSingle} resizeMode="cover" />
         </Pressable>
       ) : null}
 

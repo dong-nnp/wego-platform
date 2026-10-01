@@ -21,11 +21,7 @@ import { tripsApi } from '@/features/trips/api/trips.api';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import { toast } from '@/components/ui/Toast';
-import {
-  ChatBubbleContent,
-  DayPlanOptionCard,
-  DayPlanDetailModal,
-} from '@/features/ai/components';
+import { ChatBubbleContent, DayPlanOptionCard, DayPlanDetailModal } from '@/features/ai/components';
 import { router } from '@/lib/navigation';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { FontSize, Spacing } from '@/lib/theme';
@@ -208,7 +204,9 @@ function parseItineraryAndSuggestions(
       if (dayField && /^\d+$/.test(dayField)) {
         dayNumber = parseInt(dayField, 10);
       } else {
-        const dayMatch = (dayField + ' ' + time + ' ' + replaceTargetRaw).match(/(?:ngày|day)\s*(\d+)/i);
+        const dayMatch = (dayField + ' ' + time + ' ' + replaceTargetRaw).match(
+          /(?:ngày|day)\s*(\d+)/i,
+        );
         if (dayMatch) {
           dayNumber = parseInt(dayMatch[1], 10);
         }
@@ -244,7 +242,11 @@ function parseItineraryAndSuggestions(
         badge = `NGÀY ${dayNumber}${badge !== 'GỢI Ý' ? ` • ${badge}` : ''}`;
       }
 
-      const mealStr = meal ? `bữa ${meal.toLowerCase()}` : (badge && !badge.includes('GỢI Ý') && !badge.includes('PHỔ BIẾN') ? badge.toLowerCase() : '');
+      const mealStr = meal
+        ? `bữa ${meal.toLowerCase()}`
+        : badge && !badge.includes('GỢI Ý') && !badge.includes('PHỔ BIẾN')
+          ? badge.toLowerCase()
+          : '';
       const replaceStr = replaceTarget ? `thay thế cho ${replaceTarget}` : '';
       const timeStr = time ? `lúc ${time}` : '';
       const applyParts = [
@@ -252,7 +254,7 @@ function parseItineraryAndSuggestions(
         replaceStr,
         mealStr ? `vào ${mealStr}` : '',
         timeStr,
-        `vào lịch trình`
+        `vào lịch trình`,
       ].filter(Boolean);
 
       const matchedPlace = suggestedPlaces?.find(
@@ -298,7 +300,10 @@ function parseItineraryAndSuggestions(
 
     if (tableLines.length >= 3) {
       introText = lines.slice(0, tableStartIndex).join('\n').trim();
-      outroText = lines.slice(tableEndIndex + 1).join('\n').trim();
+      outroText = lines
+        .slice(tableEndIndex + 1)
+        .join('\n')
+        .trim();
 
       const dataRows = tableLines.slice(2);
       dataRows.forEach((row, idx) => {
@@ -353,8 +358,8 @@ function parseItineraryAndSuggestions(
           const badge = mealType
             ? mealType.toUpperCase()
             : currentDay
-            ? currentDay.toUpperCase()
-            : 'GỢI Ý';
+              ? currentDay.toUpperCase()
+              : 'GỢI Ý';
 
           const matchedPlace = suggestedPlaces?.find(
             (sp) =>
@@ -372,8 +377,9 @@ function parseItineraryAndSuggestions(
             mealType,
             time,
             replaceTarget,
-            description: reasonRaw.replace(/\*\*/g, '') || 'Địa điểm hấp dẫn cho chuyến đi của bạn.',
-            rating: matchedPlace?.rating || (4.7 + ((idx % 3) * 0.1)),
+            description:
+              reasonRaw.replace(/\*\*/g, '') || 'Địa điểm hấp dẫn cho chuyến đi của bạn.',
+            rating: matchedPlace?.rating || 4.7 + (idx % 3) * 0.1,
             imageUrl: matchedPlace?.photoUrl,
             applyPrompt: time
               ? `Áp dụng ${title} vào lịch trình lúc ${time}`
@@ -386,7 +392,8 @@ function parseItineraryAndSuggestions(
 
   // 3. Parse Bullet List suggestions (e.g. **1. Bún Cá Cay** or ### 1. ...)
   if (suggestions.length === 0) {
-    const bulletSectionRegex = /(?:^|\n)(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?([^\n*#]+)(?:\*\*|#*)\s*\n([\s\S]*?)(?=(?:\n(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?[^\n*#]+(?:\*\*|#*)|\n\s*Bạn muốn|\n\s*Vui lòng|$))/gi;
+    const bulletSectionRegex =
+      /(?:^|\n)(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?([^\n*#]+)(?:\*\*|#*)\s*\n([\s\S]*?)(?=(?:\n(?:###|\*\*)\s*(?:\d+[\.\)]\s*)?[^\n*#]+(?:\*\*|#*)|\n\s*Bạn muốn|\n\s*Vui lòng|$))/gi;
     const matches: Array<{ title: string; body: string; fullMatch: string; index: number }> = [];
     let bMatch;
     while ((bMatch = bulletSectionRegex.exec(remainingText)) !== null) {
@@ -394,7 +401,12 @@ function parseItineraryAndSuggestions(
       const rawBody = bMatch[2].trim();
       const isCardLike = /vị trí|thay thế|đặc sắc|mức giá|giá|món ăn|địa chỉ/i.test(rawBody);
       const isScheduleOrOption = /lịch trình|phương án|kế hoạch|option/i.test(rawTitle);
-      if (rawTitle && !rawTitle.toLowerCase().includes('gợi ý') && isCardLike && !isScheduleOrOption) {
+      if (
+        rawTitle &&
+        !rawTitle.toLowerCase().includes('gợi ý') &&
+        isCardLike &&
+        !isScheduleOrOption
+      ) {
         matches.push({
           title: rawTitle,
           body: rawBody,
@@ -433,10 +445,14 @@ function parseItineraryAndSuggestions(
         const replaceM = item.body.match(/(?:Thay thế cho|Thay thế|Thay)[:\s*]+([^\n]+)/i);
         if (replaceM) replaceTargetRaw = replaceM[1].replace(/\*\*/g, '').trim();
 
-        const descM = item.body.match(/(?:Đặc sắc & Lý do|Điểm đặc sắc|Lý do|Mô tả)[:\s*]+([^\n]+)/i);
+        const descM = item.body.match(
+          /(?:Đặc sắc & Lý do|Điểm đặc sắc|Lý do|Mô tả)[:\s*]+([^\n]+)/i,
+        );
         if (descM) description = descM[1].replace(/\*\*/g, '').trim();
 
-        const priceM = item.body.match(/(?:Mức giá tham khảo|Giá|Chi phí)[:\s*]+([^\n]+(?:\n\s*~?[0-9\s,\.kK]+(?:\s*[-–]\s*[0-9\s,\.kK]+)?(?:\s*(?:VND|VNĐ|đ|\/người))?)?)/i);
+        const priceM = item.body.match(
+          /(?:Mức giá tham khảo|Giá|Chi phí)[:\s*]+([^\n]+(?:\n\s*~?[0-9\s,\.kK]+(?:\s*[-–]\s*[0-9\s,\.kK]+)?(?:\s*(?:VND|VNĐ|đ|\/người))?)?)/i,
+        );
         if (priceM) {
           price = priceM[1].replace(/\*\*/g, '').replace(/\n/g, ' ').trim();
         }
@@ -475,7 +491,7 @@ function parseItineraryAndSuggestions(
           replaceStr,
           badgeStr,
           timeStr,
-          `vào lịch trình`
+          `vào lịch trình`,
         ].filter(Boolean);
 
         const finalTitle = title;
@@ -572,22 +588,22 @@ function groupSuggestions(suggestions: ParsedSuggestionCard[]): SuggestionGroup[
       iconName = mealLabel.includes('SÁNG')
         ? 'sunny-outline'
         : mealLabel.includes('TRƯA')
-        ? 'partly-sunny-outline'
-        : mealLabel.includes('TỐI')
-        ? 'moon-outline'
-        : mealLabel.includes('CAFE')
-        ? 'cafe-outline'
-        : 'calendar-outline';
+          ? 'partly-sunny-outline'
+          : mealLabel.includes('TỐI')
+            ? 'moon-outline'
+            : mealLabel.includes('CAFE')
+              ? 'cafe-outline'
+              : 'calendar-outline';
     } else if (mealLabel) {
       key = `meal-${mealLabel}`;
       label = mealLabel;
       iconName = mealLabel.includes('SÁNG')
         ? 'sunny-outline'
         : mealLabel.includes('TRƯA')
-        ? 'partly-sunny-outline'
-        : mealLabel.includes('TỐI')
-        ? 'moon-outline'
-        : 'restaurant-outline';
+          ? 'partly-sunny-outline'
+          : mealLabel.includes('TỐI')
+            ? 'moon-outline'
+            : 'restaurant-outline';
     }
 
     if (!groupMap.has(key)) {
@@ -625,21 +641,22 @@ function SuggestionCard({
   isApplied?: boolean;
   isExpired?: boolean;
 }) {
-  const displayBadge = compactBadge && item.badge
-    ? item.badge.replace(/^NGÀY\s*\d+\s*•\s*/i, '').trim()
-    : item.badge;
+  const displayBadge =
+    compactBadge && item.badge ? item.badge.replace(/^NGÀY\s*\d+\s*•\s*/i, '').trim() : item.badge;
 
   const isDisabled = disabled || isApplied || isExpired;
 
   return (
-    <View style={[
-      styles.suggestionCard,
-      isSelected && styles.suggestionCardActive,
-      isApplied && { borderColor: '#A7F3D0', backgroundColor: '#F0FDF4' },
-      isExpired && { opacity: 0.65 },
-    ]}>
+    <View
+      style={[
+        styles.suggestionCard,
+        isSelected && styles.suggestionCardActive,
+        isApplied && { borderColor: '#A7F3D0', backgroundColor: '#F0FDF4' },
+        isExpired && { opacity: 0.65 },
+      ]}
+    >
       <Pressable
-        onPress={() => !isDisabled ? onToggleSelect(item) : onViewDetail(item)}
+        onPress={() => (!isDisabled ? onToggleSelect(item) : onViewDetail(item))}
         style={({ pressed }) => [pressed && { opacity: 0.9 }]}
       >
         <SmartImage
@@ -667,12 +684,22 @@ function SuggestionCard({
       <View style={styles.suggestionBody}>
         <Pressable onPress={() => !isDisabled && onToggleSelect(item)}>
           <View style={styles.suggestionTitleRow}>
-            <Text style={[styles.suggestionTitle, isExpired && { color: '#64748B' }]} numberOfLines={1}>
+            <Text
+              style={[styles.suggestionTitle, isExpired && { color: '#64748B' }]}
+              numberOfLines={1}
+            >
               {item.title}
             </Text>
             {isApplied ? (
-              <View style={[styles.suggestionBadge, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 }]}>
-                <Text style={[styles.suggestionBadgeText, { color: '#059669', fontWeight: '700' }]}>ĐÃ ÁP DỤNG</Text>
+              <View
+                style={[
+                  styles.suggestionBadge,
+                  { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 },
+                ]}
+              >
+                <Text style={[styles.suggestionBadgeText, { color: '#059669', fontWeight: '700' }]}>
+                  ĐÃ ÁP DỤNG
+                </Text>
               </View>
             ) : displayBadge ? (
               <View style={styles.suggestionBadge}>
@@ -687,13 +714,18 @@ function SuggestionCard({
             {item.time ? (
               <View style={styles.suggestionMetaChip}>
                 <Ionicons name="time-outline" size={11} color="#0284C7" />
-                <Text style={styles.suggestionMetaChipText} numberOfLines={1}>{item.time}</Text>
+                <Text style={styles.suggestionMetaChipText} numberOfLines={1}>
+                  {item.time}
+                </Text>
               </View>
             ) : null}
             {item.replaceTarget ? (
               <View style={[styles.suggestionMetaChip, { backgroundColor: '#FEF3C7' }]}>
                 <Ionicons name="swap-horizontal" size={11} color="#B45309" />
-                <Text style={[styles.suggestionMetaChipText, { color: '#B45309' }]} numberOfLines={1}>
+                <Text
+                  style={[styles.suggestionMetaChipText, { color: '#B45309' }]}
+                  numberOfLines={1}
+                >
                   Thay: {item.replaceTarget}
                 </Text>
               </View>
@@ -701,7 +733,10 @@ function SuggestionCard({
           </View>
         ) : null}
 
-        <Text style={[styles.suggestionDescription, isExpired && { color: '#94A3B8' }]} numberOfLines={2}>
+        <Text
+          style={[styles.suggestionDescription, isExpired && { color: '#94A3B8' }]}
+          numberOfLines={2}
+        >
           {item.description}
         </Text>
 
@@ -713,23 +748,32 @@ function SuggestionCard({
         ) : null}
 
         <View style={styles.suggestionActionsRow}>
-          <Pressable
-            style={styles.suggestionDetailBtn}
-            onPress={() => onViewDetail(item)}
-          >
+          <Pressable style={styles.suggestionDetailBtn} onPress={() => onViewDetail(item)}>
             <Ionicons name="information-circle-outline" size={13} color="#0052B4" />
             <Text style={styles.suggestionDetailBtnText}>Chi tiết</Text>
           </Pressable>
 
           {isApplied ? (
-            <View style={[styles.suggestionSelectBtn, { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 }]}>
+            <View
+              style={[
+                styles.suggestionSelectBtn,
+                { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 },
+              ]}
+            >
               <Ionicons name="checkmark-circle" size={14} color="#059669" />
-              <Text style={[styles.suggestionSelectBtnText, { color: '#059669', fontWeight: '700' }]}>
+              <Text
+                style={[styles.suggestionSelectBtnText, { color: '#059669', fontWeight: '700' }]}
+              >
                 Đã áp dụng
               </Text>
             </View>
           ) : isExpired ? (
-            <View style={[styles.suggestionSelectBtn, { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', borderWidth: 1 }]}>
+            <View
+              style={[
+                styles.suggestionSelectBtn,
+                { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', borderWidth: 1 },
+              ]}
+            >
               <Ionicons name="ban-outline" size={14} color="#94A3B8" />
               <Text style={[styles.suggestionSelectBtnText, { color: '#94A3B8' }]}>
                 Hết hiệu lực
@@ -788,9 +832,7 @@ function ItineraryPreviewCard({
   isApplying?: boolean;
   onViewDetail: () => void;
 }) {
-  const [expandedDay, setExpandedDay] = useState<number | null>(
-    itinerary.days[0]?.dayNumber ?? 1
-  );
+  const [expandedDay, setExpandedDay] = useState<number | null>(itinerary.days[0]?.dayNumber ?? 1);
 
   return (
     <View style={styles.itineraryCard}>
@@ -812,7 +854,8 @@ function ItineraryPreviewCard({
             {isApplied ? 'Lịch trình đã được cập nhật' : 'Đề xuất tối ưu lịch trình'}
           </Text>
           <Text style={styles.itineraryCardSubtitle}>
-            {itinerary.days.length} ngày khám phá • {isApplied ? 'Đã lưu vào chuyến đi' : 'Xem trước (Chưa áp dụng)'}
+            {itinerary.days.length} ngày khám phá •{' '}
+            {isApplied ? 'Đã lưu vào chuyến đi' : 'Xem trước (Chưa áp dụng)'}
           </Text>
         </View>
       </LinearGradient>
@@ -829,7 +872,9 @@ function ItineraryPreviewCard({
                 style={styles.itineraryDayHeader}
                 onPress={() => setExpandedDay(isExpanded ? null : dayNum)}
               >
-                <View style={[styles.itineraryDayBadge, isApplied && { backgroundColor: '#059669' }]}>
+                <View
+                  style={[styles.itineraryDayBadge, isApplied && { backgroundColor: '#059669' }]}
+                >
                   <Text style={styles.itineraryDayBadgeText}>Ngày {dayNum}</Text>
                 </View>
                 <Text style={styles.itineraryDayTitle} numberOfLines={1}>
@@ -843,102 +888,105 @@ function ItineraryPreviewCard({
                 />
               </Pressable>
 
-              {isExpanded && day.places && day.places.length > 0 && (() => {
-                let cursorMinutes = 8 * 60;
-                if ((day as any).dayStartTime) {
-                  const m = String((day as any).dayStartTime).match(/T?(\d{1,2}):(\d{2})/);
-                  if (m) cursorMinutes = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
-                }
+              {isExpanded &&
+                day.places &&
+                day.places.length > 0 &&
+                (() => {
+                  let cursorMinutes = 8 * 60;
+                  if ((day as any).dayStartTime) {
+                    const m = String((day as any).dayStartTime).match(/T?(\d{1,2}):(\d{2})/);
+                    if (m) cursorMinutes = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+                  }
 
-                const rawTimes = day.places.map((p) =>
-                  formatMiniTime(p.arrivalTime || (p as any).startTime)
-                );
-                const validTimes = rawTimes.filter(Boolean);
-                const allIdentical =
-                  validTimes.length > 1 && validTimes.every((t) => t === validTimes[0]);
+                  const rawTimes = day.places.map((p) =>
+                    formatMiniTime(p.arrivalTime || (p as any).startTime),
+                  );
+                  const validTimes = rawTimes.filter(Boolean);
+                  const allIdentical =
+                    validTimes.length > 1 && validTimes.every((t) => t === validTimes[0]);
 
-                const displayTimes = day.places.map((place, idx) => {
-                  const raw = rawTimes[idx];
-                  const duration =
-                    typeof place.duration === 'number' && place.duration > 0
-                      ? place.duration
-                      : 60;
-                  if (raw && !allIdentical) {
-                    const match = raw.match(/(\d{1,2}):(\d{2})/);
-                    if (match) {
-                      const placeMins = parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
-                      if (placeMins >= cursorMinutes || idx === 0) {
-                        cursorMinutes = placeMins + duration + 20;
-                        return raw;
+                  const displayTimes = day.places.map((place, idx) => {
+                    const raw = rawTimes[idx];
+                    const duration =
+                      typeof place.duration === 'number' && place.duration > 0
+                        ? place.duration
+                        : 60;
+                    if (raw && !allIdentical) {
+                      const match = raw.match(/(\d{1,2}):(\d{2})/);
+                      if (match) {
+                        const placeMins = parseInt(match[1], 10) * 60 + parseInt(match[2], 10);
+                        if (placeMins >= cursorMinutes || idx === 0) {
+                          cursorMinutes = placeMins + duration + 20;
+                          return raw;
+                        }
                       }
                     }
-                  }
-                  const hh = String(Math.floor(cursorMinutes / 60) % 24).padStart(2, '0');
-                  const mm = String(cursorMinutes % 60).padStart(2, '0');
-                  cursorMinutes += duration + 20;
-                  return `${hh}:${mm}`;
-                });
+                    const hh = String(Math.floor(cursorMinutes / 60) % 24).padStart(2, '0');
+                    const mm = String(cursorMinutes % 60).padStart(2, '0');
+                    cursorMinutes += duration + 20;
+                    return `${hh}:${mm}`;
+                  });
 
-                return (
-                  <View style={styles.itineraryPlacesList}>
-                    {day.places.map((place, pIdx) => {
-                      const placeName =
-                        place.aiPlaceName ||
-                        place.name ||
-                        (place as any).placeName ||
-                        (place as any).title ||
-                        'Địa điểm';
-                      const timeStr = displayTimes[pIdx];
-                    return (
-                      <View key={pIdx} style={styles.itineraryPlaceItem}>
-                        <View
-                          style={[
-                            styles.itineraryPlaceBullet,
-                            isApplied && { backgroundColor: '#ECFDF5' },
-                          ]}
-                        >
-                          <Ionicons
-                            name="location"
-                            size={12}
-                            color={isApplied ? '#059669' : '#0052B4'}
-                          />
-                        </View>
-                        <View style={{ flex: 1 }}>
-                          <View style={styles.itineraryPlaceNameRow}>
-                            <Text style={styles.itineraryPlaceName} numberOfLines={1}>
-                              {placeName}
-                            </Text>
-                            {timeStr ? (
-                              <Text
-                                style={[
-                                  styles.itineraryPlaceTime,
-                                  isApplied && {
-                                    color: '#059669',
-                                    backgroundColor: '#ECFDF5',
-                                  },
-                                ]}
-                              >
-                                {timeStr}
-                              </Text>
-                            ) : null}
+                  return (
+                    <View style={styles.itineraryPlacesList}>
+                      {day.places.map((place, pIdx) => {
+                        const placeName =
+                          place.aiPlaceName ||
+                          place.name ||
+                          (place as any).placeName ||
+                          (place as any).title ||
+                          'Địa điểm';
+                        const timeStr = displayTimes[pIdx];
+                        return (
+                          <View key={pIdx} style={styles.itineraryPlaceItem}>
+                            <View
+                              style={[
+                                styles.itineraryPlaceBullet,
+                                isApplied && { backgroundColor: '#ECFDF5' },
+                              ]}
+                            >
+                              <Ionicons
+                                name="location"
+                                size={12}
+                                color={isApplied ? '#059669' : '#0052B4'}
+                              />
+                            </View>
+                            <View style={{ flex: 1 }}>
+                              <View style={styles.itineraryPlaceNameRow}>
+                                <Text style={styles.itineraryPlaceName} numberOfLines={1}>
+                                  {placeName}
+                                </Text>
+                                {timeStr ? (
+                                  <Text
+                                    style={[
+                                      styles.itineraryPlaceTime,
+                                      isApplied && {
+                                        color: '#059669',
+                                        backgroundColor: '#ECFDF5',
+                                      },
+                                    ]}
+                                  >
+                                    {timeStr}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              {place.duration ? (
+                                <Text style={styles.itineraryPlaceDuration}>
+                                  ⏱ {place.duration} phút
+                                </Text>
+                              ) : null}
+                              {place.note || (place as any).description ? (
+                                <Text style={styles.itineraryPlaceNote} numberOfLines={2}>
+                                  💡 {place.note || (place as any).description}
+                                </Text>
+                              ) : null}
+                            </View>
                           </View>
-                          {place.duration ? (
-                            <Text style={styles.itineraryPlaceDuration}>
-                              ⏱ {place.duration} phút
-                            </Text>
-                          ) : null}
-                          {(place.note || (place as any).description) ? (
-                            <Text style={styles.itineraryPlaceNote} numberOfLines={2}>
-                              💡 {place.note || (place as any).description}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              );
-            })()}
+                        );
+                      })}
+                    </View>
+                  );
+                })()}
             </View>
           );
         })}
@@ -1016,8 +1064,11 @@ function getMessageActionStatus(
   }
 
   const isDayPlanAppliedInThisMsg = !!appliedDayPlanOptionId;
-  const isBatchAppliedInThisMsg = !!appliedBatchMessages[msg.id] || (newerSnapshotExists && !isDayPlanAppliedInThisMsg);
-  const isProposalAppliedInThisMsg = !!appliedProposalMessages[msg.id] || (newerSnapshotExists && !isDayPlanAppliedInThisMsg && !isBatchAppliedInThisMsg);
+  const isBatchAppliedInThisMsg =
+    !!appliedBatchMessages[msg.id] || (newerSnapshotExists && !isDayPlanAppliedInThisMsg);
+  const isProposalAppliedInThisMsg =
+    !!appliedProposalMessages[msg.id] ||
+    (newerSnapshotExists && !isDayPlanAppliedInThisMsg && !isBatchAppliedInThisMsg);
 
   // If this message or any action after it was applied, or a newer AI action message exists:
   const isSuperseded = newerSnapshotExists || newerAiWithActionsExists;
@@ -1048,7 +1099,10 @@ export default function TripAiChatScreen() {
   const [initialLoading, setInitialLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [streamingStatus, setStreamingStatus] = useState<string>('');
-  const [failedMessage, setFailedMessage] = useState<{ content: string; clientMessageId: string } | null>(null);
+  const [failedMessage, setFailedMessage] = useState<{
+    content: string;
+    clientMessageId: string;
+  } | null>(null);
   const lastClientMessageIdRef = useRef<string>('');
   const abortStreamRef = useRef<(() => void) | null>(null);
   const [input, setInput] = useState(params.initialPrompt || '');
@@ -1060,7 +1114,9 @@ export default function TripAiChatScreen() {
   const [applyingProposalId, setApplyingProposalId] = useState<number | null>(null);
   const [appliedDayPlans, setAppliedDayPlans] = useState<Record<number, string>>({});
   const [appliedBatchMessages, setAppliedBatchMessages] = useState<Record<number, boolean>>({});
-  const [appliedProposalMessages, setAppliedProposalMessages] = useState<Record<number, boolean>>({});
+  const [appliedProposalMessages, setAppliedProposalMessages] = useState<Record<number, boolean>>(
+    {},
+  );
   const [viewingDayPlanOption, setViewingDayPlanOption] = useState<{
     option: DayPlanOption;
     messageId: number;
@@ -1083,7 +1139,7 @@ export default function TripAiChatScreen() {
           duration: 900,
           useNativeDriver: true,
         }),
-      ])
+      ]),
     );
     pulseLoop.start();
     return () => {
@@ -1109,7 +1165,7 @@ export default function TripAiChatScreen() {
       // Create or get conversation for this trip
       const conv = await aiApi.createConversation(
         `Chỉnh sửa lịch trình: ${tripData.title}`,
-        tripId
+        tripId,
       );
       setConversationId(conv.id);
 
@@ -1119,7 +1175,7 @@ export default function TripAiChatScreen() {
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message || 'Không thể tải phòng trò chuyện AI.',
-        'Lỗi khởi tạo'
+        'Lỗi khởi tạo',
       );
     } finally {
       setInitialLoading(false);
@@ -1135,7 +1191,10 @@ export default function TripAiChatScreen() {
     if (!content || sending || !conversationId) return;
 
     if (content.length > 1000) {
-      toast.warning('Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.', 'Tin nhắn quá dài');
+      toast.warning(
+        'Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.',
+        'Tin nhắn quá dài',
+      );
       return;
     }
 
@@ -1143,7 +1202,8 @@ export default function TripAiChatScreen() {
       setInput('');
     }
 
-    const clientMessageId = retryClientMessageId || `cmsg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const clientMessageId =
+      retryClientMessageId || `cmsg_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
     lastClientMessageIdRef.current = clientMessageId;
 
     const tempUserMsg: ConversationMessageItem = {
@@ -1165,86 +1225,72 @@ export default function TripAiChatScreen() {
     setFailedMessage(null);
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
 
-    abortStreamRef.current = aiApi.sendMessageStream(
-      conversationId,
-      content,
-      clientMessageId,
-      {
-        onStatus: (_stage, message) => {
-          setStreamingStatus(message);
-        },
-        onTextDelta: (delta) => {
-          accumulatedContent += delta;
-          setMessages((prev) => {
-            const existingAi = prev.find((m) => m.id === tempAiId);
-            if (existingAi) {
-              return prev.map((m) =>
-                m.id === tempAiId ? { ...m, content: accumulatedContent } : m,
-              );
-            } else {
-              const newAiMsg: ConversationMessageItem = {
-                id: tempAiId,
-                conversationId,
-                role: 'assistant',
-                content: accumulatedContent,
-                createdAt: new Date().toISOString(),
-              };
-              return [...prev, newAiMsg];
-            }
-          });
-          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 40);
-        },
-        onItineraryCard: (proposal) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === tempAiId ? { ...m, itineraryProposal: proposal } : m,
-            ),
-          );
-        },
-        onDayPlanOptions: (options) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === tempAiId ? { ...m, dayPlanOptions: options } : m,
-            ),
-          );
-        },
-        onSuggestedPlaces: (places) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === tempAiId ? { ...m, suggestedPlaces: places } : m,
-            ),
-          );
-        },
-        onDone: (messageId) => {
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === tempAiId ? { ...m, id: messageId } : m,
-            ),
-          );
-          setSending(false);
-          setStreamingStatus('');
-          setFailedMessage(null);
-          abortStreamRef.current = null;
-          if (tripId) {
-            tripsApi.getTripDetail(tripId).then(setTrip).catch(() => {});
-          }
-          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
-        },
-        onError: (err) => {
-          toast.error(
-            err?.message || 'Mất kết nối với AI. Nhấn Thử lại để nhận kết quả.',
-            'Lỗi kết nối',
-          );
-          setSending(false);
-          setStreamingStatus('');
-          abortStreamRef.current = null;
-          setFailedMessage({ content, clientMessageId });
-          if (!accumulatedContent && !retryClientMessageId) {
-            setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id && m.id !== tempAiId));
-          }
-        },
+    abortStreamRef.current = aiApi.sendMessageStream(conversationId, content, clientMessageId, {
+      onStatus: (_stage, message) => {
+        setStreamingStatus(message);
       },
-    );
+      onTextDelta: (delta) => {
+        accumulatedContent += delta;
+        setMessages((prev) => {
+          const existingAi = prev.find((m) => m.id === tempAiId);
+          if (existingAi) {
+            return prev.map((m) => (m.id === tempAiId ? { ...m, content: accumulatedContent } : m));
+          } else {
+            const newAiMsg: ConversationMessageItem = {
+              id: tempAiId,
+              conversationId,
+              role: 'assistant',
+              content: accumulatedContent,
+              createdAt: new Date().toISOString(),
+            };
+            return [...prev, newAiMsg];
+          }
+        });
+        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 40);
+      },
+      onItineraryCard: (proposal) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempAiId ? { ...m, itineraryProposal: proposal } : m)),
+        );
+      },
+      onDayPlanOptions: (options) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempAiId ? { ...m, dayPlanOptions: options } : m)),
+        );
+      },
+      onSuggestedPlaces: (places) => {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempAiId ? { ...m, suggestedPlaces: places } : m)),
+        );
+      },
+      onDone: (messageId) => {
+        setMessages((prev) => prev.map((m) => (m.id === tempAiId ? { ...m, id: messageId } : m)));
+        setSending(false);
+        setStreamingStatus('');
+        setFailedMessage(null);
+        abortStreamRef.current = null;
+        if (tripId) {
+          tripsApi
+            .getTripDetail(tripId)
+            .then(setTrip)
+            .catch(() => {});
+        }
+        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+      },
+      onError: (err) => {
+        toast.error(
+          err?.message || 'Mất kết nối với AI. Nhấn Thử lại để nhận kết quả.',
+          'Lỗi kết nối',
+        );
+        setSending(false);
+        setStreamingStatus('');
+        abortStreamRef.current = null;
+        setFailedMessage({ content, clientMessageId });
+        if (!accumulatedContent && !retryClientMessageId) {
+          setMessages((prev) => prev.filter((m) => m.id !== tempUserMsg.id && m.id !== tempAiId));
+        }
+      },
+    });
   };
 
   const handleConvertCredit = async () => {
@@ -1291,13 +1337,11 @@ export default function TripAiChatScreen() {
             }
           },
         },
-      ]
+      ],
     );
   };
 
-  const remainingEdits = trip
-    ? Math.max(0, trip.freeAIEditLimit - trip.usedAIEditCount)
-    : 0;
+  const remainingEdits = trip ? Math.max(0, trip.freeAIEditLimit - trip.usedAIEditCount) : 0;
 
   const handleViewPlaceDetail = async (item: ParsedSuggestionCard) => {
     if (item.googlePlaceId) {
@@ -1342,7 +1386,7 @@ export default function TripAiChatScreen() {
               const conv = await aiApi.createConversation(
                 `Chỉnh sửa lịch trình: ${tripData.title}`,
                 tripId,
-                true
+                true,
               );
               setConversationId(conv.id);
               setMessages([]);
@@ -1353,7 +1397,7 @@ export default function TripAiChatScreen() {
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -1402,7 +1446,7 @@ export default function TripAiChatScreen() {
         [
           { text: 'Để sau', style: 'cancel' },
           { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ]
+        ],
       );
       return;
     }
@@ -1443,7 +1487,13 @@ export default function TripAiChatScreen() {
       toast.success(`Đã áp dụng thành công ${res.appliedCount} thay đổi vào lịch trình!`);
       setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
     } catch (err: any) {
-      toast.error(getFriendlyErrorMessage(err) || err?.response?.data?.message || err?.message || 'Không thể áp dụng các thay đổi.', 'Lỗi áp dụng');
+      toast.error(
+        getFriendlyErrorMessage(err) ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Không thể áp dụng các thay đổi.',
+        'Lỗi áp dụng',
+      );
     } finally {
       setApplyingBatch(false);
     }
@@ -1459,7 +1509,7 @@ export default function TripAiChatScreen() {
         [
           { text: 'Để sau', style: 'cancel' },
           { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ]
+        ],
       );
       return;
     }
@@ -1493,20 +1543,23 @@ export default function TripAiChatScreen() {
               }));
               setViewingDayPlanOption(null);
               toast.success(
-                `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`
+                `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`,
               );
               setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
             } catch (err: any) {
               toast.error(
-                getFriendlyErrorMessage(err) || err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng phương án.',
-                'Không thể áp dụng'
+                getFriendlyErrorMessage(err) ||
+                  err?.response?.data?.message ||
+                  err?.message ||
+                  'Có lỗi xảy ra khi áp dụng phương án.',
+                'Không thể áp dụng',
               );
             } finally {
               setApplyingDayPlan(false);
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -1520,7 +1573,7 @@ export default function TripAiChatScreen() {
         [
           { text: 'Để sau', style: 'cancel' },
           { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ]
+        ],
       );
       return;
     }
@@ -1552,7 +1605,7 @@ export default function TripAiChatScreen() {
                 const updated = prev.map((m) =>
                   m.id === messageId
                     ? { ...m, itinerarySnapshot: res.trip ? {} : m.itinerarySnapshot }
-                    : m
+                    : m,
                 );
                 if (res.message && !updated.some((m) => m.id === res.message!.id)) {
                   return [...updated, res.message];
@@ -1561,20 +1614,23 @@ export default function TripAiChatScreen() {
               });
 
               toast.success(
-                'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.'
+                'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.',
               );
               setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
             } catch (err: any) {
               toast.error(
-                getFriendlyErrorMessage(err) || err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi áp dụng đề xuất.',
-                'Không thể áp dụng'
+                getFriendlyErrorMessage(err) ||
+                  err?.response?.data?.message ||
+                  err?.message ||
+                  'Có lỗi xảy ra khi áp dụng đề xuất.',
+                'Không thể áp dụng',
               );
             } finally {
               setApplyingProposalId(null);
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -1587,20 +1643,13 @@ export default function TripAiChatScreen() {
         end={{ x: 1, y: 1 }}
         style={styles.headerGradient}
       >
-        <Pressable
-          style={styles.headerGlassBtn}
-          onPress={() => router.back()}
-          hitSlop={8}
-        >
+        <Pressable style={styles.headerGlassBtn} onPress={() => router.back()} hitSlop={8}>
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </Pressable>
 
         {/* 3D Illustration Avatar Bot với viền Glow nhẹ */}
         <View style={styles.avatarGlowContainer}>
-          <LinearGradient
-            colors={['#38BDF8', '#0284C7', '#0369A1']}
-            style={styles.avatarGradient}
-          >
+          <LinearGradient colors={['#38BDF8', '#0284C7', '#0369A1']} style={styles.avatarGradient}>
             <Ionicons name="sparkles" size={18} color="#FFFFFF" />
           </LinearGradient>
         </View>
@@ -1615,11 +1664,7 @@ export default function TripAiChatScreen() {
           </View>
         </View>
 
-        <Pressable
-          style={styles.headerGlassBtn}
-          onPress={handleResetConversation}
-          hitSlop={8}
-        >
+        <Pressable style={styles.headerGlassBtn} onPress={handleResetConversation} hitSlop={8}>
           <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
         </Pressable>
       </LinearGradient>
@@ -1647,10 +1692,7 @@ export default function TripAiChatScreen() {
                   {converting ? 'Đang đổi...' : 'Đổi 1 Credit'}
                 </Text>
               </Pressable>
-              <Pressable
-                style={styles.buyPkgBtn}
-                onPress={() => router.push('/pricing' as never)}
-              >
+              <Pressable style={styles.buyPkgBtn} onPress={() => router.push('/pricing' as never)}>
                 <Text style={styles.buyPkgBtnText}>Mua thêm</Text>
               </Pressable>
             </View>
@@ -1684,7 +1726,8 @@ export default function TripAiChatScreen() {
                 </View>
                 <Text style={styles.emptyTitle}>Sửa đổi lịch trình cùng AI</Text>
                 <Text style={styles.emptySubtitle}>
-                  Bạn có thể yêu cầu AI thay đổi quán ăn, thêm địa điểm check-in, đổi thứ tự di chuyển hoặc tối ưu lại ngân sách.
+                  Bạn có thể yêu cầu AI thay đổi quán ăn, thêm địa điểm check-in, đổi thứ tự di
+                  chuyển hoặc tối ưu lại ngân sách.
                 </Text>
 
                 <View style={styles.suggestionsContainer}>
@@ -1706,9 +1749,9 @@ export default function TripAiChatScreen() {
                 const isUser = msg.role === 'user';
                 const timeStr = msg.createdAt
                   ? new Date(msg.createdAt).toLocaleTimeString('vi-VN', {
-                    hour: '2-digit',
-                    minute: '2-digit',
-                  })
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
                   : '';
 
                 if (isUser) {
@@ -1730,8 +1773,16 @@ export default function TripAiChatScreen() {
                   (msg.itineraryProposal as any).days.length > 0
                     ? (msg.itineraryProposal as ParsedItinerary)
                     : null;
-                const { itinerary: parsedItinerary, introText, outroText, suggestions } =
-                  parseItineraryAndSuggestions(msg.content, msg.suggestedPlaces, hasDayPlanOptions);
+                const {
+                  itinerary: parsedItinerary,
+                  introText,
+                  outroText,
+                  suggestions,
+                } = parseItineraryAndSuggestions(
+                  msg.content,
+                  msg.suggestedPlaces,
+                  hasDayPlanOptions,
+                );
                 const itinerary = proposalItinerary || parsedItinerary;
                 const hasSnapshot =
                   msg.itinerarySnapshot !== null && msg.itinerarySnapshot !== undefined;
@@ -1752,14 +1803,29 @@ export default function TripAiChatScreen() {
                     key={msg.id}
                     style={[
                       styles.aiBubbleContainer,
-                      (hasSuggestions || hasDayPlanOptions || !!itinerary) && { maxWidth: '100%', width: '100%' },
+                      (hasSuggestions || hasDayPlanOptions || !!itinerary) && {
+                        maxWidth: '100%',
+                        width: '100%',
+                      },
                     ]}
                   >
                     {/* 1. Lời dẫn giới thiệu (nếu có) */}
                     {introText ? (
-                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions || !!itinerary) && { alignSelf: 'flex-start', maxWidth: '85%' }]}>
+                      <View
+                        style={[
+                          styles.aiBubble,
+                          (hasSuggestions || hasDayPlanOptions || !!itinerary) && {
+                            alignSelf: 'flex-start',
+                            maxWidth: '85%',
+                          },
+                        ]}
+                      >
                         <ChatBubbleContent content={introText} isUser={false} />
-                        {!hasSuggestions && !hasDayPlanOptions && !outroText && !itinerary && timeStr ? (
+                        {!hasSuggestions &&
+                        !hasDayPlanOptions &&
+                        !outroText &&
+                        !itinerary &&
+                        timeStr ? (
                           <Text style={styles.aiTimeText}>{timeStr}</Text>
                         ) : null}
                       </View>
@@ -1781,7 +1847,9 @@ export default function TripAiChatScreen() {
                               ]}
                             >
                               {/* Header nhóm: hiển thị nếu có nhiều ngày hoặc có nhãn ngày rõ ràng */}
-                              {(isMultiGroup || group.dayNumber || (group.label && group.label !== 'GỢI Ý ĐỀ XUẤT')) && (
+                              {(isMultiGroup ||
+                                group.dayNumber ||
+                                (group.label && group.label !== 'GỢI Ý ĐỀ XUẤT')) && (
                                 <View style={styles.suggestionGroupHeader}>
                                   <View style={styles.suggestionGroupHeaderLeft}>
                                     <View style={styles.suggestionGroupIconBox}>
@@ -1809,10 +1877,18 @@ export default function TripAiChatScreen() {
                                     isSelected={!!selectedCards[item.id]}
                                     onToggleSelect={handleToggleSelectCard}
                                     onViewDetail={(sug) => handleViewPlaceDetail(sug)}
-                                    disabled={sending || applyingBatch || actionStatus.isBatchAppliedInThisMsg || actionStatus.isSuperseded}
+                                    disabled={
+                                      sending ||
+                                      applyingBatch ||
+                                      actionStatus.isBatchAppliedInThisMsg ||
+                                      actionStatus.isSuperseded
+                                    }
                                     compactBadge={isMultiGroup || !!group.dayNumber}
                                     isApplied={actionStatus.isBatchAppliedInThisMsg}
-                                    isExpired={!actionStatus.isBatchAppliedInThisMsg && actionStatus.isSuperseded}
+                                    isExpired={
+                                      !actionStatus.isBatchAppliedInThisMsg &&
+                                      actionStatus.isSuperseded
+                                    }
                                   />
                                 ))}
                               </ScrollView>
@@ -1827,9 +1903,11 @@ export default function TripAiChatScreen() {
                       <View style={{ width: '100%', marginVertical: 6, gap: 10 }}>
                         {msg.dayPlanOptions!.map((planOpt, optIdx) => {
                           const isOptionApplied =
-                            actionStatus.appliedDayPlanOptionId === (planOpt.optionId || planOpt.title);
+                            actionStatus.appliedDayPlanOptionId ===
+                            (planOpt.optionId || planOpt.title);
                           const isOptionExpired =
-                            !isOptionApplied && (actionStatus.isDayPlanAppliedInThisMsg || actionStatus.isSuperseded);
+                            !isOptionApplied &&
+                            (actionStatus.isDayPlanAppliedInThisMsg || actionStatus.isSuperseded);
 
                           return (
                             <DayPlanOptionCard
@@ -1850,7 +1928,16 @@ export default function TripAiChatScreen() {
 
                     {/* 3. Lời kết / câu hỏi thêm */}
                     {outroText ? (
-                      <View style={[styles.aiBubble, (hasSuggestions || hasDayPlanOptions || !!itinerary) && { alignSelf: 'flex-start', maxWidth: '85%', marginTop: 4 }]}>
+                      <View
+                        style={[
+                          styles.aiBubble,
+                          (hasSuggestions || hasDayPlanOptions || !!itinerary) && {
+                            alignSelf: 'flex-start',
+                            maxWidth: '85%',
+                            marginTop: 4,
+                          },
+                        ]}
+                      >
                         <ChatBubbleContent content={outroText} isUser={false} />
                         {!itinerary && timeStr ? (
                           <Text style={styles.aiTimeText}>{timeStr}</Text>
@@ -1884,16 +1971,25 @@ export default function TripAiChatScreen() {
                     )}
 
                     {/* Nếu không có gì được parse nhưng là tin nhắn AI thuần túy */}
-                    {!introText && !hasSuggestions && !hasDayPlanOptions && !outroText && !itinerary && (
-                      <View style={styles.aiBubble}>
-                        <Text style={styles.aiBubbleText}>{msg.content}</Text>
-                        {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
-                      </View>
-                    )}
+                    {!introText &&
+                      !hasSuggestions &&
+                      !hasDayPlanOptions &&
+                      !outroText &&
+                      !itinerary && (
+                        <View style={styles.aiBubble}>
+                          <Text style={styles.aiBubbleText}>{msg.content}</Text>
+                          {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
+                        </View>
+                      )}
 
                     {/* Hiển thị timestamp ở dưới nếu có suggestions/dayPlanOptions/itinerary và chưa render timestamp */}
                     {(hasSuggestions || hasDayPlanOptions || !!itinerary) && timeStr && (
-                      <Text style={[styles.aiTimeText, { alignSelf: 'flex-start', marginLeft: 4, marginTop: 2 }]}>
+                      <Text
+                        style={[
+                          styles.aiTimeText,
+                          { alignSelf: 'flex-start', marginLeft: 4, marginTop: 2 },
+                        ]}
+                      >
                         {timeStr}
                       </Text>
                     )}
@@ -1905,9 +2001,7 @@ export default function TripAiChatScreen() {
             {sending && (
               <View style={styles.typingContainer}>
                 <ActivityIndicator size="small" color="#0060A9" />
-                <Text style={styles.typingText}>
-                  {streamingStatus || 'AI đang xử lý...'}
-                </Text>
+                <Text style={styles.typingText}>{streamingStatus || 'AI đang xử lý...'}</Text>
               </View>
             )}
           </ScrollView>
@@ -1972,12 +2066,7 @@ export default function TripAiChatScreen() {
         )}
 
         {/* Thanh nhập liệu Pill-Shape */}
-        <View
-          style={[
-            styles.inputSection,
-            { paddingBottom: Math.max(insets.bottom, 12) },
-          ]}
-        >
+        <View style={[styles.inputSection, { paddingBottom: Math.max(insets.bottom, 12) }]}>
           <View style={styles.inputPillContainer}>
             <TextInput
               style={styles.pillTextInput}
@@ -1992,7 +2081,10 @@ export default function TripAiChatScreen() {
             <Pressable
               style={styles.inlineIconBtn}
               onPress={() =>
-                toast.info('Bạn có thể nói trực tiếp qua bàn phím của điện thoại.', 'Nhận diện giọng nói')
+                toast.info(
+                  'Bạn có thể nói trực tiếp qua bàn phím của điện thoại.',
+                  'Nhận diện giọng nói',
+                )
               }
               hitSlop={6}
             >
@@ -2002,19 +2094,12 @@ export default function TripAiChatScreen() {
 
           {/* Nút gửi dùng Gradient xanh dương với icon mũi tên trắng và Shadow nổi */}
           <Pressable
-            style={[
-              styles.sendBtn,
-              (!input.trim() || sending) && styles.sendBtnDisabled,
-            ]}
+            style={[styles.sendBtn, (!input.trim() || sending) && styles.sendBtnDisabled]}
             onPress={() => handleSend()}
             disabled={!input.trim() || sending}
           >
             <LinearGradient
-              colors={
-                !input.trim() || sending
-                  ? ['#CBD5E1', '#94A3B8']
-                  : ['#0058A8', '#0284C7']
-              }
+              colors={!input.trim() || sending ? ['#CBD5E1', '#94A3B8'] : ['#0058A8', '#0284C7']}
               style={styles.sendBtnGradient}
             >
               <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
@@ -2045,7 +2130,10 @@ export default function TripAiChatScreen() {
             appliedBatchMessages,
             appliedProposalMessages,
           );
-          return st.appliedDayPlanOptionId === (viewingDayPlanOption.option.optionId || viewingDayPlanOption.option.title);
+          return (
+            st.appliedDayPlanOptionId ===
+            (viewingDayPlanOption.option.optionId || viewingDayPlanOption.option.title)
+          );
         })()}
         isExpired={(() => {
           if (!viewingDayPlanOption) return false;
@@ -2059,7 +2147,9 @@ export default function TripAiChatScreen() {
             appliedBatchMessages,
             appliedProposalMessages,
           );
-          const isApp = st.appliedDayPlanOptionId === (viewingDayPlanOption.option.optionId || viewingDayPlanOption.option.title);
+          const isApp =
+            st.appliedDayPlanOptionId ===
+            (viewingDayPlanOption.option.optionId || viewingDayPlanOption.option.title);
           return !isApp && (st.isDayPlanAppliedInThisMsg || st.isSuperseded);
         })()}
         onPlacePress={(place) => {

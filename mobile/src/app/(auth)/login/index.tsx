@@ -97,9 +97,7 @@ export default function LoginScreen() {
           {/* Card */}
           <View style={styles.card}>
             <Text style={styles.title}>Chào mừng bạn</Text>
-            <Text style={styles.subtitle}>
-              Khám phá hành trình của bạn cùng WEGO
-            </Text>
+            <Text style={styles.subtitle}>Khám phá hành trình của bạn cùng WEGO</Text>
 
             <View style={styles.form}>
               {!!generalError && (
@@ -126,12 +124,7 @@ export default function LoginScreen() {
                 rightAction={{ label: 'Quên mật khẩu?', onPress: handleForgotPassword }}
               />
 
-              <PrimaryButton
-                label="Đăng nhập"
-                onPress={handleLogin}
-                loading={loading}
-                fullWidth
-              />
+              <PrimaryButton label="Đăng nhập" onPress={handleLogin} loading={loading} fullWidth />
             </View>
 
             {/* OR separator */}
@@ -150,8 +143,7 @@ export default function LoginScreen() {
             {/* Register link */}
             <Pressable onPress={handleRegister} style={styles.registerRow}>
               <Text style={styles.registerText}>
-                Chưa có tài khoản?{' '}
-                <Text style={styles.registerLink}>Đăng ký ngay</Text>
+                Chưa có tài khoản? <Text style={styles.registerLink}>Đăng ký ngay</Text>
               </Text>
             </Pressable>
           </View>

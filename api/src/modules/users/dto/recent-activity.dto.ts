@@ -20,7 +20,7 @@ export class RecentActivityDto {
   referenceId: string;
 
   @ApiPropertyOptional({ type: Object })
-  metadata?: Record<string, any>;
+  metadata?: Record<string, unknown>;
 
   @ApiProperty({ description: 'Thời gian tạo ISO datetime' })
   createdAt: string;

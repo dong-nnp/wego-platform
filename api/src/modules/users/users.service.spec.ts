@@ -64,6 +64,8 @@ describe('UsersService', () => {
       remainingTrips: 3,
       isVerified: true,
       status: UserStatus.ACTIVE,
+      interests: [],
+      travelStyles: [],
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       stats: { tripsCount: 4, reviewsCount: 5, favoritesCount: 6 },
     });
@@ -171,4 +173,3 @@ describe('UsersService', () => {
     expect(result.data[0].photos[0].url).toBe('https://res.cloudinary.com/review1.jpg');
   });
 });
-

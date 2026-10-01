@@ -43,9 +43,13 @@ export default function HomeScreen() {
   const [activeExpPlayCategory, setActiveExpPlayCategory] = useState('all');
   const [activeExpFoodCategory, setActiveExpFoodCategory] = useState('all');
   const [showAllExp, setShowAllExp] = useState(false);
-  const [selectedEvidenceExp, setSelectedEvidenceExp] = useState<ExperienceActivityItem | null>(null);
+  const [selectedEvidenceExp, setSelectedEvidenceExp] = useState<ExperienceActivityItem | null>(
+    null,
+  );
 
-  const [selectedEvidencePlace, setSelectedEvidencePlace] = useState<DiscoveryPlaceItem | null>(null);
+  const [selectedEvidencePlace, setSelectedEvidencePlace] = useState<DiscoveryPlaceItem | null>(
+    null,
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
@@ -54,8 +58,12 @@ export default function HomeScreen() {
     setError('');
     try {
       const [discoveryRes, expRes] = await Promise.all([
-        placesApi.getDiscoveryPlaces({ limit: 20 }).catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
-        placesApi.getExperiences({ limit: 30 }).catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
+        placesApi
+          .getDiscoveryPlaces({ limit: 20 })
+          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
+        placesApi
+          .getExperiences({ limit: 30 })
+          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
       ]);
 
       setDiscoveryPlaces(discoveryRes?.data || []);
@@ -118,16 +126,17 @@ export default function HomeScreen() {
 
   const goToChat = () => router.push('/chat');
 
-  const currentCityLabel = EXPERIENCE_CITIES.find((c) => c.id === activeExpCity)?.label || 'Toàn quốc';
+  const currentCityLabel =
+    EXPERIENCE_CITIES.find((c) => c.id === activeExpCity)?.label || 'Toàn quốc';
 
-  const filteredPlaces = activeCategory === 'all'
-    ? discoveryPlaces
-    : discoveryPlaces.filter((p) => p.category === activeCategory);
+  const filteredPlaces =
+    activeCategory === 'all'
+      ? discoveryPlaces
+      : discoveryPlaces.filter((p) => p.category === activeCategory);
 
   const filteredExperiences = experiences.filter((exp) => {
     const matchCity =
-      activeExpCity === 'all' ||
-      exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
+      activeExpCity === 'all' || exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
     const isFood = ['food', 'drink', 'dessert'].includes(exp.category?.toLowerCase());
     const matchTab = activeExpTab === 'food' ? isFood : !isFood;
     if (!matchCity || !matchTab) return false;
@@ -244,7 +253,12 @@ export default function HomeScreen() {
         {/* Search Bar */}
         <View style={styles.searchSection}>
           <Pressable style={styles.searchBar} onPress={goToChat}>
-            <Ionicons name="search-outline" size={18} color="#94A3B8" style={{ marginRight: Spacing.xs }} />
+            <Ionicons
+              name="search-outline"
+              size={18}
+              color="#94A3B8"
+              style={{ marginRight: Spacing.xs }}
+            />
             <Text style={styles.searchPlaceholder}>Bạn muốn đi đâu hôm nay?</Text>
             <View style={styles.aiSparklesBtn}>
               <Ionicons name="sparkles" size={16} color="#FFFFFF" />
@@ -313,7 +327,9 @@ export default function HomeScreen() {
                 {/* Cards List */}
                 {filteredPlaces.length === 0 ? (
                   <View style={styles.emptyCategoryWrap}>
-                    <Text style={styles.emptyText}>Chưa có điểm đến phù hợp trong danh mục này.</Text>
+                    <Text style={styles.emptyText}>
+                      Chưa có điểm đến phù hợp trong danh mục này.
+                    </Text>
                   </View>
                 ) : (
                   <ScrollView
@@ -342,7 +358,12 @@ export default function HomeScreen() {
                         {/* Top Badges */}
                         <View style={styles.cardTopRow}>
                           <View style={styles.badgeWrap}>
-                            <Ionicons name="flame" size={11} color="#EF4444" style={{ marginRight: 2 }} />
+                            <Ionicons
+                              name="flame"
+                              size={11}
+                              color="#EF4444"
+                              style={{ marginRight: 2 }}
+                            />
                             <Text style={styles.badgeText}>{item.badge}</Text>
                           </View>
 
@@ -373,7 +394,8 @@ export default function HomeScreen() {
                             {item.name}
                           </Text>
                           <Text style={styles.cardAddress} numberOfLines={1}>
-                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} /> {item.formattedAddress}
+                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} />{' '}
+                            {item.formattedAddress}
                           </Text>
                           <Text style={styles.cardReason} numberOfLines={2}>
                             {item.reason}
@@ -386,7 +408,9 @@ export default function HomeScreen() {
                                 <>
                                   <Ionicons name="star" size={12} color="#F59E0B" />
                                   <Text style={styles.ratingValue}>{item.wegoRating}</Text>
-                                  <Text style={styles.reviewCount}>({item.wegoReviewCount} đánh giá WEGO)</Text>
+                                  <Text style={styles.reviewCount}>
+                                    ({item.wegoReviewCount} đánh giá WEGO)
+                                  </Text>
                                 </>
                               ) : (
                                 <Text style={styles.noReviewText}>Chưa có đánh giá WEGO</Text>
@@ -411,284 +435,305 @@ export default function HomeScreen() {
             {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops (Danh sách dọc, thẻ ngang) */}
             <View style={styles.section}>
               <View style={styles.discoveryHeader}>
-                  <View>
-                    <View style={styles.subTitleRow}>
-                      <Text style={styles.expSubTitle}>TRẢI NGHIỆM ĐỊA PHƯƠNG</Text>
-                      {isExperiencesStale && (
-                        <View style={styles.staleBadge}>
-                          <Text style={styles.staleText}>Cập nhật gần đây</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={styles.sectionTitle}>Ăn gì, chơi đâu? · {currentCityLabel}</Text>
-                  </View>
-                </View>
-
-                {/* City Filter Chips */}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.cityScroll}
-                >
-                  {EXPERIENCE_CITIES.map((city) => {
-                    const isActive = activeExpCity === city.id;
-                    return (
-                      <Pressable
-                        key={city.id}
-                        onPress={() => setActiveExpCity(city.id)}
-                        style={[styles.cityChip, isActive && styles.cityChipActive]}
-                      >
-                        <Ionicons
-                          name="location-sharp"
-                          size={12}
-                          color={isActive ? Colors.white : Colors.blue600}
-                          style={{ marginRight: 3 }}
-                        />
-                        <Text style={[styles.cityChipText, isActive && styles.cityChipTextActive]}>
-                          {city.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-
-                {/* Segmented Switch: "Ăn gì?" / "Chơi đâu?" */}
-                <View style={styles.expTabContainer}>
-                  {EXPERIENCE_TABS.map((tab) => {
-                    const isActive = activeExpTab === tab.id;
-                    return (
-                      <Pressable
-                        key={tab.id}
-                        onPress={() => setActiveExpTab(tab.id)}
-                        style={[styles.expTabBtn, isActive && styles.expTabBtnActive]}
-                      >
-                        <Ionicons
-                          name={tab.id === 'food' ? 'restaurant' : 'sparkles'}
-                          size={14}
-                          color={isActive ? Colors.blue600 : Colors.textMuted}
-                          style={{ marginRight: 6 }}
-                        />
-                        <Text style={[styles.expTabText, isActive && styles.expTabTextActive]}>
-                          {tab.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-
-                {/* Category Filter Pills for "Ăn gì?" or "Chơi đâu?" */}
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.expCategoryScroll}
-                >
-                  {(activeExpTab === 'play' ? PLAY_CATEGORIES : FOOD_CATEGORIES).map((cat) => {
-                    const currentActive =
-                      activeExpTab === 'play' ? activeExpPlayCategory : activeExpFoodCategory;
-                    const isActive = currentActive === cat.id;
-                    return (
-                      <Pressable
-                        key={cat.id}
-                        onPress={() => {
-                          if (activeExpTab === 'play') {
-                            setActiveExpPlayCategory(cat.id);
-                          } else {
-                            setActiveExpFoodCategory(cat.id);
-                          }
-                        }}
-                        style={[styles.catChip, isActive && styles.catChipActive]}
-                      >
-                        <Ionicons
-                          name={cat.icon as any}
-                          size={13}
-                          color={isActive ? Colors.white : Colors.textPrimary}
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text style={[styles.catText, isActive && styles.catTextActive]}>
-                          {cat.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-
-                {/* Vertical List of Experience Horizontal Cards */}
-                {loadingExp ? (
-                  <View style={styles.expVerticalList}>
-                    {[1, 2, 3].map((k) => (
-                      <View key={k} style={styles.skeletonCard}>
-                        <View style={styles.skeletonThumb} />
-                        <View style={styles.skeletonContent}>
-                          <View style={styles.skeletonLineTitle} />
-                          <View style={styles.skeletonLineSub} />
-                          <View style={styles.skeletonLineMeta} />
-                        </View>
+                <View>
+                  <View style={styles.subTitleRow}>
+                    <Text style={styles.expSubTitle}>TRẢI NGHIỆM ĐỊA PHƯƠNG</Text>
+                    {isExperiencesStale && (
+                      <View style={styles.staleBadge}>
+                        <Text style={styles.staleText}>Cập nhật gần đây</Text>
                       </View>
-                    ))}
+                    )}
                   </View>
-                ) : filteredExperiences.length === 0 ? (
-                  <View style={styles.emptyCategoryWrap}>
-                    <Text style={styles.emptyText}>
-                      Chưa có {activeExpTab === 'food' ? 'món ngon' : 'hoạt động trải nghiệm'} phù hợp tại khu vực này.
-                    </Text>
-                  </View>
-                ) : (
-                  <View style={styles.expVerticalList}>
-                    {displayedExperiences.map((exp) => {
-                      const isFoodItem = ['food', 'drink', 'dessert'].includes(exp.category?.toLowerCase());
-                      const isTrending = exp.badge?.toLowerCase().includes('đang được quan tâm') || exp.badge?.toLowerCase().includes('hot trend');
+                  <Text style={styles.sectionTitle}>Ăn gì, chơi đâu? · {currentCityLabel}</Text>
+                </View>
+              </View>
 
-                      return (
-                        <Pressable
-                          key={exp.id}
-                          style={styles.expVerticalItem}
-                          onPress={() => handleExperiencePress(exp)}
-                        >
-                          {/* Ảnh bên trái */}
-                          <View style={styles.expThumbWrap}>
-                            <SmartImage
-                              source={exp.primaryPhoto?.url ? { uri: exp.primaryPhoto.url } : null}
-                              categoryInfo={{
-                                name: exp.activityTitle || exp.venueName,
-                                primaryType: exp.category,
-                              }}
-                              style={styles.expThumbImage}
-                              resizeMode="cover"
-                              showIllustrationBadge={false}
-                            />
-                            {exp.badge ? (
-                              <View style={[styles.expThumbBadge, isTrending && styles.expThumbBadgeHot]}>
-                                {isTrending && (
-                                  <Ionicons name="flame" size={9} color="#FFFFFF" style={{ marginRight: 2 }} />
-                                )}
-                                <Text style={styles.expThumbBadgeText} numberOfLines={1}>
-                                  {exp.badge}
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
+              {/* City Filter Chips */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cityScroll}
+              >
+                {EXPERIENCE_CITIES.map((city) => {
+                  const isActive = activeExpCity === city.id;
+                  return (
+                    <Pressable
+                      key={city.id}
+                      onPress={() => setActiveExpCity(city.id)}
+                      style={[styles.cityChip, isActive && styles.cityChipActive]}
+                    >
+                      <Ionicons
+                        name="location-sharp"
+                        size={12}
+                        color={isActive ? Colors.white : Colors.blue600}
+                        style={{ marginRight: 3 }}
+                      />
+                      <Text style={[styles.cityChipText, isActive && styles.cityChipTextActive]}>
+                        {city.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
 
-                          {/* Nội dung bên phải */}
-                          <View style={styles.expItemRight}>
-                            {/* 1. Tên món ăn / Tên hoạt động làm tiêu đề chính */}
-                            <View style={styles.expItemHeaderRow}>
-                              <Text style={styles.expItemTitle} numberOfLines={2}>
-                                {exp.activityTitle}
-                              </Text>
-                              {exp.sources && exp.sources.length > 0 && (
-                                <Pressable
-                                  accessibilityLabel="Xem nguồn xác minh"
-                                  onPress={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedEvidenceExp(exp);
-                                  }}
-                                  style={styles.expSmallInfoBtn}
-                                >
-                                  <Ionicons name="information-circle-outline" size={17} color="#94A3B8" />
-                                </Pressable>
+              {/* Segmented Switch: "Ăn gì?" / "Chơi đâu?" */}
+              <View style={styles.expTabContainer}>
+                {EXPERIENCE_TABS.map((tab) => {
+                  const isActive = activeExpTab === tab.id;
+                  return (
+                    <Pressable
+                      key={tab.id}
+                      onPress={() => setActiveExpTab(tab.id)}
+                      style={[styles.expTabBtn, isActive && styles.expTabBtnActive]}
+                    >
+                      <Ionicons
+                        name={tab.id === 'food' ? 'restaurant' : 'sparkles'}
+                        size={14}
+                        color={isActive ? Colors.blue600 : Colors.textMuted}
+                        style={{ marginRight: 6 }}
+                      />
+                      <Text style={[styles.expTabText, isActive && styles.expTabTextActive]}>
+                        {tab.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Category Filter Pills for "Ăn gì?" or "Chơi đâu?" */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.expCategoryScroll}
+              >
+                {(activeExpTab === 'play' ? PLAY_CATEGORIES : FOOD_CATEGORIES).map((cat) => {
+                  const currentActive =
+                    activeExpTab === 'play' ? activeExpPlayCategory : activeExpFoodCategory;
+                  const isActive = currentActive === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => {
+                        if (activeExpTab === 'play') {
+                          setActiveExpPlayCategory(cat.id);
+                        } else {
+                          setActiveExpFoodCategory(cat.id);
+                        }
+                      }}
+                      style={[styles.catChip, isActive && styles.catChipActive]}
+                    >
+                      <Ionicons
+                        name={cat.icon as any}
+                        size={13}
+                        color={isActive ? Colors.white : Colors.textPrimary}
+                        style={{ marginRight: 4 }}
+                      />
+                      <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Vertical List of Experience Horizontal Cards */}
+              {loadingExp ? (
+                <View style={styles.expVerticalList}>
+                  {[1, 2, 3].map((k) => (
+                    <View key={k} style={styles.skeletonCard}>
+                      <View style={styles.skeletonThumb} />
+                      <View style={styles.skeletonContent}>
+                        <View style={styles.skeletonLineTitle} />
+                        <View style={styles.skeletonLineSub} />
+                        <View style={styles.skeletonLineMeta} />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : filteredExperiences.length === 0 ? (
+                <View style={styles.emptyCategoryWrap}>
+                  <Text style={styles.emptyText}>
+                    Chưa có {activeExpTab === 'food' ? 'món ngon' : 'hoạt động trải nghiệm'} phù hợp
+                    tại khu vực này.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.expVerticalList}>
+                  {displayedExperiences.map((exp) => {
+                    const isFoodItem = ['food', 'drink', 'dessert'].includes(
+                      exp.category?.toLowerCase(),
+                    );
+                    const isTrending =
+                      exp.badge?.toLowerCase().includes('đang được quan tâm') ||
+                      exp.badge?.toLowerCase().includes('hot trend');
+
+                    return (
+                      <Pressable
+                        key={exp.id}
+                        style={styles.expVerticalItem}
+                        onPress={() => handleExperiencePress(exp)}
+                      >
+                        {/* Ảnh bên trái */}
+                        <View style={styles.expThumbWrap}>
+                          <SmartImage
+                            source={exp.primaryPhoto?.url ? { uri: exp.primaryPhoto.url } : null}
+                            categoryInfo={{
+                              name: exp.activityTitle || exp.venueName,
+                              primaryType: exp.category,
+                            }}
+                            style={styles.expThumbImage}
+                            resizeMode="cover"
+                            showIllustrationBadge={false}
+                          />
+                          {exp.badge ? (
+                            <View
+                              style={[styles.expThumbBadge, isTrending && styles.expThumbBadgeHot]}
+                            >
+                              {isTrending && (
+                                <Ionicons
+                                  name="flame"
+                                  size={9}
+                                  color="#FFFFFF"
+                                  style={{ marginRight: 2 }}
+                                />
                               )}
-                            </View>
-
-                            {/* 2. Tên cơ sở/quán xuống dòng phụ */}
-                            <View style={styles.expItemSubRow}>
-                              <Ionicons
-                                name={isFoodItem ? 'storefront-outline' : 'business-outline'}
-                                size={12}
-                                color={isFoodItem ? '#EA580C' : Colors.blue600}
-                              />
-                              <Text
-                                style={[styles.expItemVenue, isFoodItem && { color: '#EA580C' }]}
-                                numberOfLines={1}
-                              >
-                                {exp.venueName}
-                              </Text>
-                              <Text style={styles.expItemDot}>•</Text>
-                              <Text style={styles.expItemCategory}>
-                                {isFoodItem
-                                  ? (exp.district ? `${exp.district}, ${exp.city}` : exp.city)
-                                  : (exp.category === 'cooking'
-                                      ? 'Nấu ăn / Làm bánh'
-                                      : exp.category === 'craft'
-                                        ? 'Thủ công'
-                                        : exp.category === 'art'
-                                          ? 'Nghệ thuật'
-                                          : exp.category === 'sport'
-                                            ? 'Vận động'
-                                            : exp.category === 'photobooth'
-                                              ? 'Photobooth'
-                                              : exp.category === 'outdoor'
-                                                ? 'Dã ngoại'
-                                                : 'Workshop')}
+                              <Text style={styles.expThumbBadgeText} numberOfLines={1}>
+                                {exp.badge}
                               </Text>
                             </View>
+                          ) : null}
+                        </View>
 
-                            {/* 3. Dòng thông tin: Khu vực · Giá · Thời lượng */}
-                            <View style={styles.expItemMetaRow}>
-                              <View style={styles.expMetaItem}>
-                                <Ionicons name="location-outline" size={11} color={Colors.textMuted} />
-                                <Text style={styles.expItemMetaText} numberOfLines={1}>
-                                  {exp.district || exp.city}
-                                </Text>
-                              </View>
-
-                              {exp.duration ? (
-                                <View style={styles.expMetaItem}>
-                                  <Ionicons name="time-outline" size={11} color="#4338CA" />
-                                  <Text style={[styles.expItemMetaText, { color: '#4338CA' }]}>
-                                    {exp.duration}
-                                  </Text>
-                                </View>
-                              ) : null}
-
-                              {exp.priceRange ? (
-                                <View style={styles.expPricePill}>
-                                  <Text style={styles.expPriceText}>{exp.priceRange}</Text>
-                                </View>
-                              ) : null}
-                            </View>
-
-                            {/* 4. Dòng lý do / điểm đặc sắc (Bấm để xem toàn văn) */}
-                            {exp.reason ? (
+                        {/* Nội dung bên phải */}
+                        <View style={styles.expItemRight}>
+                          {/* 1. Tên món ăn / Tên hoạt động làm tiêu đề chính */}
+                          <View style={styles.expItemHeaderRow}>
+                            <Text style={styles.expItemTitle} numberOfLines={2}>
+                              {exp.activityTitle}
+                            </Text>
+                            {exp.sources && exp.sources.length > 0 && (
                               <Pressable
+                                accessibilityLabel="Xem nguồn xác minh"
                                 onPress={(e) => {
                                   e.stopPropagation();
                                   setSelectedEvidenceExp(exp);
                                 }}
-                                style={styles.expReasonPressWrap}
+                                style={styles.expSmallInfoBtn}
                               >
-                                <Text style={styles.expItemReason} numberOfLines={2}>
-                                  {exp.reason}
-                                </Text>
-                                <Text style={styles.expReadMoreText}>Xem trọn vẹn ›</Text>
+                                <Ionicons
+                                  name="information-circle-outline"
+                                  size={17}
+                                  color="#94A3B8"
+                                />
                               </Pressable>
+                            )}
+                          </View>
+
+                          {/* 2. Tên cơ sở/quán xuống dòng phụ */}
+                          <View style={styles.expItemSubRow}>
+                            <Ionicons
+                              name={isFoodItem ? 'storefront-outline' : 'business-outline'}
+                              size={12}
+                              color={isFoodItem ? '#EA580C' : Colors.blue600}
+                            />
+                            <Text
+                              style={[styles.expItemVenue, isFoodItem && { color: '#EA580C' }]}
+                              numberOfLines={1}
+                            >
+                              {exp.venueName}
+                            </Text>
+                            <Text style={styles.expItemDot}>•</Text>
+                            <Text style={styles.expItemCategory}>
+                              {isFoodItem
+                                ? exp.district
+                                  ? `${exp.district}, ${exp.city}`
+                                  : exp.city
+                                : exp.category === 'cooking'
+                                  ? 'Nấu ăn / Làm bánh'
+                                  : exp.category === 'craft'
+                                    ? 'Thủ công'
+                                    : exp.category === 'art'
+                                      ? 'Nghệ thuật'
+                                      : exp.category === 'sport'
+                                        ? 'Vận động'
+                                        : exp.category === 'photobooth'
+                                          ? 'Photobooth'
+                                          : exp.category === 'outdoor'
+                                            ? 'Dã ngoại'
+                                            : 'Workshop'}
+                            </Text>
+                          </View>
+
+                          {/* 3. Dòng thông tin: Khu vực · Giá · Thời lượng */}
+                          <View style={styles.expItemMetaRow}>
+                            <View style={styles.expMetaItem}>
+                              <Ionicons
+                                name="location-outline"
+                                size={11}
+                                color={Colors.textMuted}
+                              />
+                              <Text style={styles.expItemMetaText} numberOfLines={1}>
+                                {exp.district || exp.city}
+                              </Text>
+                            </View>
+
+                            {exp.duration ? (
+                              <View style={styles.expMetaItem}>
+                                <Ionicons name="time-outline" size={11} color="#4338CA" />
+                                <Text style={[styles.expItemMetaText, { color: '#4338CA' }]}>
+                                  {exp.duration}
+                                </Text>
+                              </View>
+                            ) : null}
+
+                            {exp.priceRange ? (
+                              <View style={styles.expPricePill}>
+                                <Text style={styles.expPriceText}>{exp.priceRange}</Text>
+                              </View>
                             ) : null}
                           </View>
-                        </Pressable>
-                      );
-                    })}
 
-                    {/* Nút Xem tất cả / Thu gọn */}
-                    {filteredExperiences.length > 4 && (
-                      <Pressable
-                        style={styles.seeMoreExpBtn}
-                        onPress={() => setShowAllExp(!showAllExp)}
-                      >
-                        <Text style={styles.seeMoreExpText}>
-                          {showAllExp
-                            ? 'Thu gọn bớt'
-                            : `Xem tất cả ${filteredExperiences.length} ${activeExpTab === 'food' ? 'món ngon' : 'trải nghiệm'}`}
-                        </Text>
-                        <Ionicons
-                          name={showAllExp ? 'chevron-up' : 'chevron-down'}
-                          size={14}
-                          color={Colors.textPrimary}
-                        />
+                          {/* 4. Dòng lý do / điểm đặc sắc (Bấm để xem toàn văn) */}
+                          {exp.reason ? (
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                setSelectedEvidenceExp(exp);
+                              }}
+                              style={styles.expReasonPressWrap}
+                            >
+                              <Text style={styles.expItemReason} numberOfLines={2}>
+                                {exp.reason}
+                              </Text>
+                              <Text style={styles.expReadMoreText}>Xem trọn vẹn ›</Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
                       </Pressable>
-                    )}
-                  </View>
-                )}
-              </View>
+                    );
+                  })}
 
+                  {/* Nút Xem tất cả / Thu gọn */}
+                  {filteredExperiences.length > 4 && (
+                    <Pressable
+                      style={styles.seeMoreExpBtn}
+                      onPress={() => setShowAllExp(!showAllExp)}
+                    >
+                      <Text style={styles.seeMoreExpText}>
+                        {showAllExp
+                          ? 'Thu gọn bớt'
+                          : `Xem tất cả ${filteredExperiences.length} ${activeExpTab === 'food' ? 'món ngon' : 'trải nghiệm'}`}
+                      </Text>
+                      <Ionicons
+                        name={showAllExp ? 'chevron-up' : 'chevron-down'}
+                        size={14}
+                        color={Colors.textPrimary}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+              )}
+            </View>
 
             <View style={{ height: Spacing.xxl }} />
           </>
@@ -742,7 +787,9 @@ export default function HomeScreen() {
                   </View>
                   <View style={styles.sourceItemBottom}>
                     <Text style={styles.sourceDate}>
-                      {src.publishedDate ? new Date(src.publishedDate).toLocaleDateString('vi-VN') : 'Gần đây'}
+                      {src.publishedDate
+                        ? new Date(src.publishedDate).toLocaleDateString('vi-VN')
+                        : 'Gần đây'}
                     </Text>
                     <View style={styles.sourceLinkWrap}>
                       <Text style={styles.sourceLinkText}>Xem nguồn</Text>
@@ -753,10 +800,7 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
 
-            <Pressable
-              style={styles.closeFullBtn}
-              onPress={() => setSelectedEvidencePlace(null)}
-            >
+            <Pressable style={styles.closeFullBtn} onPress={() => setSelectedEvidencePlace(null)}>
               <Text style={styles.closeFullBtnText}>Đóng</Text>
             </Pressable>
           </View>
@@ -777,10 +821,7 @@ export default function HomeScreen() {
                 <Text style={styles.modalSubTitle}>XÁC MINH TRẢI NGHIỆM THỰC TẾ</Text>
                 <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
               </View>
-              <Pressable
-                onPress={() => setSelectedEvidenceExp(null)}
-                style={styles.modalCloseBtn}
-              >
+              <Pressable onPress={() => setSelectedEvidenceExp(null)} style={styles.modalCloseBtn}>
                 <Ionicons name="close" size={20} color={Colors.textPrimary} />
               </Pressable>
             </View>
@@ -793,7 +834,9 @@ export default function HomeScreen() {
 
             <Text style={styles.modalReason}>{selectedEvidenceExp?.reason}</Text>
 
-            <Text style={styles.sourcesHeader}>Nguồn bài viết/thông báo chứng minh cơ sở có hoạt động này:</Text>
+            <Text style={styles.sourcesHeader}>
+              Nguồn bài viết/thông báo chứng minh cơ sở có hoạt động này:
+            </Text>
 
             <ScrollView style={styles.sourcesList} showsVerticalScrollIndicator={false}>
               {selectedEvidenceExp?.sources?.map((src, idx) => (
@@ -816,7 +859,9 @@ export default function HomeScreen() {
                   </View>
                   <View style={styles.sourceItemBottom}>
                     <Text style={styles.sourceDate}>
-                      {src.publishedDate ? new Date(src.publishedDate).toLocaleDateString('vi-VN') : 'Bài viết/bài đăng cơ sở'}
+                      {src.publishedDate
+                        ? new Date(src.publishedDate).toLocaleDateString('vi-VN')
+                        : 'Bài viết/bài đăng cơ sở'}
                     </Text>
                     <View style={styles.sourceLinkWrap}>
                       <Text style={styles.sourceLinkText}>Mở liên kết</Text>
@@ -1415,8 +1460,6 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: '#F1F5F9',
   },
-
-
 
   fab: {
     position: 'absolute',

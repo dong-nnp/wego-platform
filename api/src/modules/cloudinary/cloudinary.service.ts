@@ -23,7 +23,9 @@ export class CloudinaryService {
     }
 
     if (!this.hasMatchingImageSignature(file.buffer, file.mimetype)) {
-      throw new BadRequestException('Nội dung file không đúng định dạng ảnh cho phép (JPEG, PNG, WebP)');
+      throw new BadRequestException(
+        'Nội dung file không đúng định dạng ảnh cho phép (JPEG, PNG, WebP)',
+      );
     }
 
     return new Promise((resolve, reject) => {
@@ -113,8 +115,9 @@ export class CloudinaryService {
         bufferStream.end(buffer);
         bufferStream.pipe(upload);
       });
-    } catch (err: any) {
-      this.logger.error(`uploadFromUrl failed for ${imageUrl}: ${err?.message}`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.error(`uploadFromUrl failed for ${imageUrl}: ${message}`);
       throw new BadGatewayException('Không thể tải ảnh từ URL lên Cloudinary');
     }
   }

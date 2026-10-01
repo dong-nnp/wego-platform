@@ -33,17 +33,25 @@ export interface ResetPasswordPayload {
 
 export const authApi = {
   register(payload: RegisterPayload): Promise<AuthResponse> {
-    return apiFetch<AuthResponse>('/api/v1/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }, { skipAuth: true });
+    return apiFetch<AuthResponse>(
+      '/api/v1/auth/register',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { skipAuth: true },
+    );
   },
 
   login(payload: LoginPayload): Promise<AuthResponse> {
-    return apiFetch<AuthResponse>('/api/v1/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }, { skipAuth: true });
+    return apiFetch<AuthResponse>(
+      '/api/v1/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { skipAuth: true },
+    );
   },
 
   logout(refreshToken: string): Promise<void> {
@@ -54,30 +62,46 @@ export const authApi = {
   },
 
   refresh(refreshToken: string): Promise<TokenPairResponse> {
-    return apiFetch<TokenPairResponse>('/api/v1/auth/refresh', {
-      method: 'POST',
-      body: JSON.stringify({ refreshToken }),
-    }, { skipAuth: true });
+    return apiFetch<TokenPairResponse>(
+      '/api/v1/auth/refresh',
+      {
+        method: 'POST',
+        body: JSON.stringify({ refreshToken }),
+      },
+      { skipAuth: true },
+    );
   },
 
   forgotPassword(payload: ForgotPasswordPayload): Promise<MessageResponse> {
-    return apiFetch<MessageResponse>('/api/v1/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }, { skipAuth: true });
+    return apiFetch<MessageResponse>(
+      '/api/v1/auth/forgot-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { skipAuth: true },
+    );
   },
 
   verifyOtp(payload: VerifyOtpPayload): Promise<VerifyOtpResponse> {
-    return apiFetch<VerifyOtpResponse>('/api/v1/auth/verify-otp', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }, { skipAuth: true });
+    return apiFetch<VerifyOtpResponse>(
+      '/api/v1/auth/verify-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { skipAuth: true },
+    );
   },
 
   resetPassword(payload: ResetPasswordPayload): Promise<MessageResponse> {
-    return apiFetch<MessageResponse>('/api/v1/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }, { skipAuth: true });
+    return apiFetch<MessageResponse>(
+      '/api/v1/auth/reset-password',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { skipAuth: true },
+    );
   },
 };

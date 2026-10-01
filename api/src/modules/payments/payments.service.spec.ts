@@ -176,9 +176,7 @@ describe('PaymentsService payment status reconciliation', () => {
     const synced = { ...pendingPayment, status: PaymentStatus.SUCCESS };
     const syncSpy = jest
       .spyOn(service, 'syncPayment')
-      .mockResolvedValue(
-        synced as unknown as Awaited<ReturnType<PaymentsService['getPayment']>>,
-      );
+      .mockResolvedValue(synced as unknown as Awaited<ReturnType<PaymentsService['getPayment']>>);
 
     await expect(service.getPayment(2, 7)).resolves.toEqual(synced);
     expect(syncSpy).toHaveBeenCalledWith(2, 7);

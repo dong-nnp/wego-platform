@@ -1,11 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -147,14 +141,17 @@ export default function PaymentResultScreen() {
 
             <Text style={styles.titlePending}>Chờ xác nhận thanh toán</Text>
             <Text style={styles.subtitlePending}>
-              Giao dịch của bạn đang được xử lý. Nếu bạn vừa hoàn tất chuyển khoản trên ngân hàng, vui lòng đợi 10–30 giây rồi kiểm tra lại.
+              Giao dịch của bạn đang được xử lý. Nếu bạn vừa hoàn tất chuyển khoản trên ngân hàng,
+              vui lòng đợi 10–30 giây rồi kiểm tra lại.
             </Text>
 
             {payment && (
               <View style={styles.receiptCard}>
                 <View style={styles.receiptRow}>
                   <Text style={styles.receiptLabel}>Gói</Text>
-                  <Text style={styles.receiptValue}>{payment.tripPackage?.name ?? 'Gói chuyến đi'}</Text>
+                  <Text style={styles.receiptValue}>
+                    {payment.tripPackage?.name ?? 'Gói chuyến đi'}
+                  </Text>
                 </View>
                 <View style={styles.receiptRow}>
                   <Text style={styles.receiptLabel}>Số tiền</Text>

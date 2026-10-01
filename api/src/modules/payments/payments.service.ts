@@ -6,13 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  PaymentMethod,
-  PaymentStatus,
-  PaymentType,
-  Prisma,
-  QuotaAction,
-} from '@prisma/client';
+import { PaymentMethod, PaymentStatus, PaymentType, Prisma, QuotaAction } from '@prisma/client';
 import { randomInt } from 'crypto';
 
 import { AppConfig } from '../../config/configuration';

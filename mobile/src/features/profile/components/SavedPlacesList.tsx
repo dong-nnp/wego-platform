@@ -55,11 +55,13 @@ export function SavedPlacesList() {
               setFavorites((prev) => prev.filter((f) => f.id !== item.id));
               toast.info('Đã bỏ lưu địa điểm.');
             } catch (err: any) {
-              toast.error(err?.response?.data?.message || 'Không thể lưu địa điểm. Vui lòng thử lại.');
+              toast.error(
+                err?.response?.data?.message || 'Không thể lưu địa điểm. Vui lòng thử lại.',
+              );
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -69,7 +71,7 @@ export function SavedPlacesList() {
     return favorites.filter((fav) =>
       `${fav.place.name} ${fav.place.formattedAddress || ''}`
         .toLowerCase()
-        .includes(normalizedQuery)
+        .includes(normalizedQuery),
     );
   }, [favorites, query]);
 
@@ -98,9 +100,7 @@ export function SavedPlacesList() {
 
       <View style={styles.section}>
         <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>
-            Danh sách yêu thích ({favorites.length})
-          </Text>
+          <Text style={styles.sectionTitle}>Danh sách yêu thích ({favorites.length})</Text>
         </View>
 
         {loading ? (
@@ -168,11 +168,7 @@ export function SavedPlacesList() {
                       </Text>
                       {fav.place.formattedAddress ? (
                         <View style={styles.locationRow}>
-                          <Ionicons
-                            name="location-outline"
-                            size={14}
-                            color={Colors.textMuted}
-                          />
+                          <Ionicons name="location-outline" size={14} color={Colors.textMuted} />
                           <Text style={styles.location} numberOfLines={1}>
                             {fav.place.formattedAddress}
                           </Text>

@@ -47,7 +47,10 @@ export class PipelineTimer {
   private readonly durations = new Map<string, number>();
   private readonly totalStart: number;
 
-  constructor(private readonly pipelineName: string, private readonly logger?: Logger) {
+  constructor(
+    private readonly pipelineName: string,
+    private readonly logger?: Logger,
+  ) {
     this.totalStart = Date.now();
   }
 
@@ -76,7 +79,7 @@ export class PipelineTimer {
     return metrics;
   }
 
-  logMetrics(extraContext?: Record<string, any>) {
+  logMetrics(extraContext?: Record<string, unknown>) {
     const metrics = this.getMetrics();
     const formatted = Object.entries(metrics)
       .map(([k, v]) => `${k}=${v}ms`)

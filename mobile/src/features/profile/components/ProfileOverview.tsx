@@ -18,7 +18,11 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { usersApi } from '../api/users.api';
-import type { RecentActivityItem, TopDestinationResponse, UserProfile } from '@/lib/types/api.types';
+import type {
+  RecentActivityItem,
+  TopDestinationResponse,
+  UserProfile,
+} from '@/lib/types/api.types';
 import { favoriteDestination, primaryPlan, profile, profileActions } from '../data';
 
 const DEFAULT_ACTIVITY_IMG = require('@/assets/profile/cloud-cafe.png');
@@ -262,7 +266,8 @@ export function ProfileOverview() {
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Điểm đến yêu thích</Text>
             <Text style={styles.sectionSubtitle}>
-              {topDestination.label || 'Điểm đến xuất hiện nhiều nhất trong các chuyến đã hoàn thành'}
+              {topDestination.label ||
+                'Điểm đến xuất hiện nhiều nhất trong các chuyến đã hoàn thành'}
             </Text>
             <ImageBackground
               source={
@@ -379,8 +384,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   badge: { position: 'absolute', width: 28, height: 28, right: 2, bottom: 7 },
-  name: { marginTop: Spacing.sm, fontSize: FontSize.lg, fontWeight: '700', color: Colors.textPrimary },
-  bio: { marginTop: 4, fontSize: FontSize.sm, lineHeight: 19, textAlign: 'center', color: Colors.textMuted },
+  name: {
+    marginTop: Spacing.sm,
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  bio: {
+    marginTop: 4,
+    fontSize: FontSize.sm,
+    lineHeight: 19,
+    textAlign: 'center',
+    color: Colors.textMuted,
+  },
   statsCard: {
     marginTop: Spacing.lg,
     paddingVertical: Spacing.md,
@@ -423,12 +439,28 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.white,
     ...Shadow.card,
   },
-  actionIconWrap: { width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  actionIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   actionIcon: { width: 18, height: 18 },
-  actionTitle: { marginTop: Spacing.sm, fontSize: FontSize.base, fontWeight: '700', color: Colors.textPrimary },
+  actionTitle: {
+    marginTop: Spacing.sm,
+    fontSize: FontSize.base,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
   actionSubtitle: { marginTop: 2, fontSize: FontSize.xs, color: Colors.textMuted },
   section: { marginTop: Spacing.xl },
-  sectionTitle: { fontSize: FontSize.base, fontWeight: '700', color: Colors.textPrimary, marginBottom: Spacing.md },
+  sectionTitle: {
+    fontSize: FontSize.base,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginBottom: Spacing.md,
+  },
   activityCard: {
     minHeight: 74,
     padding: Spacing.md,

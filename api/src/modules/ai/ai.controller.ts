@@ -29,7 +29,12 @@ import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { SendMessageDto } from './dto/send-message.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
 import { AiRateLimiterService } from './ai-rate-limiter.service';
-import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
+import {
+  AddTripPlaceDto,
+  UpdateTripPlaceDto,
+  ReorderTripPlaceDto,
+  DismissMealWarningDto,
+} from './dto/trip-place-crud.dto';
 import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
 import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
 import { ApplyItineraryProposalDto } from './dto/apply-itinerary-proposal.dto';
@@ -39,7 +44,6 @@ import { SseStreamEmitter } from './types/ai-stream.types';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
-
 
 // ============================================================
 // TRIPS CONTROLLER  — prefix: /ai/trips
@@ -68,7 +72,13 @@ export class AiTripsController {
    * Ưu tiên: USER_UPLOAD > OWNER_UPLOAD > SEED_WIKIMEDIA > SEED_UNSPLASH.
    */
   private static mapPhotos(
-    photos: { id: number; url: string; source: string; isPrimary: boolean; isIllustrative: boolean }[],
+    photos: {
+      id: number;
+      url: string;
+      source: string;
+      isPrimary: boolean;
+      isIllustrative: boolean;
+    }[],
     limit = 3,
   ) {
     return [...photos]
@@ -98,10 +108,7 @@ export class AiTripsController {
    */
   @Post('generate-trip')
   @HttpCode(HttpStatus.ACCEPTED)
-  async generateTrip(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: GenerateTripDto,
-  ) {
+  async generateTrip(@CurrentUser() user: AuthenticatedUser, @Body() dto: GenerateTripDto) {
     const userId = user.id;
     const logger = new Logger('GenerateTrip');
 
@@ -158,7 +165,8 @@ export class AiTripsController {
     });
 
     // 4. Fire-and-forget: Gọi AI sinh lịch trình (Prompt B)
-    this.aiTripPlannerService.generateTripItinerary(trip.id, dto)
+    this.aiTripPlannerService
+      .generateTripItinerary(trip.id, dto)
       .then(() => logger.log(`Trip #${trip.id} → DRAFT (AI pipeline)`))
       .catch((err) => logger.error(`Trip #${trip.id} pipeline error`, err));
 
@@ -245,8 +253,10 @@ export class AiTripsController {
             placeCache: place.placeCache
               ? {
                   ...place.placeCache,
-                  latitude: place.placeCache.latitude != null ? Number(place.placeCache.latitude) : null,
-                  longitude: place.placeCache.longitude != null ? Number(place.placeCache.longitude) : null,
+                  latitude:
+                    place.placeCache.latitude != null ? Number(place.placeCache.latitude) : null,
+                  longitude:
+                    place.placeCache.longitude != null ? Number(place.placeCache.longitude) : null,
                   photos: AiTripsController.mapPhotos(place.placeCache.photos),
                 }
               : null,
@@ -267,10 +277,22 @@ export class AiTripsController {
   private async verifyTripOwnership(
     tripId: number,
     userId: number,
-  ): Promise<{ id: number; userId: number; status: string; freeAIEditLimit: number; usedAIEditCount: number }> {
+  ): Promise<{
+    id: number;
+    userId: number;
+    status: string;
+    freeAIEditLimit: number;
+    usedAIEditCount: number;
+  }> {
     const trip = await this.prisma.trip.findUnique({
       where: { id: tripId },
-      select: { id: true, userId: true, status: true, freeAIEditLimit: true, usedAIEditCount: true },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        freeAIEditLimit: true,
+        usedAIEditCount: true,
+      },
     });
 
     if (!trip) throw new NotFoundException('Trip không tồn tại');
@@ -654,7 +676,12 @@ export class AiTripsController {
         },
         include: {
           placeCache: {
-            include: { photos: { take: 5, orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }] } },
+            include: {
+              photos: {
+                take: 5,
+                orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }],
+              },
+            },
           },
         },
       });
@@ -666,7 +693,10 @@ export class AiTripsController {
       const transformedCreated = {
         ...created,
         placeCache: created.placeCache
-          ? { ...created.placeCache, photos: AiTripsController.mapPhotos(created.placeCache.photos, 1) }
+          ? {
+              ...created.placeCache,
+              photos: AiTripsController.mapPhotos(created.placeCache.photos, 1),
+            }
           : null,
       };
 
@@ -873,7 +903,12 @@ export class AiTripsController {
         data: dataToUpdate,
         include: {
           placeCache: {
-            include: { photos: { take: 5, orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }] } },
+            include: {
+              photos: {
+                take: 5,
+                orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }],
+              },
+            },
           },
         },
       });
@@ -893,7 +928,10 @@ export class AiTripsController {
       const transformedUpdated = {
         ...updated,
         placeCache: updated.placeCache
-          ? { ...updated.placeCache, photos: AiTripsController.mapPhotos(updated.placeCache.photos, 1) }
+          ? {
+              ...updated.placeCache,
+              photos: AiTripsController.mapPhotos(updated.placeCache.photos, 1),
+            }
           : null,
       };
 
@@ -1018,7 +1056,9 @@ export class AiTripsController {
   ) {
     const trip = await this.verifyTripOwnership(tripId, user.id);
     if (trip.status !== 'DRAFT' && trip.status !== 'PLANNING') {
-      throw new BadRequestException('Chỉ có thể quy đổi lượt chỉnh sửa khi chuyến đi ở trạng thái DRAFT hoặc PLANNING');
+      throw new BadRequestException(
+        'Chỉ có thể quy đổi lượt chỉnh sửa khi chuyến đi ở trạng thái DRAFT hoặc PLANNING',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -1085,7 +1125,9 @@ export class AiConversationsController {
     if (tripId) {
       const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
       if (trip.userId !== userId) {
-        throw new ForbiddenException('Chỉ chủ kế hoạch mới có thể tạo cuộc trò chuyện cho chuyến đi này');
+        throw new ForbiddenException(
+          'Chỉ chủ kế hoạch mới có thể tạo cuộc trò chuyện cho chuyến đi này',
+        );
       }
 
       if (!forceNew) {
@@ -1170,10 +1212,8 @@ export class AiConversationsController {
       throw new ForbiddenException('Không có quyền truy cập hội thoại này');
     }
 
-    return this.aiRateLimiterService.executeWithRateLimitAndLock(
-      userId,
-      conversationId,
-      () => this.aiTripPlannerService.buildTripDraft(conversationId, dto),
+    return this.aiRateLimiterService.executeWithRateLimitAndLock(userId, conversationId, () =>
+      this.aiTripPlannerService.buildTripDraft(conversationId, dto),
     );
   }
 
@@ -1191,10 +1231,8 @@ export class AiConversationsController {
     @Body() dto: SendMessageDto,
   ) {
     const userId = user.id;
-    return this.aiRateLimiterService.executeWithRateLimitAndLock(
-      userId,
-      conversationId,
-      () => this.aiConversationService.sendMessage(conversationId, userId, dto.content),
+    return this.aiRateLimiterService.executeWithRateLimitAndLock(userId, conversationId, () =>
+      this.aiConversationService.sendMessage(conversationId, userId, dto.content),
     );
   }
 
@@ -1241,18 +1279,15 @@ export class AiConversationsController {
     };
 
     try {
-      await this.aiRateLimiterService.executeWithRateLimitAndLock(
-        userId,
-        conversationId,
-        () =>
-          this.aiConversationService.sendMessageStream(
-            conversationId,
-            userId,
-            dto.content,
-            emitter,
-            dto.clientMessageId,
-            abortController.signal,
-          ),
+      await this.aiRateLimiterService.executeWithRateLimitAndLock(userId, conversationId, () =>
+        this.aiConversationService.sendMessageStream(
+          conversationId,
+          userId,
+          dto.content,
+          emitter,
+          dto.clientMessageId,
+          abortController.signal,
+        ),
       );
     } catch (err: any) {
       if (!abortController.signal.aborted) {
@@ -1279,4 +1314,3 @@ export class AiConversationsController {
     return this.aiConversationService.deleteConversation(conversationId, user.id);
   }
 }
-

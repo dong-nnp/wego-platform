@@ -15,7 +15,11 @@
           "mode": "raw",
           "raw": "{\n  \"email\": \"  MANUAL.TEST1@EXAMPLE.COM  \",\n  \"password\": \"P@ssw0rd123\",\n  \"fullName\": \"  Nguyen Van Test  \"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -27,7 +31,11 @@
           "mode": "raw",
           "raw": "{\n  \"email\": \"manual.test1@example.com\",\n  \"password\": \"AnotherP@ss1\",\n  \"fullName\": \"Nguyen Van B\"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -39,7 +47,11 @@
           "mode": "raw",
           "raw": "{\n  \"email\": \"not-an-email\",\n  \"password\": \"P@ssw0rd123\",\n  \"fullName\": \"Nguyen Van C\"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -51,7 +63,11 @@
           "mode": "raw",
           "raw": "{\n  \"email\": \"manual.test2@example.com\",\n  \"password\": \"123456\",\n  \"fullName\": \"Nguyen Van D\"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -63,7 +79,11 @@
           "mode": "raw",
           "raw": "{\n  \"email\": \"manual.test3@example.com\",\n  \"password\": \"P@ssw0rd123\"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -75,7 +95,11 @@
           "mode": "raw",
           "raw": "{\n  \"password\": \"P@ssw0rd123\",\n  \"fullName\": \"Nguyen Van E\"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -87,7 +111,11 @@
           "mode": "raw",
           "raw": "{\n  \"email\": \"manual.test4@example.com\",\n  \"fullName\": \"Nguyen Van F\"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -99,7 +127,11 @@
           "mode": "raw",
           "raw": "{\n  \"email\": \"manual.test5@example.com\",\n  \"password\": \"P@ssw0rd123\",\n  \"fullName\": \"Nguyen Van G\",\n  \"role\": \"ADMIN\"\n}"
         },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     },
     {
@@ -108,7 +140,11 @@
         "method": "POST",
         "header": [{ "key": "Content-Type", "value": "application/json" }],
         "body": { "mode": "raw", "raw": "{}" },
-        "url": { "raw": "{{base_url}}/api/v1/auth/register", "host": ["{{base_url}}"], "path": ["api", "v1", "auth", "register"] }
+        "url": {
+          "raw": "{{base_url}}/api/v1/auth/register",
+          "host": ["{{base_url}}"],
+          "path": ["api", "v1", "auth", "register"]
+        }
       }
     }
   ]

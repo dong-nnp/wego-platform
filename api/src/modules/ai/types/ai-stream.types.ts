@@ -11,7 +11,14 @@ export interface SseStreamEmitter {
 }
 
 export interface StreamEventData {
-  type: 'status' | 'text_delta' | 'itinerary_card' | 'day_plan_options' | 'suggested_places' | 'done' | 'error';
+  type:
+    | 'status'
+    | 'text_delta'
+    | 'itinerary_card'
+    | 'day_plan_options'
+    | 'suggested_places'
+    | 'done'
+    | 'error';
   stage?: AiStreamStage;
   message?: string;
   delta?: string;

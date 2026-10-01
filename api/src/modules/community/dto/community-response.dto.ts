@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PostStatus, PostVisibility } from '@prisma/client';
+import { PostStatus, PostVisibility, Prisma } from '@prisma/client';
 
 export class CommunityAuthorResponseDto {
   @ApiProperty({ example: 1 })
@@ -79,7 +79,7 @@ export class CommunityPostSummaryResponseDto extends CommunityPostResponseDto {
     title: string;
     startDate: Date | null;
     endDate: Date | null;
-    estimatedCost: any;
+    estimatedCost: Prisma.Decimal | null;
     _count?: { days: number };
   } | null;
 }
@@ -98,7 +98,7 @@ export class CommunityTripResponseDto {
   endDate: Date | null;
 
   @ApiPropertyOptional({ nullable: true })
-  estimatedCost: any;
+  estimatedCost: Prisma.Decimal | null;
 
   @ApiPropertyOptional({ nullable: true })
   _count?: { days: number };

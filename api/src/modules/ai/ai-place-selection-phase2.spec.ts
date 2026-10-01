@@ -113,7 +113,10 @@ describe('AI Place Selection & Activity Separation (Phase 2)', () => {
   });
 
   describe('4. Ước tính thời gian di chuyển (Estimated Travel Time)', () => {
-    const { estimateTravelTimeMinutes, haversineDistanceMeters } = require('./ai-trip-planner.service');
+    const {
+      estimateTravelTimeMinutes,
+      haversineDistanceMeters,
+    } = require('./ai-trip-planner.service');
 
     it('Tính khoảng cách Haversine giữa 2 tọa độ hợp lý', () => {
       // Khoảng cách giữa Chùa Cầu (15.877123, 108.326543) và Cơm Niêu Quảng Ngãi (15.881234, 108.331234) ~ 680m
@@ -125,9 +128,9 @@ describe('AI Place Selection & Activity Separation (Phase 2)', () => {
     it('Ước tính thời gian theo phương tiện di chuyển', () => {
       // 10km di chuyển
       // Đà Nẵng -> Hội An ~ 25km
-      const tWalk = estimateTravelTimeMinutes(16.0544, 108.2022, 15.8801, 108.3380, 'WALK');
-      const tMotor = estimateTravelTimeMinutes(16.0544, 108.2022, 15.8801, 108.3380, 'MOTORBIKE');
-      const tCar = estimateTravelTimeMinutes(16.0544, 108.2022, 15.8801, 108.3380, 'CAR');
+      const tWalk = estimateTravelTimeMinutes(16.0544, 108.2022, 15.8801, 108.338, 'WALK');
+      const tMotor = estimateTravelTimeMinutes(16.0544, 108.2022, 15.8801, 108.338, 'MOTORBIKE');
+      const tCar = estimateTravelTimeMinutes(16.0544, 108.2022, 15.8801, 108.338, 'CAR');
 
       expect(tWalk).toBeGreaterThanOrEqual(60); // Đi bộ bị cap ở 60 phút
       expect(tMotor).toBeGreaterThan(30);
@@ -139,10 +142,27 @@ describe('AI Place Selection & Activity Separation (Phase 2)', () => {
     const { isMealIncludedInActivity } = require('./ai-trip-planner.service');
 
     it('Chỉ xác nhận bao ăn khi có từ khóa rõ ràng', () => {
-      expect(isMealIncludedInActivity('Tour Bà Nà Hills trọn gói', 'Bao gồm ăn trưa buffet tại nhà hàng Arapang')).toBe(true);
-      expect(isMealIncludedInActivity('Khám phá Cù Lao Chàm kèm ăn trưa', 'Đã bao gồm bữa ăn hải sản trên đảo')).toBe(true);
-      expect(isMealIncludedInActivity('Tham quan VinWonders Nam Hội An', 'Vé vào cổng tiêu chuẩn vui chơi cả ngày')).toBe(false);
-      expect(isMealIncludedInActivity('Check-in Cầu Vàng Bà Nà Hills', 'Ngắm cảnh và chụp hình tự do')).toBe(false);
+      expect(
+        isMealIncludedInActivity(
+          'Tour Bà Nà Hills trọn gói',
+          'Bao gồm ăn trưa buffet tại nhà hàng Arapang',
+        ),
+      ).toBe(true);
+      expect(
+        isMealIncludedInActivity(
+          'Khám phá Cù Lao Chàm kèm ăn trưa',
+          'Đã bao gồm bữa ăn hải sản trên đảo',
+        ),
+      ).toBe(true);
+      expect(
+        isMealIncludedInActivity(
+          'Tham quan VinWonders Nam Hội An',
+          'Vé vào cổng tiêu chuẩn vui chơi cả ngày',
+        ),
+      ).toBe(false);
+      expect(
+        isMealIncludedInActivity('Check-in Cầu Vàng Bà Nà Hills', 'Ngắm cảnh và chụp hình tự do'),
+      ).toBe(false);
     });
   });
 });

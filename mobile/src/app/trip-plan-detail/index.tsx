@@ -28,7 +28,10 @@ import { toast } from '@/components/ui/Toast';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
 import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
-import { PostMediaUploader, type LocalMediaItem } from '@/features/community/components/PostMediaUploader';
+import {
+  PostMediaUploader,
+  type LocalMediaItem,
+} from '@/features/community/components/PostMediaUploader';
 import { TripDayMapView } from '@/features/trips/components/TripDayMapView';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-store';
@@ -150,7 +153,9 @@ function getCalendarMonthTitle(monthOffset: number): string {
   return `Tháng ${d.getMonth() + 1}, ${d.getFullYear()}`;
 }
 
-function getCalendarDays(monthOffset: number): Array<{ dayNum?: number; dateStr?: string; isToday?: boolean }> {
+function getCalendarDays(
+  monthOffset: number,
+): Array<{ dayNum?: number; dateStr?: string; isToday?: boolean }> {
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
@@ -193,7 +198,7 @@ export default function TripPlanDetailScreen() {
   const [trip, setTrip] = useState<TripDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<typeof PLAN_TABS[number]>('Timeline');
+  const [activeTab, setActiveTab] = useState<(typeof PLAN_TABS)[number]>('Timeline');
   const [selectedDayIndex, setSelectedDayIndex] = useState(0);
   const [timelineViewMode, setTimelineViewMode] = useState<'timeline' | 'map'>('timeline');
   const [confirming, setConfirming] = useState(false);
@@ -309,7 +314,7 @@ export default function TripPlanDetailScreen() {
       fetchTripDetail();
       fetchExpenses();
       fetchMembersAndSuggestions();
-    }, [fetchTripDetail, fetchExpenses, fetchMembersAndSuggestions])
+    }, [fetchTripDetail, fetchExpenses, fetchMembersAndSuggestions]),
   );
 
   const handleOpenAddExpense = () => {
@@ -358,9 +363,7 @@ export default function TripPlanDetailScreen() {
           note: expenseFormNote.trim() || undefined,
           payerName: expenseFormPayer.trim() || undefined,
         });
-        setExpenses((prev) =>
-          prev.map((e) => (e.id === updated.id ? updated : e))
-        );
+        setExpenses((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
         toast.success('Đã cập nhật khoản chi.');
       } else {
         const created = await tripsApi.createExpense(tripId, {
@@ -433,10 +436,12 @@ export default function TripPlanDetailScreen() {
               setShareModalVisible(true);
             },
           },
-        ]
+        ],
       );
     } catch (err: any) {
-      toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.');
+      toast.error(
+        getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.',
+      );
     } finally {
       setCompleting(false);
     }
@@ -524,24 +529,20 @@ export default function TripPlanDetailScreen() {
               text: 'Hoàn thành',
               onPress: executeCompleteTrip,
             },
-          ]
+          ],
         );
         return;
       }
     }
 
     // Đúng hoặc sau ngày kết thúc (hoặc không có ngày)
-    Alert.alert(
-      'Hoàn thành chuyến đi',
-      'Bạn muốn đánh dấu chuyến đi đã hoàn thành?',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Hoàn thành',
-          onPress: executeCompleteTrip,
-        },
-      ]
-    );
+    Alert.alert('Hoàn thành chuyến đi', 'Bạn muốn đánh dấu chuyến đi đã hoàn thành?', [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Hoàn thành',
+        onPress: executeCompleteTrip,
+      },
+    ]);
   };
 
   const handleOpenShareModal = () => {
@@ -557,7 +558,7 @@ export default function TripPlanDetailScreen() {
         [
           { text: 'Hủy', style: 'cancel' },
           { text: 'Hoàn thành ngay', onPress: handleCompleteTrip },
-        ]
+        ],
       );
       return;
     }
@@ -605,7 +606,9 @@ export default function TripPlanDetailScreen() {
       setPostRating(null);
       toast.success('Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
     } catch (err: any) {
-      toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể đăng bài lên cộng đồng.');
+      toast.error(
+        getFriendlyErrorMessage(err) || err?.message || 'Không thể đăng bài lên cộng đồng.',
+      );
     } finally {
       setIsPublishing(false);
     }
@@ -625,7 +628,9 @@ export default function TripPlanDetailScreen() {
     } else if (actionId === 'invite' || actionId === 'share') {
       const isOwner = trip.isOwner || (user?.id && trip.userId === user.id);
       if (!isOwner) {
-        toast.info('Chỉ trưởng nhóm (người tạo chuyến đi) mới có quyền tạo liên kết mời thành viên.');
+        toast.info(
+          'Chỉ trưởng nhóm (người tạo chuyến đi) mới có quyền tạo liên kết mời thành viên.',
+        );
         return;
       }
       try {
@@ -703,37 +708,37 @@ export default function TripPlanDetailScreen() {
                 toast.success('Đã xóa thành viên khỏi chuyến đi.');
                 fetchMembersAndSuggestions();
               } catch (err: any) {
-                toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa thành viên.');
+                toast.error(
+                  getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa thành viên.',
+                );
               }
             },
           },
-        ]
+        ],
       );
     } else if (!isOwner && isSelf) {
-      Alert.alert(
-        'Rời chuyến đi',
-        'Bạn có chắc chắn muốn rời khỏi chuyến đi này không?',
-        [
-          { text: 'Ở lại', style: 'cancel' },
-          {
-            text: 'Rời đi',
-            style: 'destructive',
-            onPress: async () => {
-              try {
-                await tripsApi.leaveTrip(trip.id);
-                toast.info('Bạn đã rời khỏi chuyến đi.');
-                router.replace('/(main)/trip' as any);
-              } catch (err: any) {
-                toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.');
-              }
-            },
+      Alert.alert('Rời chuyến đi', 'Bạn có chắc chắn muốn rời khỏi chuyến đi này không?', [
+        { text: 'Ở lại', style: 'cancel' },
+        {
+          text: 'Rời đi',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await tripsApi.leaveTrip(trip.id);
+              toast.info('Bạn đã rời khỏi chuyến đi.');
+              router.replace('/(main)/trip' as any);
+            } catch (err: any) {
+              toast.error(
+                getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.',
+              );
+            }
           },
-        ]
-      );
+        },
+      ]);
     } else {
       toast.info(
         `Vai trò: ${isMemberLeader ? 'Trưởng nhóm 👑' : 'Thành viên'}`,
-        m.user?.fullName || 'Thành viên'
+        m.user?.fullName || 'Thành viên',
       );
     }
   };
@@ -755,13 +760,14 @@ export default function TripPlanDetailScreen() {
     }
   };
 
-  const handleUpdateSuggestionStatus = async (suggestionId: number, status: 'APPLIED' | 'DISMISSED') => {
+  const handleUpdateSuggestionStatus = async (
+    suggestionId: number,
+    status: 'APPLIED' | 'DISMISSED',
+  ) => {
     if (!tripId) return;
     try {
       await tripsApi.updateSuggestionStatus(tripId, suggestionId, status);
-      setSuggestions((prev) =>
-        prev.map((s) => (s.id === suggestionId ? { ...s, status } : s))
-      );
+      setSuggestions((prev) => prev.map((s) => (s.id === suggestionId ? { ...s, status } : s)));
       if (status === 'APPLIED') {
         toast.success('Đã đánh dấu tiếp thu góp ý này vào kế hoạch!');
       }
@@ -828,13 +834,15 @@ export default function TripPlanDetailScreen() {
               setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
               toast.success('Lịch trình đã được chốt chính thức!');
             } catch (err: any) {
-              toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.');
+              toast.error(
+                getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.',
+              );
             } finally {
               setConfirming(false);
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -870,26 +878,22 @@ export default function TripPlanDetailScreen() {
 
   const handleDeleteTrip = () => {
     if (!trip) return;
-    Alert.alert(
-      'Xóa chuyến đi',
-      `Bạn có chắc chắn muốn xóa toàn bộ chuyến đi "${trip.title}"?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa vĩnh viễn',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await tripsApi.deleteTrip(trip.id);
-              toast.success('Chuyến đi đã được xóa thành công.');
-              router.replace('/(main)/trip' as any);
-            } catch (err: any) {
-              toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa chuyến đi.');
-            }
-          },
+    Alert.alert('Xóa chuyến đi', `Bạn có chắc chắn muốn xóa toàn bộ chuyến đi "${trip.title}"?`, [
+      { text: 'Hủy', style: 'cancel' },
+      {
+        text: 'Xóa vĩnh viễn',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            await tripsApi.deleteTrip(trip.id);
+            toast.success('Chuyến đi đã được xóa thành công.');
+            router.replace('/(main)/trip' as any);
+          } catch (err: any) {
+            toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa chuyến đi.');
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   if (loading) {
@@ -939,8 +943,8 @@ export default function TripPlanDetailScreen() {
     trip.startDate && trip.endDate
       ? `${formatDateVN(trip.startDate)} - ${formatDateVN(trip.endDate)}`
       : trip.startDate
-      ? `Khởi hành ${formatDateVN(trip.startDate)}`
-      : 'Thời gian linh hoạt';
+        ? `Khởi hành ${formatDateVN(trip.startDate)}`
+        : 'Thời gian linh hoạt';
 
   const getDayDateStr = (index: number, rawDate?: string | null) => {
     let targetDate: Date | null = null;
@@ -1015,10 +1019,7 @@ export default function TripPlanDetailScreen() {
         </Pressable>
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* 2. Hero Trip Banner Card */}
         <View style={styles.heroBanner}>
           <SmartImage
@@ -1052,18 +1053,18 @@ export default function TripPlanDetailScreen() {
                   trip.status === 'COMPLETED'
                     ? styles.statusBadgeCompleted
                     : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
-                    ? styles.statusBadgePlanning
-                    : styles.statusBadgeDraft,
+                      ? styles.statusBadgePlanning
+                      : styles.statusBadgeDraft,
                 ]}
               >
                 <Text style={styles.statusBadgeText}>
                   {trip.status === 'COMPLETED'
                     ? 'ĐÃ HOÀN THÀNH'
                     : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
-                    ? 'ĐANG LÊN KẾ HOẠCH'
-                    : trip.status === 'CANCELLED'
-                    ? 'ĐÃ HỦY'
-                    : 'BẢN NHÁP'}
+                      ? 'ĐANG LÊN KẾ HOẠCH'
+                      : trip.status === 'CANCELLED'
+                        ? 'ĐÃ HỦY'
+                        : 'BẢN NHÁP'}
                 </Text>
               </View>
             </View>
@@ -1087,9 +1088,7 @@ export default function TripPlanDetailScreen() {
               onPress={handleConfirmPlan}
               disabled={confirming}
             >
-              <Text style={styles.confirmBtnText}>
-                {confirming ? 'Đang chốt...' : 'Chốt lịch'}
-              </Text>
+              <Text style={styles.confirmBtnText}>{confirming ? 'Đang chốt...' : 'Chốt lịch'}</Text>
             </Pressable>
           </View>
         )}
@@ -1100,19 +1099,23 @@ export default function TripPlanDetailScreen() {
               <Ionicons name="checkmark-done" size={20} color="#16A34A" />
             </View>
             <View style={styles.draftCardContent}>
-              <Text style={[styles.draftCardTitle, styles.planningCardTitle]}>Chuyến đi đã sẵn sàng</Text>
+              <Text style={[styles.draftCardTitle, styles.planningCardTitle]}>
+                Chuyến đi đã sẵn sàng
+              </Text>
               <Text style={[styles.draftCardSubtitle, styles.planningCardSubtitle]}>
                 Đánh dấu hoàn thành khi kết thúc để chia sẻ lên Cộng đồng WEGO.
               </Text>
             </View>
             <Pressable
-              style={[styles.confirmBtn, styles.completeBtn, completing && styles.confirmBtnDisabled]}
+              style={[
+                styles.confirmBtn,
+                styles.completeBtn,
+                completing && styles.confirmBtnDisabled,
+              ]}
               onPress={handleCompleteTrip}
               disabled={completing}
             >
-              <Text style={styles.confirmBtnText}>
-                {completing ? 'Đang lưu...' : 'Hoàn thành'}
-              </Text>
+              <Text style={styles.confirmBtnText}>{completing ? 'Đang lưu...' : 'Hoàn thành'}</Text>
             </Pressable>
           </View>
         )}
@@ -1123,7 +1126,9 @@ export default function TripPlanDetailScreen() {
               <Ionicons name="earth" size={20} color="#0284C7" />
             </View>
             <View style={styles.draftCardContent}>
-              <Text style={[styles.draftCardTitle, styles.completedCardTitle]}>Chuyến đi đã hoàn thành 🎉</Text>
+              <Text style={[styles.draftCardTitle, styles.completedCardTitle]}>
+                Chuyến đi đã hoàn thành 🎉
+              </Text>
               <Text style={[styles.draftCardSubtitle, styles.completedCardSubtitle]}>
                 Hãy chia sẻ kinh nghiệm và lịch trình này lên Cộng đồng WEGO.
               </Text>
@@ -1173,9 +1178,7 @@ export default function TripPlanDetailScreen() {
                 style={[styles.tabBtn, isActive && styles.tabBtnActive]}
                 onPress={() => setActiveTab(tab)}
               >
-                <Text style={[styles.tabBtnText, isActive && styles.tabBtnTextActive]}>
-                  {tab}
-                </Text>
+                <Text style={[styles.tabBtnText, isActive && styles.tabBtnTextActive]}>{tab}</Text>
                 {isActive && <View style={styles.tabIndicator} />}
               </Pressable>
             );
@@ -1200,12 +1203,7 @@ export default function TripPlanDetailScreen() {
                       style={[styles.dayPill, isSelected && styles.dayPillSelected]}
                       onPress={() => setSelectedDayIndex(index)}
                     >
-                      <Text
-                        style={[
-                          styles.dayPillText,
-                          isSelected && styles.dayPillTextSelected,
-                        ]}
-                      >
+                      <Text style={[styles.dayPillText, isSelected && styles.dayPillTextSelected]}>
                         Ngày {day.dayNumber || index + 1}
                       </Text>
                     </Pressable>
@@ -1232,7 +1230,9 @@ export default function TripPlanDetailScreen() {
             {/* View Mode Toggle: Lịch trình vs Bản đồ */}
             <View style={styles.viewModeToggleRow}>
               <Text style={styles.viewModeHintText}>
-                {timelineViewMode === 'timeline' ? 'Xem theo dòng thời gian' : 'Xem vị trí trực quan trên bản đồ'}
+                {timelineViewMode === 'timeline'
+                  ? 'Xem theo dòng thời gian'
+                  : 'Xem vị trí trực quan trên bản đồ'}
               </Text>
               <View style={styles.viewModeToggle}>
                 <Pressable
@@ -1289,7 +1289,8 @@ export default function TripPlanDetailScreen() {
                 onSwitchToTimeline={() => setTimelineViewMode('timeline')}
                 onOpenPlaceDetail={(place) => {
                   const googlePlaceId = place.placeCache?.googlePlaceId;
-                  const placeName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
+                  const placeName =
+                    place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
                   if (googlePlaceId) {
                     router.push({
                       pathname: '/place-detail',
@@ -1315,9 +1316,7 @@ export default function TripPlanDetailScreen() {
                 {places.length === 0 ? (
                   <View style={styles.emptyDayContainer}>
                     <Ionicons name="map-outline" size={36} color="#94A3B8" />
-                    <Text style={styles.emptyDayText}>
-                      Chưa có địa điểm nào trong ngày này.
-                    </Text>
+                    <Text style={styles.emptyDayText}>Chưa có địa điểm nào trong ngày này.</Text>
                     <Pressable
                       style={styles.addPlaceBtn}
                       onPress={() =>
@@ -1340,31 +1339,41 @@ export default function TripPlanDetailScreen() {
                     const timeText = formatPlaceTime(place, index);
                     const isActivity = place.itemType === 'ACTIVITY';
                     const isUnspecified = isActivity && place.locationMode === 'UNSPECIFIED';
-                    const isStayAtPrevious = isActivity && place.locationMode === 'STAY_AT_PREVIOUS';
+                    const isStayAtPrevious =
+                      isActivity && place.locationMode === 'STAY_AT_PREVIOUS';
                     const isLinkedActivity = isActivity && place.locationMode === 'LINKED';
                     const isLegacyUnlinked = !isActivity && !place.placeCacheId;
 
                     let displayName = '';
                     let displaySubtitle = '';
                     let displayLocation = '';
-                    let locationIconName: 'location-outline' | 'help-circle-outline' | 'bed-outline' = 'location-outline';
+                    let locationIconName:
+                      'location-outline' | 'help-circle-outline' | 'bed-outline' =
+                      'location-outline';
 
                     if (isUnspecified) {
-                      displayName = place.activityTitle || place.note || place.aiPlaceName || 'Thời gian tự do';
+                      displayName =
+                        place.activityTitle || place.note || place.aiPlaceName || 'Thời gian tự do';
                       displayLocation = 'Chưa chốt địa điểm';
                       locationIconName = 'help-circle-outline';
                     } else if (isStayAtPrevious) {
                       displayName = place.activityTitle || 'Nghỉ tại chỗ';
                       const prevPlace = index > 0 ? places[index - 1] : null;
-                      const prevPlaceName = place.placeCache?.name || prevPlace?.placeCache?.name || prevPlace?.aiPlaceName;
-                      displayLocation = prevPlaceName ? `Nghỉ tại: ${prevPlaceName}` : 'Nghỉ tại điểm trước';
+                      const prevPlaceName =
+                        place.placeCache?.name ||
+                        prevPlace?.placeCache?.name ||
+                        prevPlace?.aiPlaceName;
+                      displayLocation = prevPlaceName
+                        ? `Nghỉ tại: ${prevPlaceName}`
+                        : 'Nghỉ tại điểm trước';
                       locationIconName = 'bed-outline';
                     } else if (isLinkedActivity) {
                       displayName = place.activityTitle || place.aiPlaceName || 'Hoạt động';
                       displaySubtitle = place.placeCache?.name || '';
                       displayLocation = place.placeCache?.formattedAddress || '';
                     } else {
-                      displayName = place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
+                      displayName =
+                        place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
                       displayLocation = place.placeCache?.formattedAddress || '';
                     }
 
@@ -1477,12 +1486,22 @@ export default function TripPlanDetailScreen() {
                               {isActivity && (
                                 <View style={styles.activityBadge}>
                                   <Ionicons
-                                    name={isStayAtPrevious ? 'bed-outline' : isUnspecified ? 'time-outline' : 'walk-outline'}
+                                    name={
+                                      isStayAtPrevious
+                                        ? 'bed-outline'
+                                        : isUnspecified
+                                          ? 'time-outline'
+                                          : 'walk-outline'
+                                    }
                                     size={11}
                                     color="#0052B4"
                                   />
                                   <Text style={styles.activityBadgeText}>
-                                    {isStayAtPrevious ? 'Nghỉ tại chỗ' : isUnspecified ? 'Thời gian tự do' : 'Hoạt động'}
+                                    {isStayAtPrevious
+                                      ? 'Nghỉ tại chỗ'
+                                      : isUnspecified
+                                        ? 'Thời gian tự do'
+                                        : 'Hoạt động'}
                                   </Text>
                                 </View>
                               )}
@@ -1535,7 +1554,9 @@ export default function TripPlanDetailScreen() {
                               )}
                             </View>
                             <View style={{ justifyContent: 'center', paddingRight: 2 }}>
-                              {(place.placeCache?.googlePlaceId || place.placeCacheId || isLegacyUnlinked) && (
+                              {(place.placeCache?.googlePlaceId ||
+                                place.placeCacheId ||
+                                isLegacyUnlinked) && (
                                 <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
                               )}
                             </View>
@@ -1559,7 +1580,9 @@ export default function TripPlanDetailScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.budgetTitle}>Ngân sách dự kiến</Text>
                   <Text style={styles.budgetSubtitle}>
-                    {trip.numberOfPeople ? `Dành cho cả đoàn (${trip.numberOfPeople} người)` : 'Cả chuyến đi'}
+                    {trip.numberOfPeople
+                      ? `Dành cho cả đoàn (${trip.numberOfPeople} người)`
+                      : 'Cả chuyến đi'}
                   </Text>
                 </View>
                 <Text style={styles.budgetPrimaryAmount}>
@@ -1581,9 +1604,9 @@ export default function TripPlanDetailScreen() {
                           backgroundColor:
                             totalActualSpent > estimatedBudget
                               ? '#EF4444'
-                              : (totalActualSpent / estimatedBudget) > 0.8
-                              ? '#F59E0B'
-                              : '#10B981',
+                              : totalActualSpent / estimatedBudget > 0.8
+                                ? '#F59E0B'
+                                : '#10B981',
                         },
                       ]}
                     />
@@ -1630,22 +1653,14 @@ export default function TripPlanDetailScreen() {
                       { color: totalActualSpent > 0 ? '#0066CC' : '#64748B' },
                     ]}
                   >
-                    {totalActualSpent > 0
-                      ? `${totalActualSpent.toLocaleString('vi-VN')} đ`
-                      : '0 đ'}
+                    {totalActualSpent > 0 ? `${totalActualSpent.toLocaleString('vi-VN')} đ` : '0 đ'}
                   </Text>
-                  <Text style={styles.statTripletHint}>
-                    {expenses.length} khoản đã ghi
-                  </Text>
+                  <Text style={styles.statTripletHint}>{expenses.length} khoản đã ghi</Text>
                 </View>
               </View>
 
               {/* Nút "+ Thêm khoản chi" */}
-              <Pressable
-                style={styles.addExpenseBtn}
-                onPress={handleOpenAddExpense}
-                hitSlop={6}
-              >
+              <Pressable style={styles.addExpenseBtn} onPress={handleOpenAddExpense} hitSlop={6}>
                 <Ionicons name="add-circle" size={18} color="#FFFFFF" />
                 <Text style={styles.addExpenseBtnText}>+ Thêm khoản chi thực tế</Text>
               </Pressable>
@@ -1676,12 +1691,10 @@ export default function TripPlanDetailScreen() {
                   </View>
                   <Text style={styles.emptyExpensesTitle}>Chưa có khoản chi thực tế</Text>
                   <Text style={styles.emptyExpensesSubtitle}>
-                    Ghi lại các khoản phát sinh (ăn uống, xăng xe, khách sạn...) để quản lý chi tiêu thuận tiện hơn.
+                    Ghi lại các khoản phát sinh (ăn uống, xăng xe, khách sạn...) để quản lý chi tiêu
+                    thuận tiện hơn.
                   </Text>
-                  <Pressable
-                    style={styles.emptyAddBtn}
-                    onPress={handleOpenAddExpense}
-                  >
+                  <Pressable style={styles.emptyAddBtn} onPress={handleOpenAddExpense}>
                     <Ionicons name="add" size={16} color="#0058A8" />
                     <Text style={styles.emptyAddBtnText}>Ghi khoản chi đầu tiên</Text>
                   </Pressable>
@@ -1689,7 +1702,8 @@ export default function TripPlanDetailScreen() {
               ) : (
                 <View style={styles.expensesListCard}>
                   {expenses.map((item, index) => {
-                    const cfg = EXPENSE_CATEGORY_CONFIG[item.category] || EXPENSE_CATEGORY_CONFIG.OTHER;
+                    const cfg =
+                      EXPENSE_CATEGORY_CONFIG[item.category] || EXPENSE_CATEGORY_CONFIG.OTHER;
                     return (
                       <View
                         key={item.id}
@@ -1698,12 +1712,7 @@ export default function TripPlanDetailScreen() {
                           index < expenses.length - 1 && styles.expenseItemBorder,
                         ]}
                       >
-                        <View
-                          style={[
-                            styles.expenseIconWrap,
-                            { backgroundColor: cfg.bg },
-                          ]}
-                        >
+                        <View style={[styles.expenseIconWrap, { backgroundColor: cfg.bg }]}>
                           <Ionicons name={cfg.icon} size={18} color={cfg.color} />
                         </View>
 
@@ -1712,13 +1721,9 @@ export default function TripPlanDetailScreen() {
                             {item.title}
                           </Text>
                           <View style={styles.expenseMetaRow}>
-                            <Text style={styles.expenseCategoryBadge}>
-                              {cfg.label}
-                            </Text>
+                            <Text style={styles.expenseCategoryBadge}>{cfg.label}</Text>
                             {item.dayNumber ? (
-                              <Text style={styles.expenseDayBadge}>
-                                Ngày {item.dayNumber}
-                              </Text>
+                              <Text style={styles.expenseDayBadge}>Ngày {item.dayNumber}</Text>
                             ) : null}
                             {item.payerName ? (
                               <Text style={styles.expensePayerText} numberOfLines={1}>
@@ -1783,7 +1788,7 @@ export default function TripPlanDetailScreen() {
                     ? Number(day.estimatedCost)
                     : (day.places || []).reduce(
                         (sum, p) => sum + (Number(p.estimatedCost) || 0),
-                        0
+                        0,
                       );
                 return (
                   <View key={day.id} style={styles.dayCostRow}>
@@ -1809,7 +1814,8 @@ export default function TripPlanDetailScreen() {
                     <Ionicons name="people" size={16} color="#0058A8" />
                   </View>
                   <Text style={styles.discussionSectionTitle}>
-                    Thành viên ({members.length > 0 ? members.length : (trip.members?.length || 1)} người)
+                    Thành viên ({members.length > 0 ? members.length : trip.members?.length || 1}{' '}
+                    người)
                   </Text>
                 </View>
                 <Pressable
@@ -1827,7 +1833,7 @@ export default function TripPlanDetailScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.membersHorizontalList}
               >
-                {(members.length > 0 ? members : (trip.members || [])).map((m) => {
+                {(members.length > 0 ? members : trip.members || []).map((m) => {
                   const isLeader = m.role === 'OWNER';
                   return (
                     <Pressable
@@ -1864,10 +1870,7 @@ export default function TripPlanDetailScreen() {
                 })}
 
                 {/* Nút mời thêm bạn bè */}
-                <Pressable
-                  style={styles.addMemberDashedCard}
-                  onPress={handleOpenInviteModal}
-                >
+                <Pressable style={styles.addMemberDashedCard} onPress={handleOpenInviteModal}>
                   <View style={styles.addMemberDashedIcon}>
                     <Ionicons name="add" size={20} color="#0058A8" />
                   </View>
@@ -1908,8 +1911,8 @@ export default function TripPlanDetailScreen() {
                         {filter === 'ALL'
                           ? 'Tất cả'
                           : filter === 'PENDING'
-                          ? 'Chờ duyệt'
-                          : 'Đã nhận'}
+                            ? 'Chờ duyệt'
+                            : 'Đã nhận'}
                       </Text>
                     </Pressable>
                   ))}
@@ -1932,7 +1935,8 @@ export default function TripPlanDetailScreen() {
                       : 'Không có góp ý nào ở mục này'}
                   </Text>
                   <Text style={styles.emptyDiscussionSubtitle}>
-                    Mời bạn bè vào chuyến đi để cùng thảo luận, chia sẻ địa điểm yêu thích và thống nhất lịch trình.
+                    Mời bạn bè vào chuyến đi để cùng thảo luận, chia sẻ địa điểm yêu thích và thống
+                    nhất lịch trình.
                   </Text>
                 </View>
               ) : (
@@ -1978,17 +1982,11 @@ export default function TripPlanDetailScreen() {
                                 isPending
                                   ? 'time-outline'
                                   : isApplied
-                                  ? 'checkmark-circle-outline'
-                                  : 'close-circle-outline'
+                                    ? 'checkmark-circle-outline'
+                                    : 'close-circle-outline'
                               }
                               size={12}
-                              color={
-                                isPending
-                                  ? '#D97706'
-                                  : isApplied
-                                  ? '#059669'
-                                  : '#6B7280'
-                              }
+                              color={isPending ? '#D97706' : isApplied ? '#059669' : '#6B7280'}
                             />
                             <Text
                               style={[
@@ -1998,11 +1996,7 @@ export default function TripPlanDetailScreen() {
                                 isDismissed && { color: '#6B7280' },
                               ]}
                             >
-                              {isPending
-                                ? 'Chờ xử lý'
-                                : isApplied
-                                ? 'Đã tiếp thu'
-                                : 'Bỏ qua'}
+                              {isPending ? 'Chờ xử lý' : isApplied ? 'Đã tiếp thu' : 'Bỏ qua'}
                             </Text>
                           </View>
                         </View>
@@ -2137,7 +2131,10 @@ export default function TripPlanDetailScreen() {
                   <View style={styles.inviteTokenTopRow}>
                     <Text style={styles.inviteTokenLabel}>Mã mời tham gia</Text>
                     <Pressable
-                      style={[styles.inviteTokenCopySmall, copyTokenSuccess && styles.copyBtnSuccess]}
+                      style={[
+                        styles.inviteTokenCopySmall,
+                        copyTokenSuccess && styles.copyBtnSuccess,
+                      ]}
                       onPress={handleCopyToken}
                       hitSlop={6}
                     >
@@ -2185,16 +2182,11 @@ export default function TripPlanDetailScreen() {
                         size={14}
                         color="#FFFFFF"
                       />
-                      <Text style={styles.copyBtnText}>
-                        {copySuccess ? 'Đã chép' : 'Sao chép'}
-                      </Text>
+                      <Text style={styles.copyBtnText}>{copySuccess ? 'Đã chép' : 'Sao chép'}</Text>
                     </Pressable>
                   </View>
 
-                  <Pressable
-                    style={styles.shareNativeBtn}
-                    onPress={handleShareNative}
-                  >
+                  <Pressable style={styles.shareNativeBtn} onPress={handleShareNative}>
                     <Ionicons name="share-social-outline" size={16} color="#0058A8" />
                     <Text style={styles.shareNativeBtnText}>Chia sẻ qua Zalo, Messenger...</Text>
                   </Pressable>
@@ -2210,10 +2202,7 @@ export default function TripPlanDetailScreen() {
                 </View>
               ) : null}
 
-              <Pressable
-                style={styles.doneBtn}
-                onPress={() => setInviteModalVisible(false)}
-              >
+              <Pressable style={styles.doneBtn} onPress={() => setInviteModalVisible(false)}>
                 <Text style={styles.doneBtnText}>Xong</Text>
               </Pressable>
             </View>
@@ -2263,11 +2252,10 @@ export default function TripPlanDetailScreen() {
                     {trip.title}
                   </Text>
                   <Text style={styles.shareTripPreviewSubtitle}>
-                    {trip.days?.length || 1} ngày • {trip.days?.reduce((acc, d) => acc + (d.places?.length || 0), 0) || 0} địa điểm
+                    {trip.days?.length || 1} ngày •{' '}
+                    {trip.days?.reduce((acc, d) => acc + (d.places?.length || 0), 0) || 0} địa điểm
                   </Text>
-                  <Text style={styles.shareTripPreviewDate}>
-                    {timeRangeStr}
-                  </Text>
+                  <Text style={styles.shareTripPreviewDate}>{timeRangeStr}</Text>
                 </View>
               </View>
 
@@ -2302,22 +2290,17 @@ export default function TripPlanDetailScreen() {
               </View>
 
               {/* Chấm điểm trải nghiệm (1-5 sao, tùy chọn) */}
-              <PostRatingPicker
-                value={postRating}
-                onChange={setPostRating}
-              />
+              <PostRatingPicker value={postRating} onChange={setPostRating} />
 
               {/* Tải lên ảnh / video thực tế */}
-              <PostMediaUploader
-                mediaItems={postMediaList}
-                onChangeMedia={setPostMediaList}
-              />
+              <PostMediaUploader mediaItems={postMediaList} onChangeMedia={setPostMediaList} />
 
               {/* Visibility note */}
               <View style={styles.shareVisibilityNote}>
                 <Ionicons name="globe-outline" size={14} color="#0284C7" />
                 <Text style={styles.shareVisibilityNoteText}>
-                  Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi lịch trình.
+                  Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi
+                  lịch trình.
                 </Text>
               </View>
             </ScrollView>
@@ -2398,7 +2381,10 @@ export default function TripPlanDetailScreen() {
                   Số tiền (VNĐ) <Text style={{ color: '#EF4444' }}>*</Text>
                 </Text>
                 <TextInput
-                  style={[styles.shareTextInput, { fontSize: 18, fontWeight: '700', color: '#0F172A' }]}
+                  style={[
+                    styles.shareTextInput,
+                    { fontSize: 18, fontWeight: '700', color: '#0F172A' },
+                  ]}
                   value={expenseFormAmount}
                   onChangeText={(text) => {
                     const clean = text.replace(/[^0-9]/g, '');
@@ -2454,7 +2440,11 @@ export default function TripPlanDetailScreen() {
               {trip?.days && trip.days.length > 0 && (
                 <View style={styles.shareInputGroup}>
                   <Text style={styles.shareInputLabel}>Thuộc ngày</Text>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row' }}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ flexDirection: 'row' }}
+                  >
                     <Pressable
                       style={[
                         styles.dayChip,
@@ -2639,7 +2629,9 @@ export default function TripPlanDetailScreen() {
             {/* Week days header */}
             <View style={styles.calendarWeekDaysRow}>
               {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
-                <Text key={d} style={styles.calendarWeekDayText}>{d}</Text>
+                <Text key={d} style={styles.calendarWeekDayText}>
+                  {d}
+                </Text>
               ))}
             </View>
 
@@ -2684,7 +2676,11 @@ export default function TripPlanDetailScreen() {
                         styles.calendarDayText,
                         (isSelectedStart || isSelectedEnd) && styles.calendarDayTextSelected,
                         isInRange && styles.calendarDayTextInRange,
-                        dayObj.isToday && !(isSelectedStart || isSelectedEnd) && { color: '#0058A8', fontWeight: '700' },
+                        dayObj.isToday &&
+                          !(isSelectedStart || isSelectedEnd) && {
+                            color: '#0058A8',
+                            fontWeight: '700',
+                          },
                       ]}
                     >
                       {dayObj.dayNum}

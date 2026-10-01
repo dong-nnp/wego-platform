@@ -136,26 +136,19 @@ export default function RegisterScreen() {
                 error={passwordError}
               />
 
-              <PrimaryButton
-                label="Đăng ký"
-                onPress={handleRegister}
-                loading={loading}
-                fullWidth
-              />
+              <PrimaryButton label="Đăng ký" onPress={handleRegister} loading={loading} fullWidth />
             </View>
 
             {/* Terms */}
             <Text style={styles.terms}>
               Bằng cách đăng ký, bạn đồng ý với{' '}
-              <Text style={styles.termsLink}>Điều khoản dịch vụ</Text>
-              {' '}và{' '}
+              <Text style={styles.termsLink}>Điều khoản dịch vụ</Text> và{' '}
               <Text style={styles.termsLink}>Chính sách bảo mật</Text>
             </Text>
 
             <Pressable onPress={() => router.back()} style={styles.loginRow}>
               <Text style={styles.loginText}>
-                Đã có tài khoản?{' '}
-                <Text style={styles.loginLink}>Đăng nhập</Text>
+                Đã có tài khoản? <Text style={styles.loginLink}>Đăng nhập</Text>
               </Text>
             </Pressable>
           </View>
