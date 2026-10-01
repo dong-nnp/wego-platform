@@ -155,14 +155,21 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit() {
-    const count = await this.prisma.experienceActivity.count({ where: { isActive: true } });
-    if (count === 0) {
-      this.logger.log('Chưa có dữ liệu ExperienceActivity active. Lên lịch khởi tạo ban đầu...');
+    const foodCategories = ['food', 'drink', 'dessert'];
+    const activeFoodCount = await this.prisma.experienceActivity.count({
+      where: { isActive: true, category: { in: foodCategories } },
+    });
+    const totalCount = await this.prisma.experienceActivity.count({ where: { isActive: true } });
+
+    if (totalCount === 0 || activeFoodCount === 0) {
+      this.logger.log(
+        `Dữ liệu ExperienceActivity chưa có phần ẩm thực (Tổng: ${totalCount}, Ẩm thực: ${activeFoodCount}). Lên lịch tự động làm mới...`,
+      );
       setTimeout(() => {
         this.refreshExperiences().catch((err) =>
           this.logger.error('Khởi tạo experience ban đầu thất bại:', err),
         );
-      }, 7000);
+      }, 5000);
     } else {
       // Nguồn 2: Tự động trích xuất ảnh thật từ bài viết nguồn cho các trải nghiệm đang active
       setTimeout(() => {

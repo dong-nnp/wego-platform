@@ -72,10 +72,7 @@ export class PlacesController {
 
   // POST /places/experiences/refresh
   @Post('experiences/refresh')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN)
-  @ApiBearerAuth()
-  @ApiOperation({ summary: 'Kích hoạt làm mới danh sách trải nghiệm thủ công (Admin)' })
+  @ApiOperation({ summary: 'Kích hoạt làm mới danh sách trải nghiệm "Ăn gì, chơi đâu?" thủ công' })
   triggerExperienceRefresh() {
     return this.experienceService.triggerRefresh();
   }
