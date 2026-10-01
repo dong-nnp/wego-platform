@@ -29,9 +29,9 @@ export const PLAY_CATEGORIES: HomeCategoryOption[] = [
 
 export const FOOD_CATEGORIES: HomeCategoryOption[] = [
   { id: 'all', label: 'Tất cả', icon: 'sparkles-outline' },
-  { id: 'food', label: 'Món ngon', icon: 'restaurant-outline' },
-  { id: 'drink', label: 'Đồ uống & Cà phê', icon: 'cafe-outline' },
-  { id: 'dessert', label: 'Tráng miệng & Ăn vặt', icon: 'ice-cream-outline' },
+  { id: 'daily', label: 'Bữa ăn hằng ngày', icon: 'restaurant-outline' },
+  { id: 'specialty', label: 'Đặc sản & Ăn vặt', icon: 'ribbon-outline' },
+  { id: 'trending', label: 'Món mới & Xu hướng', icon: 'flame-outline' },
 ];
 
 export const EXPERIENCE_CATEGORIES = PLAY_CATEGORIES;

@@ -144,7 +144,47 @@ export default function HomeScreen() {
       }
     } else {
       if (activeExpFoodCategory !== 'all') {
-        return exp.category?.toLowerCase() === activeExpFoodCategory.toLowerCase();
+        const title = (exp.activityTitle || '').toLowerCase();
+        const badge = (exp.badge || '').toLowerCase();
+        const reason = (exp.reason || '').toLowerCase();
+        const cat = (exp.category || '').toLowerCase();
+
+        if (activeExpFoodCategory === 'trending') {
+          // Món mới & Xu hướng: Có badge "Đang được quan tâm", "Món mới", "Hot", hoặc lý do có trend
+          return (
+            badge.includes('quan tâm') ||
+            badge.includes('mới') ||
+            badge.includes('trend') ||
+            badge.includes('hot') ||
+            reason.includes('trend') ||
+            reason.includes('mới nổi') ||
+            reason.includes('sốt')
+          );
+        }
+
+        if (activeExpFoodCategory === 'specialty') {
+          // Đặc sản & Ăn vặt: Món đặc sản, quán ăn vặt, chè, bánh ngọt, cà phê đặc sắc
+          return (
+            badge.includes('đặc sản') ||
+            title.includes('đặc sản') ||
+            reason.includes('đặc sản') ||
+            cat === 'dessert' ||
+            cat === 'drink' ||
+            title.includes('ăn vặt') ||
+            reason.includes('ăn vặt') ||
+            title.includes('chè') ||
+            title.includes('bánh tráng') ||
+            badge.includes('ăn vặt')
+          );
+        }
+
+        if (activeExpFoodCategory === 'daily') {
+          // Bữa ăn hằng ngày: Món chính ăn no (phở, bún, mì, cơm, lẩu, đồ ăn sáng/trưa/tối)
+          const isSnackOrDessert = cat === 'dessert' || title.includes('chè') || title.includes('ăn vặt');
+          return cat === 'food' && !isSnackOrDessert;
+        }
+
+        return true;
       }
     }
     return true;
