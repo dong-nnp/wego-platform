@@ -150,20 +150,24 @@ export default function HomeScreen() {
         const cat = (exp.category || '').toLowerCase();
 
         if (activeExpFoodCategory === 'trending') {
-          // Món mới & Xu hướng: Có badge "Đang được quan tâm", "Món mới", "Hot", hoặc lý do có trend
+          // Món mới & Xu hướng: Chỉ chọn món thực sự có xu hướng/viral (Đang được quan tâm, Hot trend, Sốt, Mới nổi)
+          // Không dùng từ 'mới' chung chung để tránh bắt trúng các món ăn hằng ngày có badge 'Món mới đáng thử'
           return (
             badge.includes('quan tâm') ||
-            badge.includes('mới') ||
             badge.includes('trend') ||
+            badge.includes('mới nổi') ||
             badge.includes('hot') ||
             reason.includes('trend') ||
             reason.includes('mới nổi') ||
-            reason.includes('sốt')
+            reason.includes('sốt') ||
+            reason.includes('xếp hàng') ||
+            reason.includes('hot') ||
+            reason.includes('“hot”')
           );
         }
 
         if (activeExpFoodCategory === 'specialty') {
-          // Đặc sản & Ăn vặt: Món đặc sản, quán ăn vặt, chè, bánh ngọt, cà phê đặc sắc
+          // Đặc sản & Ăn vặt: Món đặc sản vùng miền, ăn vặt đường phố, cà phê/trà đặc sắc, tráng miệng
           return (
             badge.includes('đặc sản') ||
             title.includes('đặc sản') ||
@@ -174,14 +178,22 @@ export default function HomeScreen() {
             reason.includes('ăn vặt') ||
             title.includes('chè') ||
             title.includes('bánh tráng') ||
-            badge.includes('ăn vặt')
+            badge.includes('ăn vặt') ||
+            reason.includes('đà lạt') ||
+            reason.includes('xứ quảng') ||
+            reason.includes('miền trung')
           );
         }
 
         if (activeExpFoodCategory === 'daily') {
-          // Bữa ăn hằng ngày: Món chính ăn no (phở, bún, mì, cơm, lẩu, đồ ăn sáng/trưa/tối)
-          const isSnackOrDessert = cat === 'dessert' || title.includes('chè') || title.includes('ăn vặt');
-          return cat === 'food' && !isSnackOrDessert;
+          // Bữa ăn hằng ngày: Món chính ăn no (phở, bún, mì, cơm, lẩu... phục vụ bữa chính)
+          const isSnack =
+            cat === 'dessert' ||
+            cat === 'drink' ||
+            title.includes('chè') ||
+            title.includes('ăn vặt') ||
+            title.includes('bánh tráng');
+          return cat === 'food' && !isSnack;
         }
 
         return true;
