@@ -21,7 +21,13 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
-import { DISCOVERY_CATEGORIES, EXPERIENCE_CITIES, EXPERIENCE_TABS } from './data';
+import {
+  DISCOVERY_CATEGORIES,
+  EXPERIENCE_CITIES,
+  EXPERIENCE_TABS,
+  PLAY_CATEGORIES,
+  FOOD_CATEGORIES,
+} from './data';
 
 export default function HomeScreen() {
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
@@ -34,6 +40,8 @@ export default function HomeScreen() {
   const [isExperiencesStale, setIsExperiencesStale] = useState(false);
   const [activeExpCity, setActiveExpCity] = useState('all');
   const [activeExpTab, setActiveExpTab] = useState<'food' | 'play'>('food');
+  const [activeExpPlayCategory, setActiveExpPlayCategory] = useState('all');
+  const [activeExpFoodCategory, setActiveExpFoodCategory] = useState('all');
   const [showAllExp, setShowAllExp] = useState(false);
   const [selectedEvidenceExp, setSelectedEvidenceExp] = useState<ExperienceActivityItem | null>(null);
 
@@ -117,10 +125,29 @@ export default function HomeScreen() {
     : discoveryPlaces.filter((p) => p.category === activeCategory);
 
   const filteredExperiences = experiences.filter((exp) => {
-    const matchCity = activeExpCity === 'all' || exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
+    const matchCity =
+      activeExpCity === 'all' ||
+      exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
     const isFood = ['food', 'drink', 'dessert'].includes(exp.category?.toLowerCase());
     const matchTab = activeExpTab === 'food' ? isFood : !isFood;
-    return matchCity && matchTab;
+    if (!matchCity || !matchTab) return false;
+
+    if (activeExpTab === 'play') {
+      if (activeExpPlayCategory !== 'all') {
+        if (activeExpPlayCategory === 'workshop') {
+          return (
+            exp.category?.toLowerCase() === 'workshop' ||
+            exp.activityTitle?.toLowerCase().includes('workshop')
+          );
+        }
+        return exp.category?.toLowerCase() === activeExpPlayCategory.toLowerCase();
+      }
+    } else {
+      if (activeExpFoodCategory !== 'all') {
+        return exp.category?.toLowerCase() === activeExpFoodCategory.toLowerCase();
+      }
+    }
+    return true;
   });
 
   const displayedExperiences = showAllExp ? filteredExperiences : filteredExperiences.slice(0, 4);
@@ -396,6 +423,42 @@ export default function HomeScreen() {
                     );
                   })}
                 </View>
+
+                {/* Category Filter Pills for "Ăn gì?" or "Chơi đâu?" */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.expCategoryScroll}
+                >
+                  {(activeExpTab === 'play' ? PLAY_CATEGORIES : FOOD_CATEGORIES).map((cat) => {
+                    const currentActive =
+                      activeExpTab === 'play' ? activeExpPlayCategory : activeExpFoodCategory;
+                    const isActive = currentActive === cat.id;
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        onPress={() => {
+                          if (activeExpTab === 'play') {
+                            setActiveExpPlayCategory(cat.id);
+                          } else {
+                            setActiveExpFoodCategory(cat.id);
+                          }
+                        }}
+                        style={[styles.catChip, isActive && styles.catChipActive]}
+                      >
+                        <Ionicons
+                          name={cat.icon as any}
+                          size={13}
+                          color={isActive ? Colors.white : Colors.textPrimary}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                          {cat.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
 
                 {/* Vertical List of Experience Horizontal Cards */}
                 {loadingExp ? (
@@ -1114,6 +1177,11 @@ const styles = StyleSheet.create({
   expTabTextActive: {
     color: Colors.blue600,
     fontWeight: '800',
+  },
+  expCategoryScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+    marginBottom: Spacing.sm,
   },
   // --- EXPERIENCE SECTION STYLES (Vertical List of Horizontal Cards) ---
   expVerticalList: {

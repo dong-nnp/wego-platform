@@ -14,19 +14,27 @@ export const DISCOVERY_CATEGORIES: HomeCategoryOption[] = [
 
 export const EXPERIENCE_TABS = [
   { id: 'food', label: 'Ăn gì?', icon: 'restaurant-outline' },
-  { id: 'play', label: 'Chơi đâu?', icon: 'compass-outline' },
+  { id: 'play', label: 'Chơi đâu?', icon: 'sparkles-outline' },
 ] as const;
 
-export const EXPERIENCE_CATEGORIES: HomeCategoryOption[] = [
+export const PLAY_CATEGORIES: HomeCategoryOption[] = [
   { id: 'all', label: 'Tất cả', icon: 'sparkles-outline' },
-  { id: 'workshop', label: 'Workshop', icon: 'color-palette-outline' },
+  { id: 'cooking', label: 'Nấu ăn / Làm bánh', icon: 'restaurant-outline' },
   { id: 'craft', label: 'Thủ công', icon: 'cut-outline' },
   { id: 'art', label: 'Nghệ thuật', icon: 'brush-outline' },
   { id: 'sport', label: 'Vận động', icon: 'bicycle-outline' },
-  { id: 'cooking', label: 'Ẩm thực', icon: 'restaurant-outline' },
   { id: 'outdoor', label: 'Ngoài trời', icon: 'leaf-outline' },
   { id: 'photobooth', label: 'Photobooth', icon: 'camera-outline' },
 ];
+
+export const FOOD_CATEGORIES: HomeCategoryOption[] = [
+  { id: 'all', label: 'Tất cả', icon: 'sparkles-outline' },
+  { id: 'food', label: 'Món ngon', icon: 'restaurant-outline' },
+  { id: 'drink', label: 'Đồ uống & Cà phê', icon: 'cafe-outline' },
+  { id: 'dessert', label: 'Tráng miệng & Ăn vặt', icon: 'ice-cream-outline' },
+];
+
+export const EXPERIENCE_CATEGORIES = PLAY_CATEGORIES;
 
 export const EXPERIENCE_CITIES = [
   { id: 'all', label: 'Toàn quốc' },
@@ -39,3 +47,5 @@ export const EXPERIENCE_CITIES = [
 export default function RouteIgnore() {
   return null;
 }
+
+
