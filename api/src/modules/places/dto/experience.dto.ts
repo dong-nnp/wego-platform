@@ -8,18 +8,23 @@ export class GetExperiencesQueryDto {
   @IsString()
   city?: string;
 
-  @ApiPropertyOptional({ description: 'Lọc theo danh mục: workshop, photobooth, cooking, outdoor, craft, all', example: 'workshop' })
+  @ApiPropertyOptional({ description: 'Lọc theo danh mục: food, drink, dessert, workshop, craft, art, sport, photobooth, all', example: 'food' })
   @IsOptional()
   @IsString()
   category?: string;
 
-  @ApiPropertyOptional({ description: 'Số lượng kết quả tối đa', default: 15, minimum: 1, maximum: 30 })
+  @ApiPropertyOptional({ description: 'Tab chính: food (Ăn gì) | play (Chơi đâu) | all (Tất cả)', example: 'food' })
+  @IsOptional()
+  @IsString()
+  tab?: 'food' | 'play' | 'all';
+
+  @ApiPropertyOptional({ description: 'Số lượng kết quả tối đa', default: 30, minimum: 1, maximum: 50 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(30)
-  limit?: number = 15;
+  @Max(50)
+  limit?: number = 30;
 }
 
 export class ExperienceSourceDto {

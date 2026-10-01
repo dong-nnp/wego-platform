@@ -12,6 +12,11 @@ export const DISCOVERY_CATEGORIES: HomeCategoryOption[] = [
   { id: 'culture', label: 'Văn hóa', icon: 'trail-sign-outline' },
 ];
 
+export const EXPERIENCE_TABS = [
+  { id: 'food', label: 'Ăn gì?', icon: 'restaurant-outline' },
+  { id: 'play', label: 'Chơi đâu?', icon: 'compass-outline' },
+] as const;
+
 export const EXPERIENCE_CATEGORIES: HomeCategoryOption[] = [
   { id: 'all', label: 'Tất cả', icon: 'sparkles-outline' },
   { id: 'workshop', label: 'Workshop', icon: 'color-palette-outline' },

@@ -145,11 +145,13 @@ export const placesApi = {
   async getExperiences(options?: {
     city?: string;
     category?: string;
+    tab?: 'food' | 'play' | 'all';
     limit?: number;
   }): Promise<import('@/lib/types/api.types').ExperiencesResponse> {
     const params = new URLSearchParams();
     if (options?.city && options.city !== 'all') params.set('city', options.city);
     if (options?.category && options.category !== 'all') params.set('category', options.category);
+    if (options?.tab && options.tab !== 'all') params.set('tab', options.tab);
     if (options?.limit) params.set('limit', String(options.limit));
 
     return apiFetch<import('@/lib/types/api.types').ExperiencesResponse>(

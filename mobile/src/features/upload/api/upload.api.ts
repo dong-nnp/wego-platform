@@ -45,14 +45,23 @@ export function sanitizeMediaFileInput(
 async function buildFormData(file: ImageFileInput): Promise<FormData> {
   const formData = new FormData();
 
-  try {
-    // Trên Expo mới (SDK 51+) và Web: fetch local URI để lấy Blob chuẩn
-    const res = await fetch(file.uri);
-    const blob = await res.blob();
-    formData.append('file', blob, file.name);
-  } catch (err) {
-    console.warn('[uploadApi] fetch blob failed, falling back to legacy RN object:', err);
-    // Fallback cho môi trường React Native cũ nếu có
+  if (Platform.OS === 'web') {
+    try {
+      // Trên Web: fetch local/blob URI để lấy Blob chuẩn cho browser FormData
+      const res = await fetch(file.uri);
+      const blob = await res.blob();
+      formData.append('file', blob, file.name);
+    } catch {
+      formData.append('file', {
+        uri: file.uri,
+        name: file.name,
+        type: file.type,
+      } as any);
+    }
+  } else {
+    // Trên React Native (Android / iOS):
+    // Dùng object { uri, name, type } để React Native stream trực tiếp từ bộ nhớ thiết bị.
+    // Tránh fetch blob gây overhead base64 và lỗi TypeError trên RN.
     formData.append('file', {
       uri: file.uri,
       name: file.name,

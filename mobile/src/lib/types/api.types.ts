@@ -804,7 +804,18 @@ export interface NotificationListResponse {
 export interface ExperienceActivityItem {
   id: number;
   activityTitle: string;
-  category: 'workshop' | 'photobooth' | 'cooking' | 'outdoor' | 'craft' | string;
+  category:
+    | 'food'
+    | 'drink'
+    | 'dessert'
+    | 'cooking'
+    | 'workshop'
+    | 'photobooth'
+    | 'outdoor'
+    | 'craft'
+    | 'art'
+    | 'sport'
+    | string;
   venueName: string;
   city: string;
   district?: string | null;
