@@ -30,7 +30,7 @@ type SearchPlaceRecord = Prisma.PlaceCacheGetPayload<{
   include: { photos: true };
 }>;
 
-interface PlaceSearchResponse {
+export interface PlaceSearchResponse {
   success: true;
   total: number;
   data: Array<{
@@ -38,12 +38,20 @@ interface PlaceSearchResponse {
     googlePlaceId: string;
     name: string;
     formattedAddress: string | null;
+    latitude: Prisma.Decimal | null;
+    longitude: Prisma.Decimal | null;
     location: { lat: number | null; lng: number | null };
     distance: number | null;
     rating: number | null;
     types: string[];
     googleMapsUri: string | null;
-    businessStatus: BusinessStatus;
+    businessStatus: BusinessStatus | null;
+    photos: Array<{
+      url: string;
+      photoUrl: string;
+      source: PhotoSource;
+      isIllustrative: boolean;
+    }>;
     primaryPhoto: {
       url: string;
       source: PhotoSource;
@@ -1012,6 +1020,8 @@ export class PlacesService {
           googlePlaceId: p.googlePlaceId,
           name: p.name,
           formattedAddress: p.formattedAddress,
+          latitude: p.latitude,
+          longitude: p.longitude,
           location: {
             lat: p.latitude ? Number(p.latitude) : null,
             lng: p.longitude ? Number(p.longitude) : null,
@@ -1021,6 +1031,12 @@ export class PlacesService {
           types: p.types ? p.types.split(',').map((t: string) => t.trim()) : [],
           googleMapsUri: p.googleMapsUri,
           businessStatus: p.businessStatus,
+          photos: p.photos.map((photo) => ({
+            url: photo.url,
+            photoUrl: photo.url,
+            source: photo.source,
+            isIllustrative: photo.isIllustrative,
+          })),
           primaryPhoto: p.photos?.[0]
             ? {
                 url: p.photos[0].url,

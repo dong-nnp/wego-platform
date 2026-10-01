@@ -2,12 +2,13 @@ jest.mock('@nestjs/schedule', () => ({ Cron: jest.fn(() => jest.fn()) }));
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { BadRequestException } from '@nestjs/common';
-import { Role } from '@prisma/client';
+import { ClosureReportReason, Role } from '@prisma/client';
 import { PlacesController } from './places.controller';
 import { PlacesService } from './places.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { ContentModerationService } from '../admin/content-moderation.service';
+import { AdminPlacesService } from '../admin/admin-places.service';
 import { DiscoveryService } from './discovery.service';
 import { ExperienceService } from './experience.service';
 
@@ -16,6 +17,7 @@ describe('PlacesController', () => {
   let placesService: jest.Mocked<PlacesService>;
   let cloudinaryService: jest.Mocked<CloudinaryService>;
   let contentModerationService: jest.Mocked<ContentModerationService>;
+  let adminPlacesService: jest.Mocked<AdminPlacesService>;
 
   const mockUser: AuthenticatedUser = {
     id: 42,
@@ -62,6 +64,14 @@ describe('PlacesController', () => {
           provide: ContentModerationService,
           useValue: { deletePlacePhoto: jest.fn() },
         },
+        {
+          provide: AdminPlacesService,
+          useValue: {
+            captureRefreshSnapshot: jest.fn(),
+            recordForceRefresh: jest.fn(),
+            createClosureReport: jest.fn(),
+          },
+        },
       ],
     }).compile();
 
@@ -69,6 +79,7 @@ describe('PlacesController', () => {
     placesService = module.get(PlacesService);
     cloudinaryService = module.get(CloudinaryService);
     contentModerationService = module.get(ContentModerationService);
+    adminPlacesService = module.get(AdminPlacesService);
   });
 
   describe('uploadPhoto', () => {
@@ -133,12 +144,43 @@ describe('PlacesController', () => {
       expect(placesService.cleanupStaleRecords).toHaveBeenCalledWith(false);
     });
 
-    it('forceRefresh delegates to placesService.forceRefresh', async () => {
+    it('forceRefresh delegates and records an admin audit', async () => {
+      const snapshot = {
+        id: 1,
+        googlePlaceId: 'place123',
+        businessStatus: null,
+        cacheStatus: 'VALID' as const,
+        lastUpdated: null,
+      };
+      adminPlacesService.captureRefreshSnapshot.mockResolvedValue(snapshot);
       placesService.forceRefresh.mockResolvedValue({ id: 1 } as any);
+      adminPlacesService.recordForceRefresh.mockResolvedValue(undefined);
 
-      const result = await controller.forceRefresh('place123');
+      const result = await controller.forceRefresh('place123', mockAdminUser, {
+        reason: 'Manual verification',
+      });
       expect(placesService.forceRefresh).toHaveBeenCalledWith('place123');
+      expect(adminPlacesService.recordForceRefresh).toHaveBeenCalledWith(
+        mockAdminUser,
+        'Manual verification',
+        snapshot,
+      );
       expect(result).toEqual({ id: 1 });
+    });
+  });
+
+  describe('createClosureReport', () => {
+    it('delegates closure reports with the authenticated user id', async () => {
+      const dto = { reason: ClosureReportReason.CLOSED_TEMPORARILY, comment: 'Gate is locked' };
+      adminPlacesService.createClosureReport.mockResolvedValue({ id: 7 } as never);
+
+      await controller.createClosureReport('place123', mockUser, dto);
+
+      expect(adminPlacesService.createClosureReport).toHaveBeenCalledWith(
+        mockUser.id,
+        'place123',
+        dto,
+      );
     });
   });
 

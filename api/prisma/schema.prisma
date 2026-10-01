@@ -201,6 +201,17 @@ enum ContentReportStatus {
   DISMISSED
 }
 
+enum ClosureReportReason {
+  CLOSED_TEMPORARILY
+  CLOSED_PERMANENTLY
+}
+
+enum ClosureReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
 // =========================
 // NOTIFICATION
 // =========================
@@ -310,6 +321,8 @@ model User {
   adminAuditLogs         AdminAuditLog[]       @relation("AdminAuditLogs")
   contentReports         ContentReport[]       @relation("ContentReportReporter")
   resolvedContentReports ContentReport[]       @relation("ContentReportResolver")
+  closureReports         PlaceClosureReport[]  @relation("ClosureReportReporter")
+  resolvedClosureReports PlaceClosureReport[]  @relation("ClosureReportResolver")
 }
 
 model UserPreference {
@@ -427,6 +440,7 @@ model PlaceCache {
   suggestions          TripSuggestion[]
   discoveryPlaces      DiscoveryPlace[]
   experienceActivities ExperienceActivity[]
+  closureReports       PlaceClosureReport[]
 
   @@index([latitude, longitude])
   @@index([categoryId])
@@ -1017,5 +1031,28 @@ model ContentReport {
   @@unique([reporterId, targetType, targetId, reason])
   @@index([status, createdAt])
   @@index([targetType, targetId, status])
+  @@index([resolvedById])
+}
+
+model PlaceClosureReport {
+  id             Int                 @id @default(autoincrement())
+  reporterId     Int
+  placeCacheId   Int
+  reason         ClosureReportReason
+  comment        String?             @db.VarChar(1000)
+  status         ClosureReportStatus @default(PENDING)
+  resolvedById   Int?
+  resolutionNote String?             @db.VarChar(1000)
+  resolvedAt     DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  reporter   User       @relation("ClosureReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolvedBy User?      @relation("ClosureReportResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  placeCache PlaceCache @relation(fields: [placeCacheId], references: [id], onDelete: Cascade)
+
+  @@unique([reporterId, placeCacheId, reason])
+  @@index([status, createdAt])
+  @@index([placeCacheId, status])
   @@index([resolvedById])
 }

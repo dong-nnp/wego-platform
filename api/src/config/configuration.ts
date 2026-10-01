@@ -52,6 +52,9 @@ export interface AppConfig {
   googlePlacesApiKey: string;
   serperApiKey: string;
   appWebUrl: string;
+  closureReport: {
+    minAccountAgeDays: number;
+  };
   /** Groq API — LLM cho trip planning & conversation */
   groq: {
     apiKey: string;
@@ -125,6 +128,9 @@ export default (): AppConfig => {
     googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY ?? '',
     serperApiKey: process.env.SERPER_API_KEY ?? '',
     appWebUrl: process.env.APP_WEB_URL ?? 'http://localhost:5173',
+    closureReport: {
+      minAccountAgeDays: parseInt(process.env.CLOSURE_REPORT_MIN_ACCOUNT_AGE_DAYS ?? '30', 10),
+    },
     groq: {
       apiKey: process.env.GROQ_API_KEY ?? '',
       model: process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile',

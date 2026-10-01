@@ -45,6 +45,8 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { ContentModerationService } from '../admin/content-moderation.service';
 import { DeletePlacePhotoDto } from '../admin/dto/content-moderation.dto';
+import { AdminPlacesService } from '../admin/admin-places.service';
+import { CreateClosureReportDto, RefreshPlaceDto } from '../admin/dto/admin-place.dto';
 
 @ApiTags('places')
 @Controller('places')
@@ -55,6 +57,7 @@ export class PlacesController {
     private readonly discoveryService: DiscoveryService,
     private readonly experienceService: ExperienceService,
     private readonly contentModerationService: ContentModerationService,
+    private readonly adminPlacesService: AdminPlacesService,
   ) {}
 
   // GET /places/discovery
@@ -168,8 +171,27 @@ export class PlacesController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Force refresh cache từ Google (admin)' })
   @ApiParam({ name: 'googlePlaceId', example: 'ChIJlclXM5WrNTERDqL5tGu_ugE' })
-  forceRefresh(@Param('googlePlaceId') googlePlaceId: string) {
-    return this.placesService.forceRefresh(googlePlaceId);
+  async forceRefresh(
+    @Param('googlePlaceId') googlePlaceId: string,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Body() dto: RefreshPlaceDto,
+  ) {
+    const before = await this.adminPlacesService.captureRefreshSnapshot(googlePlaceId);
+    const result = await this.placesService.forceRefresh(googlePlaceId);
+    await this.adminPlacesService.recordForceRefresh(admin, dto.reason, before);
+    return result;
+  }
+
+  @Post(':googlePlaceId/closure-reports')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Report a place as temporarily or permanently closed' })
+  createClosureReport(
+    @Param('googlePlaceId') googlePlaceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateClosureReportDto,
+  ): ReturnType<AdminPlacesService['createClosureReport']> {
+    return this.adminPlacesService.createClosureReport(user.id, googlePlaceId, dto);
   }
 
   // POST /places/:googlePlaceId/report — User báo thông tin sai
