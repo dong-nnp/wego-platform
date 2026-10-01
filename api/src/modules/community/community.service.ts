@@ -8,6 +8,7 @@ import {
   PostStatus,
   PostVisibility,
   Prisma,
+  TripStatus,
   UploadAssetStatus,
   UploadPurpose,
 } from '@prisma/client';
@@ -38,17 +39,39 @@ const postFieldsSelect = Prisma.validator<Prisma.CommunityPostSelect>()({
   title: true,
   content: true,
   coverImage: true,
+  experienceRating: true,
   visibility: true,
   status: true,
   likeCount: true,
   commentCount: true,
   createdAt: true,
   updatedAt: true,
+  media: {
+    orderBy: { orderIndex: 'asc' },
+    select: {
+      id: true,
+      url: true,
+      mediaType: true,
+      publicId: true,
+      orderIndex: true,
+      thumbnailUrl: true,
+    },
+  },
 });
 
 const postSummarySelect = Prisma.validator<Prisma.CommunityPostSelect>()({
   ...postFieldsSelect,
   user: { select: { id: true, fullName: true, avatarUrl: true } },
+  trip: {
+    select: {
+      id: true,
+      title: true,
+      startDate: true,
+      endDate: true,
+      estimatedCost: true,
+      _count: { select: { days: true } },
+    },
+  },
 });
 
 const commentSelect = Prisma.validator<Prisma.CommentSelect>()({
@@ -81,12 +104,15 @@ export class CommunityService {
         ? [{ likeCount: 'desc' }, { createdAt: 'desc' }]
         : [{ createdAt: 'desc' }];
 
+    const skip =
+      query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
+
     const [posts, total] = await this.prisma.$transaction([
       this.prisma.communityPost.findMany({
         where,
         orderBy,
         take: query.limit,
-        skip: query.offset,
+        skip,
         select: postSummarySelect,
       }),
       this.prisma.communityPost.count({ where }),
@@ -114,9 +140,25 @@ export class CommunityService {
           select: {
             id: true,
             title: true,
+            description: true,
             startDate: true,
             endDate: true,
-            days: { orderBy: { dayNumber: 'asc' } },
+            estimatedCost: true,
+            numberOfPeople: true,
+            _count: { select: { days: true } },
+            days: {
+              orderBy: { dayNumber: 'asc' },
+              include: {
+                places: {
+                  orderBy: { orderIndex: 'asc' },
+                  include: {
+                    placeCache: {
+                      include: { photos: true },
+                    },
+                  },
+                },
+              },
+            },
           },
         },
         likes: {
@@ -132,7 +174,35 @@ export class CommunityService {
 
     return {
       ...this.toSummaryResponse(post, post.likes.length > 0),
-      trip: post.trip,
+      trip: post.trip
+        ? {
+            ...post.trip,
+            days: (post.trip as any).days?.map((day: any) => ({
+              ...day,
+              places: day.places?.map((place: any) => ({
+                ...place,
+                placeCache: place.placeCache
+                  ? {
+                      ...place.placeCache,
+                      photos: (place.placeCache.photos || [])
+                        .sort((a: any, b: any) => {
+                          const priority: Record<string, number> = { USER_UPLOAD: 0, OWNER_UPLOAD: 1, SEED_WIKIMEDIA: 2, SEED_UNSPLASH: 3 };
+                          return (priority[a.source] ?? 99) - (priority[b.source] ?? 99);
+                        })
+                        .slice(0, 3)
+                        .map((p: any) => ({
+                          id: p.id,
+                          photoUrl: p.url,
+                          source: p.source,
+                          isPrimary: p.isPrimary,
+                          isIllustrative: p.isIllustrative,
+                        })),
+                    }
+                  : null,
+              })),
+            })),
+          }
+        : null,
     };
   }
 
@@ -140,14 +210,37 @@ export class CommunityService {
     return this.prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findFirst({
         where: { id: dto.tripId, userId },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!trip) {
         throw new NotFoundException('Trip not found');
       }
 
-      if (dto.coverImage) {
-        await this.attachOwnedCover(tx, userId, dto.coverImage);
+      if (trip.status !== TripStatus.COMPLETED) {
+        throw new BadRequestException('Chỉ có thể chia sẻ lên cộng đồng những chuyến đi đã hoàn thành (COMPLETED)');
+      }
+
+      let coverImage = dto.coverImage ?? null;
+      if (coverImage) {
+        await this.attachOwnedCover(tx, userId, coverImage);
+      }
+
+      let attachedMedia: Array<{
+        url: string;
+        mediaType: 'IMAGE' | 'VIDEO';
+        publicId: string | null;
+        orderIndex: number;
+        thumbnailUrl: string | null;
+      }> = [];
+
+      if (dto.media && dto.media.length > 0) {
+        attachedMedia = await this.validateAndAttachOwnedMedia(tx, userId, dto.media);
+        if (!coverImage) {
+          const firstImage = attachedMedia.find((m) => m.mediaType === 'IMAGE');
+          if (firstImage) {
+            coverImage = firstImage.url;
+          }
+        }
       }
 
       return tx.communityPost.create({
@@ -156,8 +249,18 @@ export class CommunityService {
           tripId: dto.tripId,
           title: dto.title ?? null,
           content: dto.content,
-          coverImage: dto.coverImage ?? null,
+          coverImage,
+          experienceRating: dto.experienceRating ?? null,
           visibility: dto.visibility,
+          media: attachedMedia.length > 0 ? {
+            create: attachedMedia.map((m) => ({
+              url: m.url,
+              mediaType: m.mediaType,
+              publicId: m.publicId,
+              orderIndex: m.orderIndex,
+              thumbnailUrl: m.thumbnailUrl,
+            })),
+          } : undefined,
         },
         select: postFieldsSelect,
       });
@@ -176,12 +279,43 @@ export class CommunityService {
     return this.prisma.$transaction(async (tx) => {
       const current = await tx.communityPost.findUnique({
         where: { id },
-        select: { userId: true, status: true, coverImage: true },
+        select: {
+          userId: true,
+          status: true,
+          coverImage: true,
+          media: { select: { url: true } },
+        },
       });
       this.assertOwnedPost(current, userId);
 
       if (dto.coverImage !== undefined && dto.coverImage !== current.coverImage) {
-        await this.attachOwnedCover(tx, userId, dto.coverImage);
+        if (dto.coverImage) {
+          await this.attachOwnedCover(tx, userId, dto.coverImage);
+        }
+      }
+
+      // Xử lý cập nhật danh sách media nếu có
+      if (dto.media !== undefined) {
+        const attachedMedia = await this.validateAndAttachOwnedMedia(tx, userId, dto.media);
+        const newUrls = new Set(dto.media.map((m) => m.url));
+        const removedUrls = current.media.map((m) => m.url).filter((url) => !newUrls.has(url));
+        if (removedUrls.length > 0) {
+          await this.orphanMediaUrls(tx, userId, removedUrls);
+        }
+
+        await tx.communityPostMedia.deleteMany({ where: { postId: id } });
+        if (attachedMedia.length > 0) {
+          await tx.communityPostMedia.createMany({
+            data: attachedMedia.map((m) => ({
+              postId: id,
+              url: m.url,
+              mediaType: m.mediaType,
+              publicId: m.publicId,
+              orderIndex: m.orderIndex,
+              thumbnailUrl: m.thumbnailUrl,
+            })),
+          });
+        }
       }
 
       const updated = await tx.communityPost.update({
@@ -190,6 +324,7 @@ export class CommunityService {
           ...(dto.title === undefined ? {} : { title: dto.title }),
           ...(dto.content === undefined ? {} : { content: dto.content }),
           ...(dto.coverImage === undefined ? {} : { coverImage: dto.coverImage }),
+          ...(dto.experienceRating === undefined ? {} : { experienceRating: dto.experienceRating }),
           ...(dto.visibility === undefined ? {} : { visibility: dto.visibility }),
         },
         select: postFieldsSelect,
@@ -249,12 +384,15 @@ export class CommunityService {
   async listComments(postId: number, query: ListCommentsQueryDto): Promise<CommentListResponseDto> {
     await this.assertPublicPost(postId);
 
+    const skip =
+      query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
+
     const [roots, replies, total] = await this.prisma.$transaction([
       this.prisma.comment.findMany({
         where: { postId, parentCommentId: null },
         orderBy: { createdAt: 'asc' },
         take: query.limit,
-        skip: query.offset,
+        skip,
         select: commentSelect,
       }),
       this.prisma.comment.findMany({
@@ -402,6 +540,92 @@ export class CommunityService {
     });
   }
 
+  private async validateAndAttachOwnedMedia(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    mediaList: Array<{
+      url: string;
+      mediaType?: 'IMAGE' | 'VIDEO';
+      publicId?: string;
+      orderIndex?: number;
+      thumbnailUrl?: string;
+    }>,
+  ): Promise<Array<{
+    url: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+    publicId: string | null;
+    orderIndex: number;
+    thumbnailUrl: string | null;
+  }>> {
+    if (mediaList.length > 10) {
+      throw new BadRequestException('Mỗi bài viết chỉ được đính kèm tối đa 10 hình ảnh/video');
+    }
+
+    const videoCount = mediaList.filter((m) => m.mediaType === 'VIDEO').length;
+    if (videoCount > 2) {
+      throw new BadRequestException('Mỗi bài viết chỉ được đính kèm tối đa 2 video');
+    }
+
+    const results: Array<{
+      url: string;
+      mediaType: 'IMAGE' | 'VIDEO';
+      publicId: string | null;
+      orderIndex: number;
+      thumbnailUrl: string | null;
+    }> = [];
+
+    for (let i = 0; i < mediaList.length; i++) {
+      const item = mediaList[i];
+      const asset = await tx.uploadAsset.findFirst({
+        where: {
+          userId,
+          secureUrl: item.url,
+          purpose: { in: [UploadPurpose.POST_MEDIA, UploadPurpose.POST_COVER] },
+          status: { in: [UploadAssetStatus.TEMPORARY, UploadAssetStatus.ATTACHED] },
+        },
+        select: { id: true, publicId: true },
+      });
+
+      if (!asset) {
+        throw new BadRequestException(
+          `Media "${item.url}" phải được tải lên từ tài khoản của bạn qua hệ thống WEGO`,
+        );
+      }
+
+      await tx.uploadAsset.update({
+        where: { id: asset.id },
+        data: { status: UploadAssetStatus.ATTACHED, attachedAt: new Date() },
+      });
+
+      results.push({
+        url: item.url,
+        mediaType: item.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE',
+        publicId: item.publicId || asset.publicId,
+        orderIndex: item.orderIndex ?? i,
+        thumbnailUrl: item.thumbnailUrl ?? (item.mediaType === 'VIDEO' ? item.url.replace(/\.[^/.]+$/, '.jpg') : null),
+      });
+    }
+
+    return results;
+  }
+
+  private async orphanMediaUrls(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    urls: string[],
+  ): Promise<void> {
+    if (urls.length === 0) return;
+    await tx.uploadAsset.updateMany({
+      where: {
+        userId,
+        secureUrl: { in: urls },
+        purpose: { in: [UploadPurpose.POST_MEDIA, UploadPurpose.POST_COVER] },
+        status: UploadAssetStatus.ATTACHED,
+      },
+      data: { status: UploadAssetStatus.ORPHANED, attachedAt: null },
+    });
+  }
+
   private toSummaryResponse(
     post: PostSummaryRecord,
     isLiked: boolean,
@@ -428,5 +652,95 @@ export class CommunityService {
     }
 
     return roots.map((root) => nodes.get(root.id)!);
+  }
+
+  /**
+   * Sao chép toàn bộ lịch trình từ một bài viết cộng đồng về tài khoản cá nhân.
+   */
+  async clonePostTrip(postId: number, userId: number): Promise<{ clonedTripId: number; message: string }> {
+    const post = await this.prisma.communityPost.findFirst({
+      where: { id: postId, status: PostStatus.ACTIVE },
+      include: {
+        trip: {
+          include: {
+            days: {
+              orderBy: { dayNumber: 'asc' },
+              include: {
+                places: {
+                  orderBy: { orderIndex: 'asc' },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!post || !post.trip) {
+      throw new NotFoundException('Bài viết hoặc chuyến đi không tồn tại');
+    }
+
+    const originalTrip = post.trip;
+
+    const clonedTrip = await this.prisma.$transaction(async (tx) => {
+      // 1. Tạo trip mới cho user với status PLANNING
+      const newTrip = await tx.trip.create({
+        data: {
+          userId,
+          title: originalTrip.title ? `${originalTrip.title} (Bản sao)` : 'Chuyến đi mới',
+          description: originalTrip.description,
+          startDate: new Date(),
+          endDate: originalTrip.days.length > 0
+            ? new Date(Date.now() + (originalTrip.days.length - 1) * 24 * 60 * 60 * 1000)
+            : new Date(),
+          numberOfPeople: originalTrip.numberOfPeople ?? 2,
+          estimatedCost: originalTrip.estimatedCost,
+          visibility: 'PRIVATE',
+          status: 'PLANNING',
+          freeAIEditLimit: 3,
+          usedAIEditCount: 0,
+        },
+      });
+
+      // 2. Tạo bản sao các ngày và địa điểm
+      for (const day of originalTrip.days) {
+        const newDay = await tx.tripDay.create({
+          data: {
+            tripId: newTrip.id,
+            dayNumber: day.dayNumber,
+            title: day.title,
+            dayStartTime: day.dayStartTime,
+            estimatedCost: day.estimatedCost,
+            note: day.note,
+          },
+        });
+
+        for (const place of day.places) {
+          await tx.tripPlace.create({
+            data: {
+              tripDayId: newDay.id,
+              tripId: newTrip.id,
+              placeCacheId: place.placeCacheId,
+              orderIndex: place.orderIndex,
+              arrivalTime: place.arrivalTime,
+              duration: place.duration,
+              estimatedCost: place.estimatedCost,
+              transportation: place.transportation,
+              note: place.note,
+              aiPlaceName: place.aiPlaceName,
+              aiDescription: place.aiDescription,
+              isVerified: place.isVerified,
+            },
+          });
+        }
+      }
+
+      return newTrip;
+    });
+
+    return {
+      clonedTripId: clonedTrip.id,
+      message: 'Đã sao chép lịch trình thành công!',
+    };
   }
 }

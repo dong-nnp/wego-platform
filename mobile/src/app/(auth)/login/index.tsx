@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -16,6 +16,10 @@ import { SocialButton } from '@/components/SocialButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { LOGIN_PLACEHOLDER } from './data';
+import { authApi } from '@/features/auth/api/auth.api';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-store';
+import { toast } from '@/components/ui/Toast';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -24,10 +28,14 @@ export default function LoginScreen() {
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
 
+  const { login } = useAuth();
+  const [generalError, setGeneralError] = useState('');
+
   const validate = () => {
     let valid = true;
     setEmailError('');
     setPasswordError('');
+    setGeneralError('');
 
     if (!email.trim()) {
       setEmailError('Vui lòng nhập email');
@@ -46,10 +54,22 @@ export default function LoginScreen() {
   const handleLogin = async () => {
     if (!validate()) return;
     setLoading(true);
-    // Simulate API call
-    await new Promise((r) => setTimeout(r, 1200));
-    setLoading(false);
-    router.replace('/home');
+    setGeneralError('');
+    try {
+      const res = await authApi.login({
+        email: email.trim(),
+        password,
+      });
+      await login(res);
+      toast.success('Đăng nhập thành công!');
+      router.replace('/home');
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setGeneralError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleForgotPassword = () => router.push('/(auth)/forgot-password');
@@ -82,6 +102,11 @@ export default function LoginScreen() {
             </Text>
 
             <View style={styles.form}>
+              {!!generalError && (
+                <View style={styles.errorBanner}>
+                  <Text style={styles.errorBannerText}>{generalError}</Text>
+                </View>
+              )}
               <FormInput
                 label="Email"
                 value={email}
@@ -210,5 +235,18 @@ const styles = StyleSheet.create({
   registerLink: {
     color: Colors.blue500,
     fontWeight: '700',
+  },
+  errorBanner: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+    borderWidth: 1,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+  },
+  errorBannerText: {
+    color: '#DC2626',
+    fontSize: FontSize.xs,
+    textAlign: 'center',
+    fontWeight: '600',
   },
 });

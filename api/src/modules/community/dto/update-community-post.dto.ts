@@ -1,7 +1,21 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { PostVisibility } from '@prisma/client';
-import { Transform } from 'class-transformer';
-import { IsEnum, IsNotEmpty, IsString, IsUrl, MaxLength, ValidateIf } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsArray,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUrl,
+  Max,
+  MaxLength,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import { PostMediaItemDto } from './create-community-post.dto';
 
 export class UpdateCommunityPostDto {
   @ApiPropertyOptional({ maxLength: 255, example: 'Da Lat Tour' })
@@ -27,6 +41,30 @@ export class UpdateCommunityPostDto {
     { message: 'Cover image must be a valid HTTPS URL' },
   )
   coverImage?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    minimum: 1,
+    maximum: 5,
+    example: 5,
+    description: 'Chấm điểm trải nghiệm cá nhân của tác giả (1-5 sao)',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  experienceRating?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Danh sách ảnh và video đính kèm bài viết',
+    type: 'array',
+  })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PostMediaItemDto)
+  media?: PostMediaItemDto[];
 
   @ApiPropertyOptional({ enum: PostVisibility, example: PostVisibility.PUBLIC })
   @ValidateIf((_object, value: unknown) => value !== undefined)

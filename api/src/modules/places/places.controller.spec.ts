@@ -1,0 +1,148 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { BadRequestException } from '@nestjs/common';
+import { Role } from '@prisma/client';
+import { PlacesController } from './places.controller';
+import { PlacesService } from './places.service';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
+import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
+
+describe('PlacesController', () => {
+  let controller: PlacesController;
+  let placesService: jest.Mocked<PlacesService>;
+  let cloudinaryService: jest.Mocked<CloudinaryService>;
+
+  const mockUser: AuthenticatedUser = {
+    id: 42,
+    email: 'traveler@example.com',
+    role: Role.USER,
+  };
+
+  const mockAdminUser: AuthenticatedUser = {
+    id: 1,
+    email: 'admin@example.com',
+    role: Role.ADMIN,
+  };
+
+  beforeEach(async () => {
+    const mockPlacesService = {
+      search: jest.fn(),
+      seedPlaces: jest.fn(),
+      cleanupStaleRecords: jest.fn(),
+      forceRefresh: jest.fn(),
+      reportInaccuracy: jest.fn(),
+      getByGooglePlaceId: jest.fn(),
+      getPhotos: jest.fn(),
+      addPhoto: jest.fn(),
+      deletePhoto: jest.fn(),
+    };
+
+    const mockCloudinaryService = {
+      uploadFile: jest.fn(),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [PlacesController],
+      providers: [
+        { provide: PlacesService, useValue: mockPlacesService },
+        { provide: CloudinaryService, useValue: mockCloudinaryService },
+      ],
+    }).compile();
+
+    controller = module.get<PlacesController>(PlacesController);
+    placesService = module.get(PlacesService);
+    cloudinaryService = module.get(CloudinaryService);
+  });
+
+  describe('uploadPhoto', () => {
+    it('throws BadRequestException if no file is provided', async () => {
+      await expect(
+        controller.uploadPhoto('place123', mockUser, null as any),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('uploads to cloudinary and calls placesService.addPhoto with authenticated user id', async () => {
+      const mockFile = {
+        buffer: Buffer.from('mock-image'),
+        mimetype: 'image/jpeg',
+      } as Express.Multer.File;
+
+      cloudinaryService.uploadFile.mockResolvedValue('https://res.cloudinary.com/test.jpg');
+      placesService.addPhoto.mockResolvedValue({ id: 10 } as any);
+
+      const result = await controller.uploadPhoto('place123', mockUser, mockFile);
+
+      expect(cloudinaryService.uploadFile).toHaveBeenCalledWith(mockFile);
+      expect(placesService.addPhoto).toHaveBeenCalledWith(
+        'place123',
+        mockUser.id,
+        'https://res.cloudinary.com/test.jpg',
+      );
+      expect(result).toEqual({ id: 10 });
+    });
+  });
+
+  describe('deletePhoto', () => {
+    it('calls placesService.deletePhoto with authenticated user id and role', async () => {
+      placesService.deletePhoto.mockResolvedValue(undefined as any);
+
+      await controller.deletePhoto('place123', 99, mockUser);
+
+      expect(placesService.deletePhoto).toHaveBeenCalledWith(
+        'place123',
+        99,
+        mockUser.id,
+        mockUser.role,
+      );
+    });
+  });
+
+  describe('admin endpoints', () => {
+    it('seed delegates to placesService.seedPlaces', async () => {
+      placesService.seedPlaces.mockResolvedValue({ imported: 5 } as any);
+
+      const result = await controller.seed([]);
+      expect(placesService.seedPlaces).toHaveBeenCalledWith([]);
+      expect(result).toEqual({ imported: 5 });
+    });
+
+    it('cleanup delegates to placesService.cleanupStaleRecords with dryRun option', async () => {
+      placesService.cleanupStaleRecords.mockResolvedValue({ deleted: 0 } as any);
+
+      await controller.cleanup('true');
+      expect(placesService.cleanupStaleRecords).toHaveBeenCalledWith(true);
+
+      await controller.cleanup('false');
+      expect(placesService.cleanupStaleRecords).toHaveBeenCalledWith(false);
+    });
+
+    it('forceRefresh delegates to placesService.forceRefresh', async () => {
+      placesService.forceRefresh.mockResolvedValue({ id: 1 } as any);
+
+      const result = await controller.forceRefresh('place123');
+      expect(placesService.forceRefresh).toHaveBeenCalledWith('place123');
+      expect(result).toEqual({ id: 1 });
+    });
+  });
+
+  describe('search', () => {
+    it('delegates to placesService.search with dto', async () => {
+      const mockResult = { success: true, total: 1, data: [] };
+      placesService.search.mockResolvedValue(mockResult as any);
+
+      const dto = { q: 'cafe', limit: 5, category: 'cafe', minRating: 4.0 };
+      const result = await controller.search(dto as any);
+      expect(placesService.search).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(mockResult);
+    });
+  });
+
+  describe('reportInaccuracy', () => {
+    it('delegates to placesService.reportInaccuracy', async () => {
+      placesService.reportInaccuracy.mockResolvedValue({ status: 'marked_for_refresh' } as any);
+
+      const result = await controller.reportInaccuracy('place123');
+      expect(placesService.reportInaccuracy).toHaveBeenCalledWith('place123');
+      expect(result).toEqual({ status: 'marked_for_refresh' });
+    });
+  });
+});

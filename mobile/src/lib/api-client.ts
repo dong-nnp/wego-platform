@@ -1,4 +1,6 @@
 import { env } from './env';
+import { clearAuth, getAuthToken, getRefreshToken, setAuthToken, setRefreshToken } from './storage';
+import type { TokenPairResponse } from './types/api.types';
 
 /** Hình dạng JSON lỗi mà `AllExceptionsFilter` bên api luôn trả về. */
 export interface ApiErrorBody {
@@ -15,26 +17,186 @@ export class ApiError extends Error {
     readonly body: ApiErrorBody | null,
   ) {
     super(
-      Array.isArray(body?.message) ? body.message.join(', ') : (body?.message ?? `HTTP ${status}`),
+      Array.isArray(body?.message)
+        ? body.message.join(', ')
+        : (body?.message ?? `HTTP ${status}`),
     );
     this.name = 'ApiError';
   }
 }
 
+export function getFriendlyErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    const msg = err.message;
+    if (msg.includes('Invalid email or password')) return 'Email hoặc mật khẩu không chính xác.';
+    if (msg.includes('Email is already in use') || msg.includes('Email already registered')) return 'Email này đã được sử dụng.';
+    if (msg.includes('Password must be at least 8 characters')) return 'Mật khẩu phải từ 8 ký tự, bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt.';
+    if (msg.includes('Account is banned') || msg.includes('suspended')) return 'Tài khoản của bạn đã bị khóa hoặc tạm ngừng.';
+    if (msg.includes('OTP không hợp lệ') || msg.includes('Invalid or expired OTP')) return 'Mã OTP không hợp lệ hoặc đã hết hạn.';
+    if (msg.includes('Reset token không hợp lệ') || msg.includes('Reset token is invalid')) return 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.';
+    if (msg.includes('At least one profile field')) return 'Vui lòng cung cấp ít nhất một thông tin cần cập nhật.';
+    if (msg.includes('AI_REQUEST_IN_FLIGHT') || msg.includes('Tin nhắn trước đang được xử lý')) {
+      return 'Tin nhắn trước đang được xử lý, vui lòng chờ trong giây lát.';
+    }
+    if (msg.includes('AI_RATE_LIMIT_BURST') || msg.includes('gửi tin nhắn quá nhanh')) {
+      return 'Bạn đang gửi tin nhắn quá nhanh, vui lòng chờ vài giây.';
+    }
+    if (msg.includes('AI_RATE_LIMIT_DAILY') || msg.includes('hạn mức trò chuyện hôm nay')) {
+      return 'Bạn đã dùng hết hạn mức trò chuyện hôm nay. Hẹn gặp lại bạn vào ngày mai nhé!';
+    }
+    return msg;
+  }
+  if (err instanceof Error) {
+    if (err.message.includes('Network request failed') || err.message.includes('Failed to fetch')) {
+      return `Không thể kết nối đến máy chủ (${env.apiUrl}). Hãy đảm bảo backend đang chạy.`;
+    }
+    return err.message;
+  }
+  return 'Đã xảy ra lỗi không xác định.';
+}
+
+export interface ApiFetchOptions {
+  skipAuth?: boolean;
+}
+
+let isRefreshing = false;
+let refreshSubscribers: ((token: string | null) => void)[] = [];
+
+function subscribeTokenRefresh(cb: (token: string | null) => void) {
+  refreshSubscribers.push(cb);
+}
+
+function onRefreshed(token: string | null) {
+  refreshSubscribers.forEach((cb) => cb(token));
+  refreshSubscribers = [];
+}
+
+let onUnauthorizedCallback: (() => void) | null = null;
+
+export function setOnUnauthorizedCallback(cb: () => void) {
+  onUnauthorizedCallback = cb;
+}
+
 /**
  * Fetch wrapper cho api.
  *
- * `path` bắt đầu bằng `/`. Route nghiệp vụ nằm dưới `/api/v1`, riêng health là
- * `/health` — nên truyền đường dẫn đầy đủ, ví dụ `apiFetch('/api/v1/booking')`.
+ * Tự động gắn token, format Content-Type, và tự động refresh token khi gặp 401.
  */
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  options?: ApiFetchOptions,
+): Promise<T> {
+  const isFormData =
+    Boolean(init?.body) &&
+    ((typeof FormData !== 'undefined' && init?.body instanceof FormData) ||
+      typeof (init?.body as any)?.getParts === 'function' ||
+      Object.prototype.toString.call(init?.body) === '[object FormData]');
+
+  const headers: Record<string, string> = {
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+    ...(init?.headers as Record<string, string> | undefined),
+  };
+
+  if (!options?.skipAuth && !headers['Authorization']) {
+    const token = await getAuthToken();
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
+  }
+
   const response = await fetch(`${env.apiUrl}${path}`, {
     ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
+    headers,
   });
+
+  // Handle 401 Unauthorized for authenticated requests (except auth routes)
+  const isAuthRoute =
+    path.startsWith('/api/v1/auth/login') ||
+    path.startsWith('/api/v1/auth/register') ||
+    path.startsWith('/api/v1/auth/refresh');
+
+  if (response.status === 401 && !options?.skipAuth && !isAuthRoute) {
+    const refreshToken = await getRefreshToken();
+    if (!refreshToken) {
+      await clearAuth();
+      if (onUnauthorizedCallback) onUnauthorizedCallback();
+      const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
+      throw new ApiError(response.status, body);
+    }
+
+    if (!isRefreshing) {
+      isRefreshing = true;
+      try {
+        const refreshResponse = await fetch(`${env.apiUrl}/api/v1/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+
+        if (!refreshResponse.ok) {
+          throw new Error('Refresh token invalid or expired');
+        }
+
+        const tokenPair = (await refreshResponse.json()) as TokenPairResponse;
+        await setAuthToken(tokenPair.accessToken);
+        await setRefreshToken(tokenPair.refreshToken);
+        isRefreshing = false;
+        onRefreshed(tokenPair.accessToken);
+
+        // Retry current request with new token
+        headers['Authorization'] = `Bearer ${tokenPair.accessToken}`;
+        const retryResponse = await fetch(`${env.apiUrl}${path}`, {
+          ...init,
+          headers,
+        });
+
+        if (!retryResponse.ok) {
+          const retryBody = (await retryResponse.json().catch(() => null)) as ApiErrorBody | null;
+          throw new ApiError(retryResponse.status, retryBody);
+        }
+
+        if (retryResponse.status === 204) {
+          return undefined as T;
+        }
+        return (await retryResponse.json()) as T;
+      } catch {
+        isRefreshing = false;
+        onRefreshed(null);
+        await clearAuth();
+        if (onUnauthorizedCallback) onUnauthorizedCallback();
+        const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
+        throw new ApiError(response.status, body);
+      }
+    } else {
+      // Already refreshing, queue this request
+      return new Promise<T>((resolve, reject) => {
+        subscribeTokenRefresh(async (newToken) => {
+          if (!newToken) {
+            const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
+            return reject(new ApiError(response.status, body));
+          }
+          try {
+            headers['Authorization'] = `Bearer ${newToken}`;
+            const retryRes = await fetch(`${env.apiUrl}${path}`, {
+              ...init,
+              headers,
+            });
+            if (!retryRes.ok) {
+              const b = (await retryRes.json().catch(() => null)) as ApiErrorBody | null;
+              return reject(new ApiError(retryRes.status, b));
+            }
+            if (retryRes.status === 204) {
+              return resolve(undefined as T);
+            }
+            resolve((await retryRes.json()) as T);
+          } catch (err) {
+            reject(err);
+          }
+        });
+      });
+    }
+  }
 
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as ApiErrorBody | null;

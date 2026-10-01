@@ -134,5 +134,20 @@ npm run db:generate                                 # sinh lại Prisma Client
 npm run db:studio                                   # GUI xem dữ liệu
 ```
 
-`prisma/schema.prisma` hiện chưa có model nào — người thêm model đầu tiên chạy
-`npm run db:migrate -w api -- --name init`.
+## Các Module Nghiệp Vụ & API Chính
+
+Tất cả các route nghiệp vụ có tiền tố: `/api/v1`
+
+| Module | Prefix | Chức năng chính |
+|---|---|---|
+| **Auth** | `/auth` | Đăng ký, đăng nhập Local & Google OAuth, refresh token, thu hồi phiên, đặt lại mật khẩu qua email OTP. |
+| **Users** | `/users` | Xem/sửa thông tin cá nhân (`/users/me`), upload avatar, lấy danh sách địa điểm yêu thích (`/users/me/favorites`). |
+| **Places** | `/places` | Tìm kiếm địa điểm, xem chi tiết + Google Cache, upload/xóa ảnh, báo sai, lưu/bỏ lưu yêu thích (`/places/:id/favorite`). |
+| **Reviews** | `/reviews` | CRUD bài đánh giá địa điểm, xem đánh giá của tôi và của từng địa điểm. |
+| **Trips** | `/trips` | Quản lý vòng đời chuyến đi (`GET /trips`, `PATCH /trips/:id`, `DELETE /trips/:id`), thêm/xóa ngày (`/trips/:id/days`), tạo link mời & QR code, duyệt tham gia, quản lý thành viên. |
+| **AI** | `/ai` | Sinh lịch trình tự động (`/ai/trips/generate-trip`), chat AI (free-chat & trip-edit), snapshot undo, giới hạn lượt sửa AI, quy đổi credit sang lượt sửa (`/ai/trips/:id/convert-credit-to-edits`). |
+| **Upload** | `/upload` | Tải lên hình ảnh an toàn với magic bytes validation, rate-limiting và Cloudinary storage. |
+| **Health** | `/health` | Kiểm tra trạng thái hoạt động của server và kết nối cơ sở dữ liệu. |
+
+Tài liệu chi tiết về kiến trúc AI và quy tắc nghiệp vụ xem tại: [`docs/architecture/ai-trip-planner.md`](../docs/architecture/ai-trip-planner.md).
+

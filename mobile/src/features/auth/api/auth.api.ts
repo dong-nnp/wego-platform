@@ -1,0 +1,83 @@
+import { apiFetch } from '@/lib/api-client';
+import type {
+  AuthResponse,
+  MessageResponse,
+  TokenPairResponse,
+  VerifyOtpResponse,
+} from '@/lib/types/api.types';
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  fullName: string;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+}
+
+export interface ForgotPasswordPayload {
+  email: string;
+}
+
+export interface VerifyOtpPayload {
+  email: string;
+  otp: string;
+}
+
+export interface ResetPasswordPayload {
+  resetToken: string;
+  newPassword: string;
+}
+
+export const authApi = {
+  register(payload: RegisterPayload): Promise<AuthResponse> {
+    return apiFetch<AuthResponse>('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }, { skipAuth: true });
+  },
+
+  login(payload: LoginPayload): Promise<AuthResponse> {
+    return apiFetch<AuthResponse>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }, { skipAuth: true });
+  },
+
+  logout(refreshToken: string): Promise<void> {
+    return apiFetch<void>('/api/v1/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    });
+  },
+
+  refresh(refreshToken: string): Promise<TokenPairResponse> {
+    return apiFetch<TokenPairResponse>('/api/v1/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    }, { skipAuth: true });
+  },
+
+  forgotPassword(payload: ForgotPasswordPayload): Promise<MessageResponse> {
+    return apiFetch<MessageResponse>('/api/v1/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }, { skipAuth: true });
+  },
+
+  verifyOtp(payload: VerifyOtpPayload): Promise<VerifyOtpResponse> {
+    return apiFetch<VerifyOtpResponse>('/api/v1/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }, { skipAuth: true });
+  },
+
+  resetPassword(payload: ResetPasswordPayload): Promise<MessageResponse> {
+    return apiFetch<MessageResponse>('/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }, { skipAuth: true });
+  },
+};

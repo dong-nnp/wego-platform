@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/navigation';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -16,8 +17,14 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { RESET_PASSWORD_LABELS } from './data';
+import { authApi } from '@/features/auth/api/auth.api';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { toast } from '@/components/ui/Toast';
 
 export default function ResetPasswordScreen() {
+  const params = useLocalSearchParams<{ resetToken?: string; email?: string }>();
+  const resetToken = params.resetToken || '';
+
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,6 +32,10 @@ export default function ResetPasswordScreen() {
 
   const handleReset = async () => {
     setError('');
+    if (!resetToken) {
+      setError('Thiếu mã đặt lại mật khẩu. Vui lòng thử lại từ đầu.');
+      return;
+    }
     if (password.length < 8) {
       setError('Mật khẩu tối thiểu 8 ký tự');
       return;
@@ -33,10 +44,22 @@ export default function ResetPasswordScreen() {
       setError('Mật khẩu không khớp');
       return;
     }
+
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1000));
-    setLoading(false);
-    router.replace('/(auth)/login');
+    try {
+      const res = await authApi.resetPassword({
+        resetToken,
+        newPassword: password,
+      });
+      toast.success(res.message || 'Mật khẩu của bạn đã được đặt lại thành công. Vui lòng đăng nhập.');
+      router.replace('/(auth)/login');
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -61,8 +84,14 @@ export default function ResetPasswordScreen() {
 
             <Text style={styles.title}>Đặt mật khẩu mới</Text>
             <Text style={styles.subtitle}>
-              Mật khẩu mới phải khác mật khẩu cũ và có ít nhất 8 ký tự
+              Mật khẩu mới phải có ít nhất 8 ký tự bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt
             </Text>
+
+            {!!error && (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{error}</Text>
+              </View>
+            )}
 
             <View style={styles.form}>
               <FormInput
@@ -71,7 +100,6 @@ export default function ResetPasswordScreen() {
                 onChangeText={setPassword}
                 placeholder="Tối thiểu 8 ký tự"
                 type="password"
-                error={error && !confirm ? error : undefined}
               />
               <FormInput
                 label="Xác nhận mật khẩu"
@@ -79,7 +107,6 @@ export default function ResetPasswordScreen() {
                 onChangeText={setConfirm}
                 placeholder="Nhập lại mật khẩu"
                 type="password"
-                error={error && confirm ? error : undefined}
               />
 
               {/* Password strength indicator */}
@@ -142,7 +169,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...Shadow.card,
   },
-  backIcon: { fontSize: 18, color: Colors.blue500 },
   logoSection: {
     alignItems: 'center',
     paddingTop: Spacing.xl,
@@ -164,7 +190,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  icon: { fontSize: 32 },
   title: {
     fontSize: FontSize.xl,
     fontWeight: '800',
@@ -178,6 +203,19 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 20,
     marginTop: -Spacing.sm,
+  },
+  errorBanner: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+    borderWidth: 1,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+  },
+  errorBannerText: {
+    color: '#DC2626',
+    fontSize: FontSize.xs,
+    textAlign: 'center',
+    fontWeight: '600',
   },
   form: { gap: Spacing.md },
   strengthRow: {

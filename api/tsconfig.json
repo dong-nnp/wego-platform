@@ -13,7 +13,6 @@
     "target": "ES2023",
     "sourceMap": true,
     "outDir": "./dist",
-    "rootDir": "./src",
     "incremental": true,
     // Keep it alongside dist: `nest build` deletes dist, so the cache gets deleted too.
     // If kept outside, one failed build would cause the next build to emit missing files.

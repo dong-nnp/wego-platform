@@ -23,7 +23,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
 import { UploadImageQueryDto } from './dto/upload-image-query.dto';
 import { UploadImageResponseDto } from './dto/upload-image-response.dto';
-import { SafeImageFileInterceptor } from './safe-file.interceptor';
+import { SafeImageFileInterceptor, SafeMediaFileInterceptor } from './safe-file.interceptor';
 import { UploadService } from './upload.service';
 
 @ApiTags('upload')
@@ -53,5 +53,28 @@ export class UploadController {
     @UploadedFile() file?: Express.Multer.File,
   ): Promise<UploadImageResponseDto> {
     return this.uploadService.uploadImage(user.id, query.purpose, file);
+  }
+
+  @Post('media')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, ThrottlerGuard)
+  @Throttle({ upload: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(SafeMediaFileInterceptor)
+  @ApiOperation({ summary: 'Upload an authenticated image or video (max 50MB, max 60s video)' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  @ApiOkResponse({ type: UploadImageResponseDto })
+  uploadMedia(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: UploadImageQueryDto,
+    @UploadedFile() file?: Express.Multer.File,
+  ): Promise<UploadImageResponseDto> {
+    return this.uploadService.uploadMedia(user.id, query.purpose, file);
   }
 }

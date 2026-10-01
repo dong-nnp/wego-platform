@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -16,20 +16,46 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { FORGOT_PASSWORD_PLACEHOLDER } from './data';
+import { authApi } from '@/features/auth/api/auth.api';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { toast } from '@/components/ui/Toast';
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSend = async () => {
-    if (!email.trim()) return;
+    setError('');
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setError('Vui lòng nhập email');
+      return;
+    }
+    if (!/\S+@\S+\.\S+/.test(trimmed)) {
+      setError('Email không hợp lệ');
+      return;
+    }
+
     setLoading(true);
-    await new Promise((r) => setTimeout(r, 1000));
-    setLoading(false);
-    setSent(true);
-    // Navigate to OTP after short delay
-    setTimeout(() => router.push('/(auth)/otp'), 500);
+    try {
+      const res = await authApi.forgotPassword({ email: trimmed });
+      setSent(true);
+      toast.success(res.message || 'Mã xác thực đã được gửi về email của bạn.');
+      setTimeout(() => {
+        router.push({
+          pathname: '/(auth)/otp',
+          params: { email: trimmed, message: res.message },
+        });
+      }, 500);
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -59,6 +85,12 @@ export default function ForgotPasswordScreen() {
               Nhập email của bạn và chúng tôi sẽ gửi mã xác thực để đặt lại mật khẩu.
             </Text>
 
+            {!!error && (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{error}</Text>
+              </View>
+            )}
+
             <FormInput
               label="Email"
               value={email}
@@ -69,7 +101,7 @@ export default function ForgotPasswordScreen() {
             />
 
             <PrimaryButton
-              label={sent ? 'Đã gửi mã' : 'Gửi mã xác thực'}
+              label={sent ? 'Đã gửi mã...' : 'Gửi mã xác thực'}
               onPress={handleSend}
               loading={loading}
               disabled={sent}
@@ -106,7 +138,6 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 3,
   },
-  backIcon: { fontSize: 18, color: Colors.blue500 },
   logoSection: {
     alignItems: 'center',
     paddingTop: Spacing.xl,
@@ -132,7 +163,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  icon: { fontSize: 32 },
   title: {
     fontSize: FontSize.xl,
     fontWeight: '800',
@@ -149,4 +179,17 @@ const styles = StyleSheet.create({
   },
   backRow: { alignItems: 'center' },
   backText: { fontSize: FontSize.sm, color: Colors.blue500, fontWeight: '600' },
+  errorBanner: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+    borderWidth: 1,
+    padding: Spacing.sm,
+    borderRadius: BorderRadius.md,
+  },
+  errorBannerText: {
+    color: '#DC2626',
+    fontSize: FontSize.xs,
+    textAlign: 'center',
+    fontWeight: '600',
+  },
 });

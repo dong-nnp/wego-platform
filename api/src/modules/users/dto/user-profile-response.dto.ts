@@ -46,6 +46,13 @@ export class UserProfileResponseDto {
   @ApiProperty({ example: '2026-09-15T00:00:00.000Z' })
   createdAt: Date;
 
+  @ApiProperty({ type: [String], example: ['Chữa lành', 'Ẩm thực'] })
+  interests: string[];
+
+  @ApiProperty({ type: [String], example: ['Tự túc', 'Trải nghiệm'] })
+  travelStyles: string[];
+
   @ApiProperty({ type: UserProfileStatsDto })
   stats: UserProfileStatsDto;
 }
+

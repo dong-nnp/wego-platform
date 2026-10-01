@@ -52,4 +52,15 @@ export class UpdateUserProfileDto {
   @IsOptional()
   @IsEnum(Gender, { message: 'Gender must be one of MALE, FEMALE, OTHER' })
   gender?: Gender | null;
+
+  @ApiPropertyOptional({ type: [String], example: ['Chữa lành', 'Ẩm thực'] })
+  @IsOptional()
+  @IsString({ each: true })
+  interests?: string[];
+
+  @ApiPropertyOptional({ type: [String], example: ['Tự túc', 'Trải nghiệm'] })
+  @IsOptional()
+  @IsString({ each: true })
+  travelStyles?: string[];
 }
+

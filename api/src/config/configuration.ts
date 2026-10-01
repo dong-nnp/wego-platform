@@ -49,6 +49,15 @@ export interface AppConfig {
     callbackUrl: string;
     linkCallbackUrl: string;
   };
+  googlePlacesApiKey: string;
+  serperApiKey: string;
+  appWebUrl: string;
+  /** Groq API — LLM cho trip planning & conversation */
+  groq: {
+    apiKey: string;
+    model: string;
+    baseUrl: string;
+  };
   payos: {
     clientId: string;
     apiKey: string;
@@ -72,7 +81,7 @@ export default (): AppConfig => {
     corsOrigin: corsOrigin === '*' ? '*' : corsOrigin.split(',').map((origin) => origin.trim()),
     database: {
       url: process.env.DATABASE_URL ?? '',
-      directUrl: process.env.DIRECT_URL ?? '',
+      directUrl: process.env.DIRECT_URL || process.env.DATABASE_URL || '',
     },
     jwt: {
       accessSecret: process.env.JWT_ACCESS_SECRET ?? '',
@@ -112,6 +121,14 @@ export default (): AppConfig => {
       iosClientId: process.env.GOOGLE_IOS_CLIENT_ID,
       callbackUrl: process.env.GOOGLE_OAUTH_CALLBACK_URL ?? '',
       linkCallbackUrl: process.env.GOOGLE_OAUTH_LINK_CALLBACK_URL ?? '',
+    },
+    googlePlacesApiKey: process.env.GOOGLE_PLACES_API_KEY ?? '',
+    serperApiKey: process.env.SERPER_API_KEY ?? '',
+    appWebUrl: process.env.APP_WEB_URL ?? 'http://localhost:5173',
+    groq: {
+      apiKey: process.env.GROQ_API_KEY ?? '',
+      model: process.env.GROQ_MODEL ?? 'llama-3.3-70b-versatile',
+      baseUrl: 'https://api.groq.com/openai/v1',
     },
     payos: {
       clientId: process.env.PAYOS_CLIENT_ID ?? '',
