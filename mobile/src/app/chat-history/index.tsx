@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,22 +14,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import BottomNavBar from '@/components/BottomNavBar';
 import { WegoLogo } from '@/components/WegoLogo';
-import { useAuth } from '@/lib/auth-store';
+import { UserAvatar } from '@/components/UserAvatar';
 import { aiApi } from '@/features/ai/api/ai.api';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { ConversationSummaryItem } from '@/lib/types/api.types';
+import { toast } from '@/components/ui/Toast';
 
 export default function ChatHistoryScreen() {
-  const { user } = useAuth();
   const [conversations, setConversations] = useState<ConversationSummaryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-
-  const avatarUri =
-    user?.avatarUrl ||
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop';
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -91,8 +86,9 @@ export default function ChatHistoryScreen() {
             try {
               await aiApi.deleteConversation(id);
               setConversations((prev) => prev.filter((c) => c.id !== id));
+              toast.success('Đã xóa cuộc trò chuyện.');
             } catch (err: any) {
-              Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể xóa cuộc trò chuyện.');
+              toast.error(err?.response?.data?.message || 'Không thể xóa cuộc trò chuyện.');
             }
           },
         },
@@ -107,6 +103,14 @@ export default function ChatHistoryScreen() {
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
           <Pressable
+            accessibilityLabel="Tạo cuộc trò chuyện mới"
+            accessibilityRole="button"
+            onPress={() => router.push('/chat' as any)}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <Pressable
             accessibilityLabel="Thông báo"
             accessibilityRole="button"
             onPress={() => router.push('/(main)/notifications' as never)}
@@ -114,8 +118,12 @@ export default function ChatHistoryScreen() {
           >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Pressable onPress={() => router.push('/(main)/profile' as never)}>
-            <Image source={{ uri: avatarUri }} style={styles.avatar} />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
           </Pressable>
         </View>
       </View>

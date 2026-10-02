@@ -6,7 +6,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -23,9 +22,11 @@ import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { tripsApi } from '@/features/trips/api/trips.api';
+import { toast } from '@/components/ui/Toast';
 import { placesApi } from '@/features/places/api/places.api';
 import { usersApi } from '@/features/profile/api/users.api';
 import { SmartImage } from '@/components/SmartImage';
+import { UserAvatar } from '@/components/UserAvatar';
 import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import {
@@ -409,7 +410,7 @@ export default function TripScreen() {
   const handleJoinTrip = async () => {
     const raw = joinInput.trim();
     if (!raw) {
-      Alert.alert('Lưu ý', 'Vui lòng nhập mã mời hoặc dán liên kết mời.');
+      toast.warning('Vui lòng nhập mã mời hoặc dán liên kết mời.');
       return;
     }
     const token = raw.replace(/^.*\/join\//, '').trim();
@@ -418,24 +419,18 @@ export default function TripScreen() {
       const res = await tripsApi.acceptInvite(token);
       setJoinModalVisible(false);
       setJoinInput('');
-      Alert.alert('Thành công! 🎉', res.message || 'Bạn đã tham gia chuyến đi thành công.', [
-        {
-          text: 'Xem kế hoạch',
-          onPress: () => {
-            fetchTrips();
-            router.push({
-              pathname: '/trip-plan-detail' as any,
-              params: { tripId: String(res.tripId) },
-            });
-          },
-        },
-      ]);
+      toast.success(res.message || 'Bạn đã tham gia chuyến đi thành công.');
+      fetchTrips();
+      router.push({
+        pathname: '/trip-plan-detail' as any,
+        params: { tripId: String(res.tripId) },
+      });
     } catch (err: any) {
       const msg =
         err?.response?.data?.message ||
         err?.message ||
         'Mã mời không đúng hoặc đã hết hạn.';
-      Alert.alert('Không thể tham gia', typeof msg === 'string' ? msg : JSON.stringify(msg));
+      toast.error(typeof msg === 'string' ? msg : 'Không thể tham gia chuyến đi.', 'Không thể tham gia');
     } finally {
       setJoiningTrip(false);
     }
@@ -454,9 +449,9 @@ export default function TripScreen() {
             try {
               await tripsApi.deleteTrip(tripId);
               setMyTrips((prev) => prev.filter((t) => t.id !== tripId));
-              Alert.alert('Thành công', 'Đã xóa chuyến đi thành công!');
+              toast.success('Đã xóa chuyến đi thành công!');
             } catch (err) {
-              Alert.alert('Lỗi', getFriendlyErrorMessage(err));
+              toast.error(getFriendlyErrorMessage(err));
             }
           },
         },
@@ -531,7 +526,7 @@ export default function TripScreen() {
       );
     } else {
       if (selectedPlaces.length >= 10) {
-        Alert.alert('Giới hạn', 'Bạn chỉ có thể chọn tối đa 10 địa điểm cho lịch trình.');
+        toast.warning('Bạn chỉ có thể chọn tối đa 10 địa điểm cho lịch trình.', 'Giới hạn');
         return;
       }
       const photoUrl = item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || '';
@@ -631,7 +626,7 @@ export default function TripScreen() {
           ],
         );
       } else {
-        Alert.alert('Không thể tạo chuyến đi', msg);
+        toast.error(msg, 'Không thể tạo chuyến đi');
       }
     } finally {
       setIsSubmitting(false);
@@ -662,6 +657,14 @@ export default function TripScreen() {
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
           <Pressable
+            accessibilityLabel="Trò chuyện AI"
+            accessibilityRole="button"
+            onPress={() => router.push('/chat')}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <Pressable
             accessibilityLabel="Thông báo"
             accessibilityRole="button"
             onPress={() => router.push('/(main)/notifications' as never)}
@@ -669,15 +672,12 @@ export default function TripScreen() {
           >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Pressable onPress={() => router.push('/(main)/profile' as never)}>
-            <Image
-              source={{
-                uri:
-                  user?.avatarUrl ||
-                  'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop',
-              }}
-              style={styles.avatar}
-            />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
           </Pressable>
         </View>
       </View>
@@ -1699,7 +1699,7 @@ export default function TripScreen() {
                 autoCorrect={false}
               />
               <Text style={styles.joinInputHint}>
-                💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".
+                {'💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".'}
               </Text>
 
               <View style={styles.joinModalActions}>

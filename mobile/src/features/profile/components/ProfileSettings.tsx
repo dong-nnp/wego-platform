@@ -7,7 +7,9 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { getRefreshToken } from '@/lib/storage';
 import { useAuth } from '@/lib/auth-store';
 import { authApi } from '@/features/auth/api/auth.api';
-import { profile, settingsGroups } from '../data';
+import { toast } from '@/components/ui/Toast';
+import { UserAvatar } from '@/components/UserAvatar';
+import { settingsGroups } from '../data';
 
 export function ProfileSettings() {
   const { user, logout } = useAuth();
@@ -43,6 +45,7 @@ export function ProfileSettings() {
             } finally {
               await logout();
               setLoggingOut(false);
+              toast.info('Đã đăng xuất thành công.');
               router.replace('/(auth)/login' as never);
             }
           },
@@ -59,15 +62,7 @@ export function ProfileSettings() {
     >
       <View style={styles.hero}>
         <View style={styles.avatarWrap}>
-          {user?.avatarUrl ? (
-            <Image source={{ uri: user.avatarUrl }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.fallbackAvatar]}>
-              <Text style={styles.fallbackInitial}>
-                {(user?.fullName || user?.email || 'U').charAt(0).toUpperCase()}
-              </Text>
-            </View>
-          )}
+          <UserAvatar size={96} style={styles.avatar} />
           <Pressable
             accessibilityLabel="Chỉnh sửa hồ sơ"
             accessibilityRole="button"

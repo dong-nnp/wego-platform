@@ -6,6 +6,7 @@ import {
   getRefreshToken,
   getStoredUser,
   saveAuthSession,
+  saveStoredUser,
 } from './storage';
 import type { AuthResponse, AuthUser } from './types/api.types';
 
@@ -105,9 +106,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     dispatch({ type: 'LOGIN_SUCCESS', payload: response });
   }, []);
 
-  const updateUser = React.useCallback((partialUser: Partial<AuthUser>) => {
-    dispatch({ type: 'UPDATE_USER', payload: partialUser });
-  }, []);
+  const updateUser = React.useCallback(
+    (partialUser: Partial<AuthUser>) => {
+      dispatch({ type: 'UPDATE_USER', payload: partialUser });
+      getStoredUser()
+        .then((stored) => {
+          const base = stored || state.user;
+          if (base) {
+            saveStoredUser({ ...base, ...partialUser } as AuthUser);
+          }
+        })
+        .catch(() => {});
+    },
+    [state.user],
+  );
 
   const logout = React.useCallback(async () => {
     await clearAuth();

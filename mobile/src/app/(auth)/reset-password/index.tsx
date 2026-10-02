@@ -3,7 +3,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -20,6 +19,7 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { RESET_PASSWORD_LABELS } from './data';
 import { authApi } from '@/features/auth/api/auth.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { toast } from '@/components/ui/Toast';
 
 export default function ResetPasswordScreen() {
   const params = useLocalSearchParams<{ resetToken?: string; email?: string }>();
@@ -51,13 +51,12 @@ export default function ResetPasswordScreen() {
         resetToken,
         newPassword: password,
       });
-      Alert.alert(
-        'Thành công',
-        res.message || 'Mật khẩu của bạn đã được đặt lại thành công. Vui lòng đăng nhập.',
-        [{ text: 'Đăng nhập', onPress: () => router.replace('/(auth)/login') }],
-      );
+      toast.success(res.message || 'Mật khẩu của bạn đã được đặt lại thành công. Vui lòng đăng nhập.');
+      router.replace('/(auth)/login');
     } catch (err) {
-      setError(getFriendlyErrorMessage(err));
+      const msg = getFriendlyErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }

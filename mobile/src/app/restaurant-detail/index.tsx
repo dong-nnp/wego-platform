@@ -18,6 +18,7 @@ import { reviewsApi } from '@/features/reviews/api/reviews.api';
 import { getSafeImageSource } from '@/lib/image';
 import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
+import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
 
@@ -269,15 +270,12 @@ export default function RestaurantDetailScreen() {
                     onPress={handleSeeAllReviews}
                   >
                     <View style={styles.reviewTop}>
-                      {review.user?.avatarUrl ? (
-                        <Image source={{ uri: review.user.avatarUrl }} style={styles.userAvatar} />
-                      ) : (
-                        <View style={[styles.userAvatar, styles.avatarPlaceholder]}>
-                          <Text style={styles.avatarLetter}>
-                            {review.user?.fullName?.charAt(0) || 'U'}
-                          </Text>
-                        </View>
-                      )}
+                      <UserAvatar
+                        url={review.user?.avatarUrl}
+                        name={review.user?.fullName}
+                        size={36}
+                        style={styles.userAvatar}
+                      />
                       <View style={styles.userInfo}>
                         <Text style={styles.userName}>
                           {review.user?.fullName || 'Thực khách'}

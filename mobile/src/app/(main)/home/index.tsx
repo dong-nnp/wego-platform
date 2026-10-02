@@ -17,17 +17,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { useAuth } from '@/lib/auth-store';
+import { UserAvatar } from '@/components/UserAvatar';
 import { placesApi } from '@/features/places/api/places.api';
 import { communityApi } from '@/features/community/api/community.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { CommunityPostSummary, DiscoveryPlaceItem } from '@/lib/types/api.types';
 import { DISCOVERY_CATEGORIES } from './data';
 
-const DEFAULT_AVATAR = require('@/assets/profile/avatar.png');
-
 export default function HomeScreen() {
-  const { user } = useAuth();
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
   const [isDiscoveryStale, setIsDiscoveryStale] = useState(false);
   const [activeCategory, setActiveCategory] = useState('all');
@@ -81,8 +78,6 @@ export default function HomeScreen() {
 
   const goToChat = () => router.push('/chat');
 
-  const avatarSource = user?.avatarUrl ? { uri: user.avatarUrl } : DEFAULT_AVATAR;
-
   const filteredPlaces = activeCategory === 'all'
     ? discoveryPlaces
     : discoveryPlaces.filter((p) => p.category === activeCategory);
@@ -94,6 +89,14 @@ export default function HomeScreen() {
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
           <Pressable
+            accessibilityLabel="Trò chuyện AI"
+            accessibilityRole="button"
+            onPress={goToChat}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <Pressable
             accessibilityLabel="Thông báo"
             accessibilityRole="button"
             onPress={() => router.push('/(main)/notifications' as never)}
@@ -101,8 +104,12 @@ export default function HomeScreen() {
           >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Pressable onPress={() => router.push('/(main)/profile' as never)}>
-            <Image source={avatarSource} style={styles.avatar} />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
           </Pressable>
         </View>
       </View>

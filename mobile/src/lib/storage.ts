@@ -131,6 +131,14 @@ export async function getStoredUser(): Promise<AuthUser | null> {
   }
 }
 
+export async function saveStoredUser(user: AuthUser): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEYS.USER_PROFILE, JSON.stringify(user));
+  } catch {
+    // silent fail
+  }
+}
+
 export async function clearAuth(): Promise<void> {
   try {
     await AsyncStorage.multiRemove([

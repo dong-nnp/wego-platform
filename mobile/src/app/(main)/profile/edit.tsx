@@ -1,6 +1,7 @@
 import { router } from '@/lib/navigation';
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { toast } from '@/components/ui/Toast';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { EditProfileForm, ProfileScreenHeader } from '@/features/profile/components';
@@ -13,6 +14,7 @@ import type { TopDestinationResponse } from '@/lib/types/api.types';
 export default function EditProfileScreen() {
   const { user, updateUser } = useAuth();
   const [fullName, setFullName] = useState(user?.fullName || '');
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatarUrl || null);
   const [bio, setBio] = useState('');
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
   const [travelStyle, setTravelStyle] = useState('backpacking');
@@ -35,6 +37,7 @@ export default function EditProfileScreen() {
         if (profileData.status === 'fulfilled') {
           const p = profileData.value;
           if (p.fullName) setFullName(p.fullName);
+          if (p.avatarUrl !== undefined) setAvatarUrl(p.avatarUrl);
           if (p.interests && p.interests.length > 0) {
             setSelectedInterests(p.interests);
           }
@@ -62,7 +65,9 @@ export default function EditProfileScreen() {
     setError('');
     const trimmedName = fullName.trim();
     if (!trimmedName) {
-      setError('Họ và tên không được để trống');
+      const msg = 'Họ và tên không được để trống';
+      setError(msg);
+      toast.warning(msg);
       return;
     }
 
@@ -70,15 +75,21 @@ export default function EditProfileScreen() {
     try {
       const updated = await usersApi.updateMyProfile({
         fullName: trimmedName,
+        avatarUrl,
         interests: selectedInterests,
         travelStyles: travelStyle ? [travelStyle] : [],
       });
-      updateUser({ fullName: updated.fullName });
-      Alert.alert('Thành công', 'Thông tin hồ sơ đã được cập nhật thành công.', [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
+      const resolvedAvatar = updated.avatarUrl !== undefined ? updated.avatarUrl : avatarUrl;
+      updateUser({
+        fullName: updated.fullName,
+        avatarUrl: resolvedAvatar,
+      });
+      toast.success('Thông tin hồ sơ đã được cập nhật thành công.');
+      router.back();
     } catch (err) {
-      setError(getFriendlyErrorMessage(err));
+      const msg = getFriendlyErrorMessage(err);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -96,7 +107,8 @@ export default function EditProfileScreen() {
         setFullName={setFullName}
         bio={bio}
         setBio={setBio}
-        avatarUrl={user?.avatarUrl}
+        avatarUrl={avatarUrl}
+        setAvatarUrl={setAvatarUrl}
         selectedInterests={selectedInterests}
         setSelectedInterests={setSelectedInterests}
         travelStyle={travelStyle}

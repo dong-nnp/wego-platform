@@ -22,6 +22,8 @@ import { tripsApi } from '@/features/trips/api/trips.api';
 import type { CommunityPostSummary, TripSummaryItem } from '@/lib/types/api.types';
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
+import { UserAvatar } from '@/components/UserAvatar';
+import { toast } from '@/components/ui/Toast';
 
 export default function CommunityScreen() {
   const { user } = useAuth();
@@ -102,19 +104,13 @@ export default function CommunityScreen() {
           onPress: async () => {
             try {
               const res = await communityApi.cloneTrip(post.id);
-              Alert.alert('Thành công! 🎉', 'Đã sao chép lịch trình vào danh sách chuyến đi của bạn.', [
-                {
-                  text: 'Xem chuyến đi ngay',
-                  onPress: () =>
-                    router.push({
-                      pathname: '/trip-plan-detail' as any,
-                      params: { id: String(res.clonedTripId) },
-                    }),
-                },
-                { text: 'Đóng', style: 'cancel' },
-              ]);
+              toast.success('Đã sao chép lịch trình vào danh sách chuyến đi của bạn.');
+              router.push({
+                pathname: '/trip-plan-detail' as any,
+                params: { id: String(res.clonedTripId) },
+              });
             } catch (err: any) {
-              Alert.alert('Lỗi', err?.message || 'Không thể sao chép lịch trình.');
+              toast.error(err?.message || 'Không thể sao chép lịch trình.');
             }
           },
         },
@@ -155,7 +151,7 @@ export default function CommunityScreen() {
         setSelectTripModalVisible(true);
       }
     } catch {
-      Alert.alert('Lỗi', 'Không thể tải danh sách chuyến đi của bạn.');
+      toast.error('Không thể tải danh sách chuyến đi của bạn.');
     } finally {
       setLoadingTrips(false);
     }
@@ -172,7 +168,7 @@ export default function CommunityScreen() {
   const handleSubmitPost = async () => {
     if (!selectedTripToShare) return;
     if (!postContent.trim()) {
-      Alert.alert('Lưu ý', 'Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.');
+      toast.warning('Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.', 'Lưu ý');
       return;
     }
     try {
@@ -185,18 +181,14 @@ export default function CommunityScreen() {
       });
       setShareModalVisible(false);
       setSelectedTripToShare(null);
-      Alert.alert('Thành công! 🎉', 'Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
+      toast.success('Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
       await fetchPosts();
     } catch (err: any) {
-      Alert.alert('Lỗi', err?.response?.data?.message || 'Không thể đăng bài lên cộng đồng.');
+      toast.error(err?.response?.data?.message || 'Không thể đăng bài lên cộng đồng.');
     } finally {
       setIsPublishing(false);
     }
   };
-
-  const userAvatar = user?.avatarUrl
-    ? { uri: user.avatarUrl }
-    : { uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -205,6 +197,14 @@ export default function CommunityScreen() {
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
           <Pressable
+            accessibilityLabel="Trò chuyện AI"
+            accessibilityRole="button"
+            onPress={() => router.push('/chat')}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <Pressable
             accessibilityLabel="Thông báo"
             accessibilityRole="button"
             onPress={() => router.push('/(main)/notifications' as never)}
@@ -212,8 +212,12 @@ export default function CommunityScreen() {
           >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Pressable onPress={() => router.push('/(main)/profile' as never)}>
-            <Image source={userAvatar} style={styles.avatar} />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
           </Pressable>
         </View>
       </View>
@@ -293,9 +297,6 @@ export default function CommunityScreen() {
           <View style={styles.tourList}>
             {posts.map((post) => {
               const coverUri = post.coverImage || null;
-              const authorAvatar =
-                post.user.avatarUrl ||
-                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop';
 
               const daysCount = post.trip?._count?.days || 0;
               const durationText =
@@ -395,7 +396,12 @@ export default function CommunityScreen() {
 
                     <View style={styles.authorRow}>
                       <View style={styles.authorLeft}>
-                        <Image source={{ uri: authorAvatar }} style={styles.authorAvatar} />
+                        <UserAvatar
+                          url={post.user.avatarUrl}
+                          name={post.user.fullName}
+                          size={28}
+                          style={styles.authorAvatar}
+                        />
                         <Text style={styles.authorName}>{post.user.fullName}</Text>
                       </View>
                       <View style={styles.authorStats}>

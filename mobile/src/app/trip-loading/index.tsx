@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi } from '@/features/trips/api/trips.api';
+import { toast } from '@/components/ui/Toast';
 import { AI_LOADING_STEPS } from './data';
 
 export default function TripLoadingScreen() {
@@ -181,51 +182,32 @@ export default function TripLoadingScreen() {
           // Xóa dọn dẹp bản ghi trip lỗi để không xuất hiện trong danh sách chuyến đi
           tripsApi.deleteTrip(tripId).catch(() => null);
 
-          Alert.alert(
+          toast.error(
+            'Hệ thống AI gặp sự cố kết nối tạm thời. Thông tin bạn vừa nhập đã được giữ lại để bạn kiểm tra và thử lại.',
             'Tạo chuyến đi chưa thành công',
-            'Hệ thống AI gặp sự cố kết nối tạm thời. Toàn bộ thông tin bạn vừa nhập đã được giữ lại để bạn kiểm tra và thử lại ngay.',
-            [
-              {
-                text: 'Quay lại chỉnh sửa',
-                onPress: () => {
-                  const p = paramsRef.current;
-                  router.replace({
-                    pathname: '/(main)/trip' as any,
-                    params: {
-                      view: 'create',
-                      destination: p.destination || destination,
-                      days: p.days || '',
-                      budget: p.budget || '',
-                      numberOfPeople: p.peopleCount || '',
-                      travelCompanion: p.companion || '',
-                      interests: p.interests || '',
-                      startDate: p.startDate || '',
-                      selectedPlaceIds: p.selectedPlaceIds || '',
-                    },
-                  });
-                },
-              },
-            ]
           );
+          const p = paramsRef.current;
+          router.replace({
+            pathname: '/(main)/trip' as any,
+            params: {
+              view: 'create',
+              destination: p.destination || destination,
+              days: p.days || '',
+              budget: p.budget || '',
+              numberOfPeople: p.peopleCount || '',
+              travelCompanion: p.companion || '',
+              interests: p.interests || '',
+              startDate: p.startDate || '',
+              selectedPlaceIds: p.selectedPlaceIds || '',
+            },
+          });
         } else if (pollCount >= maxPolls) {
           if (pollTimer) clearInterval(pollTimer);
-          Alert.alert(
-            'Lịch trình đang được xử lý',
-            'AI đã tạo xong hoặc đang hoàn thiện các điểm đến. Bạn có thể xem lịch trình ngay bây giờ.',
-            [
-              {
-                text: 'Xem chi tiết kế hoạch',
-                onPress: () => navigateToDetail(),
-              },
-              {
-                text: 'Danh sách chuyến đi',
-                onPress: () => {
-                  hasNavigatedRef.current = true;
-                  router.replace('/(main)/trip' as any);
-                },
-              },
-            ]
+          toast.info(
+            'Lịch trình đang được xử lý. Đang mở chi tiết chuyến đi...',
+            'Đang hoàn tất'
           );
+          navigateToDetail();
         }
       } catch (err: any) {
         consecutiveErrors++;
@@ -241,18 +223,12 @@ export default function TripLoadingScreen() {
         ) {
           if (pollTimer) clearInterval(pollTimer);
           hasNavigatedRef.current = true;
-          Alert.alert(
-            'Thông báo',
+          toast.warning(
             errMsg.includes('403')
               ? 'Bạn không có quyền truy cập chuyến đi này.'
-              : 'Không tìm thấy thông tin chuyến đi.',
-            [
-              {
-                text: 'Quay lại',
-                onPress: () => router.replace('/(main)/trip' as any),
-              },
-            ]
+              : 'Không tìm thấy thông tin chuyến đi.'
           );
+          router.replace('/(main)/trip' as any);
           return;
         }
 
