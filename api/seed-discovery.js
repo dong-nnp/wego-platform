@@ -11,8 +11,10 @@ const TRENDING_PLACES = [
     placeType: 'REGION',
     category: 'nature',
     badge: 'Đang được quan tâm',
-    reason: 'Mùa săn mây và hoa dã quỳ nở rộ thu hút đông đảo du khách trẻ trải nghiệm không khí se lạnh Tây Nguyên.',
-    photoUrl: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop',
+    reason:
+      'Mùa săn mây và hoa dã quỳ nở rộ thu hút đông đảo du khách trẻ trải nghiệm không khí se lạnh Tây Nguyên.',
+    photoUrl:
+      'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=800&auto=format&fit=crop',
     sources: [
       {
         sourceId: 'src_1',
@@ -39,8 +41,10 @@ const TRENDING_PLACES = [
     placeType: 'SPECIFIC',
     category: 'nature',
     badge: 'Đang được quan tâm',
-    reason: 'Các vườn hồng trĩu quả quanh đồi chè đang là tâm điểm check-in gây sốt cộng đồng du lịch những tuần gần đây.',
-    photoUrl: 'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=800&auto=format&fit=crop',
+    reason:
+      'Các vườn hồng trĩu quả quanh đồi chè đang là tâm điểm check-in gây sốt cộng đồng du lịch những tuần gần đây.',
+    photoUrl:
+      'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=800&auto=format&fit=crop',
     sources: [
       {
         sourceId: 'src_3',
@@ -56,12 +60,14 @@ const TRENDING_PLACES = [
     name: 'Đảo Ngọc Phú Quốc',
     formattedAddress: 'TP. Phú Quốc, Kiên Giang, Việt Nam',
     latitude: 10.2899,
-    longitude: 103.9840,
+    longitude: 103.984,
     placeType: 'REGION',
     category: 'beach',
     badge: 'Đang được quan tâm',
-    reason: 'Thời tiết chuyển sang mùa biển êm, nước trong xanh như ngọc bích, thích hợp cho các chuyến nghỉ dưỡng biển.',
-    photoUrl: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&auto=format&fit=crop',
+    reason:
+      'Thời tiết chuyển sang mùa biển êm, nước trong xanh như ngọc bích, thích hợp cho các chuyến nghỉ dưỡng biển.',
+    photoUrl:
+      'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&auto=format&fit=crop',
     sources: [
       {
         sourceId: 'src_4',
@@ -81,8 +87,10 @@ const TRENDING_PLACES = [
     placeType: 'REGION',
     category: 'nature',
     badge: 'Đang được quan tâm',
-    reason: 'Tỷ lệ gặp biển mây cuồn cuộn cao kỷ lục tại Sống lưng Khủng long và Mỏm Cá Heo thu hút hàng ngàn phượt thủ.',
-    photoUrl: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?w=800&auto=format&fit=crop',
+    reason:
+      'Tỷ lệ gặp biển mây cuồn cuộn cao kỷ lục tại Sống lưng Khủng long và Mỏm Cá Heo thu hút hàng ngàn phượt thủ.',
+    photoUrl:
+      'https://images.unsplash.com/photo-1519681393784-d120267933ba?w=800&auto=format&fit=crop',
     sources: [
       {
         sourceId: 'src_5',
@@ -98,12 +106,14 @@ const TRENDING_PLACES = [
     name: 'Quần thể danh thắng Tràng An',
     formattedAddress: 'Ninh Xuân, Hoa Lư, Ninh Bình, Việt Nam',
     latitude: 20.2506,
-    longitude: 105.9080,
+    longitude: 105.908,
     placeType: 'SPECIFIC',
     category: 'culture',
     badge: 'Đang được quan tâm',
-    reason: 'Khu du lịch sinh thái di sản thiên nhiên thế giới liên tục dẫn đầu lượng tìm kiếm trải nghiệm văn hóa sông nước.',
-    photoUrl: 'https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop',
+    reason:
+      'Khu du lịch sinh thái di sản thiên nhiên thế giới liên tục dẫn đầu lượng tìm kiếm trải nghiệm văn hóa sông nước.',
+    photoUrl:
+      'https://images.unsplash.com/photo-1528127269322-539801943592?w=800&auto=format&fit=crop',
     sources: [
       {
         sourceId: 'src_6',
@@ -123,8 +133,10 @@ const TRENDING_PLACES = [
     placeType: 'SPECIFIC',
     category: 'city',
     badge: 'Đang được quan tâm',
-    reason: 'Món cà phê trứng truyền thống lâu đời được đông đảo du khách trong và ngoài nước xếp hàng thưởng thức mùa thu Hà Nội.',
-    photoUrl: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=800&auto=format&fit=crop',
+    reason:
+      'Món cà phê trứng truyền thống lâu đời được đông đảo du khách trong và ngoài nước xếp hàng thưởng thức mùa thu Hà Nội.',
+    photoUrl:
+      'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=800&auto=format&fit=crop',
     sources: [
       {
         sourceId: 'src_7',

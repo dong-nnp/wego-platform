@@ -4,10 +4,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { PhotoSource } from '@prisma/client';
+import { PhotoSource, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateReviewDto } from './dto/create-review.dto';
 import { UpdateReviewDto } from './dto/update-review.dto';
+
+type ReviewWithRelations = Prisma.PlaceReviewGetPayload<{
+  include: {
+    user: { select: { id: true; fullName: true; avatarUrl: true } };
+    photos: true;
+  };
+}>;
 
 @Injectable()
 export class ReviewsService {
@@ -238,14 +245,15 @@ export class ReviewsService {
         rating: dto.rating !== undefined ? dto.rating : undefined,
         comment: dto.comment !== undefined ? dto.comment : undefined,
         spendingRange: dto.spendingRange !== undefined ? dto.spendingRange : undefined,
-        photos: dto.photoUrls !== undefined
-          ? {
-              create: dto.photoUrls.map((url, i) => ({
-                url,
-                isPrimary: i === 0,
-              })),
-            }
-          : undefined,
+        photos:
+          dto.photoUrls !== undefined
+            ? {
+                create: dto.photoUrls.map((url, i) => ({
+                  url,
+                  isPrimary: i === 0,
+                })),
+              }
+            : undefined,
       },
       include: {
         user: {
@@ -316,9 +324,7 @@ export class ReviewsService {
     const foundUrls = new Set(assets.map((a) => a.secureUrl));
     const invalid = photoUrls.filter((url) => !foundUrls.has(url));
     if (invalid.length > 0) {
-      throw new BadRequestException(
-        'Một số ảnh không hợp lệ hoặc không thuộc về bạn',
-      );
+      throw new BadRequestException('Một số ảnh không hợp lệ hoặc không thuộc về bạn');
     }
   }
 
@@ -353,7 +359,7 @@ export class ReviewsService {
     return place;
   }
 
-  private formatReview(r: any) {
+  private formatReview(r: ReviewWithRelations) {
     return {
       id: r.id,
       rating: Number(r.rating),
@@ -370,18 +376,23 @@ export class ReviewsService {
       placeCacheId: r.placeCacheId,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
-      photos: r.photos?.map((p: any) => ({
-        id: p.id,
-        url: p.url,
-        isPrimary: p.isPrimary,
-      })) ?? [],
+      photos:
+        r.photos.map((p) => ({
+          id: p.id,
+          url: p.url,
+          isPrimary: p.isPrimary,
+        })) ?? [],
     };
   }
 
   /**
    * Nguồn 3: Tự động đưa ảnh thật do cộng đồng WEGO upload khi review vào kho ảnh PlacePhoto của địa điểm
    */
-  private async syncCommunityPhotosToPlace(placeCacheId: number, photoUrls: string[], userId: number) {
+  private async syncCommunityPhotosToPlace(
+    placeCacheId: number,
+    photoUrls: string[],
+    userId: number,
+  ) {
     if (!photoUrls || photoUrls.length === 0) return;
     for (const url of photoUrls) {
       try {

@@ -11,7 +11,10 @@ export class GetDiscoveryPlacesQueryDto {
   @Max(30)
   limit?: number = 20;
 
-  @ApiPropertyOptional({ description: 'Lọc theo category: nature, beach, city, culture', example: 'nature' })
+  @ApiPropertyOptional({
+    description: 'Lọc theo category: nature, beach, city, culture',
+    example: 'nature',
+  })
   @IsOptional()
   @IsString()
   category?: string;

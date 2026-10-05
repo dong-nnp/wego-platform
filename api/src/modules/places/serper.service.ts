@@ -36,7 +36,9 @@ export class SerperService {
   constructor(private readonly config: ConfigService<AppConfig>) {
     this.apiKey = this.config.get('serperApiKey', { infer: true }) ?? '';
     if (!this.apiKey) {
-      this.logger.warn('SERPER_API_KEY is not configured. Web search will fallback or return empty results.');
+      this.logger.warn(
+        'SERPER_API_KEY is not configured. Web search will fallback or return empty results.',
+      );
     }
   }
 
@@ -60,17 +62,13 @@ export class SerperService {
 
       this.logger.debug(`Searching Serper: "${query}" (num=${payload.num})`);
 
-      const response = await axios.post<SerperSearchResponse>(
-        this.baseUrl,
-        payload,
-        {
-          headers: {
-            'X-API-KEY': this.apiKey,
-            'Content-Type': 'application/json',
-          },
-          timeout: 15_000,
+      const response = await axios.post<SerperSearchResponse>(this.baseUrl, payload, {
+        headers: {
+          'X-API-KEY': this.apiKey,
+          'Content-Type': 'application/json',
         },
-      );
+        timeout: 15_000,
+      });
 
       return response.data?.organic ?? [];
     } catch (error) {

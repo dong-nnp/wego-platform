@@ -54,7 +54,12 @@ const THEME_STYLES: Record<
     titleColor: 'text-emerald-800 dark:text-emerald-200',
     defaultTitle: 'Thành công',
     iconSvg: (
-      <svg className="w-5 h-5 text-emerald-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <svg
+        className="w-5 h-5 text-emerald-500"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+      >
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
       </svg>
     ),
@@ -66,7 +71,12 @@ const THEME_STYLES: Record<
     defaultTitle: 'Đã có lỗi xảy ra',
     iconSvg: (
       <svg className="w-5 h-5 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M6 18L18 6M6 6l12 12"
+        />
       </svg>
     ),
   },
@@ -77,7 +87,12 @@ const THEME_STYLES: Record<
     defaultTitle: 'Cảnh báo',
     iconSvg: (
       <svg className="w-5 h-5 text-amber-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+        />
       </svg>
     ),
   },
@@ -88,7 +103,12 @@ const THEME_STYLES: Record<
     defaultTitle: 'Thông tin',
     iconSvg: (
       <svg className="w-5 h-5 text-sky-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          strokeWidth={2}
+          d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+        />
       </svg>
     ),
   },
@@ -113,7 +133,9 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: strin
       <div className="shrink-0 mt-0.5">{style.iconSvg}</div>
       <div className="flex-1 min-w-0">
         {title && <p className={`text-sm font-semibold ${style.titleColor}`}>{title}</p>}
-        <p className="text-xs text-zinc-700 dark:text-zinc-300 mt-0.5 leading-relaxed">{item.message}</p>
+        <p className="text-xs text-zinc-700 dark:text-zinc-300 mt-0.5 leading-relaxed">
+          {item.message}
+        </p>
       </div>
       <button
         type="button"
@@ -122,7 +144,12 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: strin
         aria-label="Đóng"
       >
         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M6 18L18 6M6 6l12 12"
+          />
         </svg>
       </button>
     </div>
@@ -140,20 +167,17 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
     setToasts([]);
   }, []);
 
-  const show = useCallback(
-    (type: ToastType, message: string, options?: ToastOptions) => {
-      const id = Date.now().toString() + Math.random().toString(36).substring(2, 6);
-      const newToast: ToastItem = {
-        id,
-        type,
-        message,
-        title: options?.title,
-        duration: options?.duration,
-      };
-      setToasts((prev) => [newToast, ...prev.slice(0, 3)]);
-    },
-    []
-  );
+  const show = useCallback((type: ToastType, message: string, options?: ToastOptions) => {
+    const id = Date.now().toString() + Math.random().toString(36).substring(2, 6);
+    const newToast: ToastItem = {
+      id,
+      type,
+      message,
+      title: options?.title,
+      duration: options?.duration,
+    };
+    setToasts((prev) => [newToast, ...prev.slice(0, 3)]);
+  }, []);
 
   const normalizeOptions = (titleOrOptions?: string | ToastOptions): ToastOptions | undefined => {
     if (!titleOrOptions) return undefined;
@@ -165,28 +189,28 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('success', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const error = useCallback(
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('error', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const warning = useCallback(
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('warning', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const info = useCallback(
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('info', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const contextValue: ToastContextValue = useMemo(
@@ -199,7 +223,7 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
       hide,
       hideAll,
     }),
-    [show, success, error, warning, info, hide, hideAll]
+    [show, success, error, warning, info, hide, hideAll],
   );
 
   useEffect(() => {
@@ -214,7 +238,10 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
   return (
     <ToastContext.Provider value={contextValue}>
       {children}
-      <aside aria-label="Notifications" className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+      <aside
+        aria-label="Notifications"
+        className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+      >
         {toasts.map((item) => (
           <ToastCard key={item.id} item={item} onDismiss={hide} />
         ))}
@@ -242,11 +269,16 @@ export function useToast(): ToastContextValue {
 }
 
 export const toast = {
-  show: (type: ToastType, message: string, options?: ToastOptions) => globalToastHandler?.show(type, message, options),
-  success: (message: string, titleOrOptions?: string | ToastOptions) => globalToastHandler?.success(message, titleOrOptions),
-  error: (message: string, titleOrOptions?: string | ToastOptions) => globalToastHandler?.error(message, titleOrOptions),
-  warning: (message: string, titleOrOptions?: string | ToastOptions) => globalToastHandler?.warning(message, titleOrOptions),
-  info: (message: string, titleOrOptions?: string | ToastOptions) => globalToastHandler?.info(message, titleOrOptions),
+  show: (type: ToastType, message: string, options?: ToastOptions) =>
+    globalToastHandler?.show(type, message, options),
+  success: (message: string, titleOrOptions?: string | ToastOptions) =>
+    globalToastHandler?.success(message, titleOrOptions),
+  error: (message: string, titleOrOptions?: string | ToastOptions) =>
+    globalToastHandler?.error(message, titleOrOptions),
+  warning: (message: string, titleOrOptions?: string | ToastOptions) =>
+    globalToastHandler?.warning(message, titleOrOptions),
+  info: (message: string, titleOrOptions?: string | ToastOptions) =>
+    globalToastHandler?.info(message, titleOrOptions),
   hide: (id: string) => globalToastHandler?.hide(id),
   hideAll: () => globalToastHandler?.hideAll(),
 };

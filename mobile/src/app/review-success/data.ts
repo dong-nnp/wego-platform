@@ -1,1 +1,3 @@
-export default function RouteIgnore() { return null; }
+export default function RouteIgnore() {
+  return null;
+}

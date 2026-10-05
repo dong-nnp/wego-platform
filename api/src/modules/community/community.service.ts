@@ -104,8 +104,7 @@ export class CommunityService {
         ? [{ likeCount: 'desc' }, { createdAt: 'desc' }]
         : [{ createdAt: 'desc' }];
 
-    const skip =
-      query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
+    const skip = query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
 
     const [posts, total] = await this.prisma.$transaction([
       this.prisma.communityPost.findMany({
@@ -177,20 +176,25 @@ export class CommunityService {
       trip: post.trip
         ? {
             ...post.trip,
-            days: (post.trip as any).days?.map((day: any) => ({
+            days: post.trip.days.map((day) => ({
               ...day,
-              places: day.places?.map((place: any) => ({
+              places: day.places.map((place) => ({
                 ...place,
                 placeCache: place.placeCache
                   ? {
                       ...place.placeCache,
                       photos: (place.placeCache.photos || [])
-                        .sort((a: any, b: any) => {
-                          const priority: Record<string, number> = { USER_UPLOAD: 0, OWNER_UPLOAD: 1, SEED_WIKIMEDIA: 2, SEED_UNSPLASH: 3 };
+                        .sort((a, b) => {
+                          const priority: Record<string, number> = {
+                            USER_UPLOAD: 0,
+                            OWNER_UPLOAD: 1,
+                            SEED_WIKIMEDIA: 2,
+                            SEED_UNSPLASH: 3,
+                          };
                           return (priority[a.source] ?? 99) - (priority[b.source] ?? 99);
                         })
                         .slice(0, 3)
-                        .map((p: any) => ({
+                        .map((p) => ({
                           id: p.id,
                           photoUrl: p.url,
                           source: p.source,
@@ -217,7 +221,9 @@ export class CommunityService {
       }
 
       if (trip.status !== TripStatus.COMPLETED) {
-        throw new BadRequestException('Chỉ có thể chia sẻ lên cộng đồng những chuyến đi đã hoàn thành (COMPLETED)');
+        throw new BadRequestException(
+          'Chỉ có thể chia sẻ lên cộng đồng những chuyến đi đã hoàn thành (COMPLETED)',
+        );
       }
 
       let coverImage = dto.coverImage ?? null;
@@ -252,15 +258,18 @@ export class CommunityService {
           coverImage,
           experienceRating: dto.experienceRating ?? null,
           visibility: dto.visibility,
-          media: attachedMedia.length > 0 ? {
-            create: attachedMedia.map((m) => ({
-              url: m.url,
-              mediaType: m.mediaType,
-              publicId: m.publicId,
-              orderIndex: m.orderIndex,
-              thumbnailUrl: m.thumbnailUrl,
-            })),
-          } : undefined,
+          media:
+            attachedMedia.length > 0
+              ? {
+                  create: attachedMedia.map((m) => ({
+                    url: m.url,
+                    mediaType: m.mediaType,
+                    publicId: m.publicId,
+                    orderIndex: m.orderIndex,
+                    thumbnailUrl: m.thumbnailUrl,
+                  })),
+                }
+              : undefined,
         },
         select: postFieldsSelect,
       });
@@ -384,8 +393,7 @@ export class CommunityService {
   async listComments(postId: number, query: ListCommentsQueryDto): Promise<CommentListResponseDto> {
     await this.assertPublicPost(postId);
 
-    const skip =
-      query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
+    const skip = query.page !== undefined ? (query.page - 1) * query.limit : (query.offset ?? 0);
 
     const [roots, replies, total] = await this.prisma.$transaction([
       this.prisma.comment.findMany({
@@ -550,13 +558,15 @@ export class CommunityService {
       orderIndex?: number;
       thumbnailUrl?: string;
     }>,
-  ): Promise<Array<{
-    url: string;
-    mediaType: 'IMAGE' | 'VIDEO';
-    publicId: string | null;
-    orderIndex: number;
-    thumbnailUrl: string | null;
-  }>> {
+  ): Promise<
+    Array<{
+      url: string;
+      mediaType: 'IMAGE' | 'VIDEO';
+      publicId: string | null;
+      orderIndex: number;
+      thumbnailUrl: string | null;
+    }>
+  > {
     if (mediaList.length > 10) {
       throw new BadRequestException('Mỗi bài viết chỉ được đính kèm tối đa 10 hình ảnh/video');
     }
@@ -602,7 +612,9 @@ export class CommunityService {
         mediaType: item.mediaType === 'VIDEO' ? 'VIDEO' : 'IMAGE',
         publicId: item.publicId || asset.publicId,
         orderIndex: item.orderIndex ?? i,
-        thumbnailUrl: item.thumbnailUrl ?? (item.mediaType === 'VIDEO' ? item.url.replace(/\.[^/.]+$/, '.jpg') : null),
+        thumbnailUrl:
+          item.thumbnailUrl ??
+          (item.mediaType === 'VIDEO' ? item.url.replace(/\.[^/.]+$/, '.jpg') : null),
       });
     }
 
@@ -657,7 +669,10 @@ export class CommunityService {
   /**
    * Sao chép toàn bộ lịch trình từ một bài viết cộng đồng về tài khoản cá nhân.
    */
-  async clonePostTrip(postId: number, userId: number): Promise<{ clonedTripId: number; message: string }> {
+  async clonePostTrip(
+    postId: number,
+    userId: number,
+  ): Promise<{ clonedTripId: number; message: string }> {
     const post = await this.prisma.communityPost.findFirst({
       where: { id: postId, status: PostStatus.ACTIVE },
       include: {
@@ -690,9 +705,10 @@ export class CommunityService {
           title: originalTrip.title ? `${originalTrip.title} (Bản sao)` : 'Chuyến đi mới',
           description: originalTrip.description,
           startDate: new Date(),
-          endDate: originalTrip.days.length > 0
-            ? new Date(Date.now() + (originalTrip.days.length - 1) * 24 * 60 * 60 * 1000)
-            : new Date(),
+          endDate:
+            originalTrip.days.length > 0
+              ? new Date(Date.now() + (originalTrip.days.length - 1) * 24 * 60 * 60 * 1000)
+              : new Date(),
           numberOfPeople: originalTrip.numberOfPeople ?? 2,
           estimatedCost: originalTrip.estimatedCost,
           visibility: 'PRIVATE',

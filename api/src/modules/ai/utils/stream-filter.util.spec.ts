@@ -68,10 +68,7 @@ describe('StreamTextFilter - Bộ lọc Stream Buffer', () => {
 
   it('chặn thẻ đặc biệt :::place-card không để lọt ra ngoài chat thường', () => {
     const filter = new StreamTextFilter();
-    const chunks = [
-      'Gợi ý quán cafe đẹp:\n',
-      ':::place-card\nname: Túi Mơ To\n:::',
-    ];
+    const chunks = ['Gợi ý quán cafe đẹp:\n', ':::place-card\nname: Túi Mơ To\n:::'];
 
     let streamedDeltas = '';
     for (const chunk of chunks) {

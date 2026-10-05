@@ -14,7 +14,13 @@ import { PlacesModule } from '../places/places.module';
     forwardRef(() => PlacesModule), // Export PlacesService cho AiConversationService
   ],
   controllers: [AiTripsController, AiConversationsController],
-  providers: [AiTripPlannerService, AiConversationService, AiCleanupService, GroqService, AiRateLimiterService],
+  providers: [
+    AiTripPlannerService,
+    AiConversationService,
+    AiCleanupService,
+    GroqService,
+    AiRateLimiterService,
+  ],
   exports: [AiTripPlannerService, AiConversationService, GroqService, AiRateLimiterService],
 })
 export class AiModule {}

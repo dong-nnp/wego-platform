@@ -4,4 +4,6 @@ export const REGISTER_PLACEHOLDERS = {
   password: 'Tối thiểu 8 ký tự',
 };
 
-export default function RouteIgnore() { return null; }
+export default function RouteIgnore() {
+  return null;
+}

@@ -7,5 +7,6 @@ import { PaymentsService } from './payments.service';
 @Module({
   controllers: [PaymentsController],
   providers: [PaymentsService, PayosGateway],
+  exports: [PaymentsService],
 })
 export class PaymentsModule {}

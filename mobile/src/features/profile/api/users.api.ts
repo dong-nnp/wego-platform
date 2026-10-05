@@ -27,19 +27,14 @@ export const usersApi = {
   },
 
   getMyReviews(page = 1, limit = 10): Promise<MyReviewListResponse> {
-    return apiFetch<MyReviewListResponse>(
-      `/api/v1/users/me/reviews?page=${page}&limit=${limit}`,
-    );
+    return apiFetch<MyReviewListResponse>(`/api/v1/users/me/reviews?page=${page}&limit=${limit}`);
   },
 
   getMyActivities(limit = 5): Promise<RecentActivitiesResponse> {
-    return apiFetch<RecentActivitiesResponse>(
-      `/api/v1/users/me/activities?limit=${limit}`,
-    );
+    return apiFetch<RecentActivitiesResponse>(`/api/v1/users/me/activities?limit=${limit}`);
   },
 
   getTopDestination(): Promise<TopDestinationResponse> {
     return apiFetch<TopDestinationResponse>('/api/v1/users/me/top-destination');
   },
 };
-

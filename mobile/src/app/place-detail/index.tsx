@@ -82,7 +82,6 @@ function getPlaceHighlights(place: PlaceCacheItem): string[] {
   return tags.length > 0 ? tags : ['Điểm tham quan'];
 }
 
-
 function formatSpendingRange(range?: string | null): string | null {
   switch (range) {
     case 'UNDER_50K':
@@ -117,7 +116,12 @@ export default function PlaceDetailScreen() {
     expSources?: string;
   }>();
 
-  let expSourcesList: Array<{ title?: string; url?: string; isRecent?: boolean; publishedDate?: string }> = [];
+  let expSourcesList: Array<{
+    title?: string;
+    url?: string;
+    isRecent?: boolean;
+    publishedDate?: string;
+  }> = [];
   if (params.expSources) {
     try {
       expSourcesList = JSON.parse(params.expSources);
@@ -126,8 +130,7 @@ export default function PlaceDetailScreen() {
     }
   }
 
-  const googlePlaceId =
-    params.googlePlaceId || params.id || params.placeId || '';
+  const googlePlaceId = params.googlePlaceId || params.id || params.placeId || '';
 
   const { width: windowWidth } = useWindowDimensions();
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
@@ -161,9 +164,7 @@ export default function PlaceDetailScreen() {
       setIsBookmarked(Boolean(placeData.isFavorited));
       setReviews(reviewsData.data || []);
     } catch (err: any) {
-      setError(
-        err?.response?.data?.message || err?.message || 'Không thể tải thông tin địa điểm.'
-      );
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải thông tin địa điểm.');
     } finally {
       setLoading(false);
     }
@@ -175,7 +176,10 @@ export default function PlaceDetailScreen() {
 
   const extractCityOrProvince = (address?: string | null): string => {
     if (!address) return '';
-    const parts = address.split(',').map((p) => p.trim()).filter(Boolean);
+    const parts = address
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
     if (parts.length >= 2) {
       const last = parts[parts.length - 1].toLowerCase();
       if (last.includes('việt nam') || last.includes('vietnam')) {
@@ -249,9 +253,7 @@ export default function PlaceDetailScreen() {
         <View style={styles.errorContainer}>
           <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
           <Text style={styles.errorTitle}>Lỗi tải dữ liệu</Text>
-          <Text style={styles.errorSubtitle}>
-            {error || 'Không tìm thấy địa điểm này.'}
-          </Text>
+          <Text style={styles.errorSubtitle}>{error || 'Không tìm thấy địa điểm này.'}</Text>
           <Pressable style={styles.retryBtn} onPress={fetchDetail}>
             <Text style={styles.retryBtnText}>Thử lại</Text>
           </Pressable>
@@ -263,13 +265,10 @@ export default function PlaceDetailScreen() {
     );
   }
 
-  const dbPhotos = (place.photos || [])
-    .map((p: any) => p.url || p.photoUrl)
-    .filter(Boolean);
-  const candidatePhotos = [
-    ...(params.expPhotoUrl ? [params.expPhotoUrl] : []),
-    ...dbPhotos,
-  ].filter((url, index, self) => Boolean(url) && self.indexOf(url) === index);
+  const dbPhotos = (place.photos || []).map((p: any) => p.url || p.photoUrl).filter(Boolean);
+  const candidatePhotos = [...(params.expPhotoUrl ? [params.expPhotoUrl] : []), ...dbPhotos].filter(
+    (url, index, self) => Boolean(url) && self.indexOf(url) === index,
+  );
   const heroPhotoUrl = candidatePhotos[0] || null;
   const otherCandidatePhotos = candidatePhotos.slice(1);
 
@@ -492,7 +491,9 @@ export default function PlaceDetailScreen() {
               {/* Nguồn bài viết xác minh */}
               {expSourcesList.length > 0 && (
                 <View style={styles.expFeaturedSourcesWrap}>
-                  <Text style={styles.expFeaturedSourcesTitle}>Nguồn bài viết & thông báo cơ sở:</Text>
+                  <Text style={styles.expFeaturedSourcesTitle}>
+                    Nguồn bài viết & thông báo cơ sở:
+                  </Text>
                   {expSourcesList.map((src, idx) => (
                     <Pressable
                       key={idx}
@@ -538,13 +539,9 @@ export default function PlaceDetailScreen() {
             {place.phoneNumber ? (
               <Text style={styles.contactRow}>📞 {place.phoneNumber}</Text>
             ) : null}
-            {place.website ? (
-              <Text style={styles.contactRow}>🌐 {place.website}</Text>
-            ) : null}
+            {place.website ? <Text style={styles.contactRow}>🌐 {place.website}</Text> : null}
             <Pressable onPress={() => setShowMoreDesc(!showMoreDesc)}>
-              <Text style={styles.showMoreText}>
-                {showMoreDesc ? 'Thu gọn ▲' : 'Xem thêm ▼'}
-              </Text>
+              <Text style={styles.showMoreText}>{showMoreDesc ? 'Thu gọn ▲' : 'Xem thêm ▼'}</Text>
             </Pressable>
           </View>
 
@@ -555,7 +552,11 @@ export default function PlaceDetailScreen() {
                 <Text style={styles.sectionTitle}>Hình ảnh nổi bật ({gallery.length})</Text>
                 <Text style={styles.gallerySubHint}>Chạm để phóng to</Text>
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.galleryRow}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.galleryRow}
+              >
                 {gallery.map((img, idx) => (
                   <Pressable
                     key={idx}
@@ -621,14 +622,21 @@ export default function PlaceDetailScreen() {
                       </View>
                     </View>
                     {spending && (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginVertical: 3 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          marginVertical: 3,
+                        }}
+                      >
                         <Ionicons name="wallet-outline" size={12} color="#059669" />
                         <Text style={{ fontSize: 11, fontWeight: '600', color: '#059669' }}>
                           Chi tiêu: {spending}
                         </Text>
                       </View>
                     )}
-                    {(rev.comment || rev.content) ? (
+                    {rev.comment || rev.content ? (
                       <Text style={styles.reviewBody}>{rev.comment || rev.content}</Text>
                     ) : null}
                   </View>
@@ -672,10 +680,7 @@ export default function PlaceDetailScreen() {
                 {lightboxIndex + 1} / {candidatePhotos.length}
               </Text>
             </View>
-            <Pressable
-              style={styles.lightboxCloseBtn}
-              onPress={() => setLightboxVisible(false)}
-            >
+            <Pressable style={styles.lightboxCloseBtn} onPress={() => setLightboxVisible(false)}>
               <Ionicons name="close" size={24} color="#FFFFFF" />
             </Pressable>
           </SafeAreaView>

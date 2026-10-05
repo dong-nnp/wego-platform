@@ -1,7 +1,23 @@
-import { IsString, IsNotEmpty, IsNumber, Min, IsOptional, IsIn, IsDateString, IsInt } from 'class-validator';
+import {
+  IsString,
+  IsNotEmpty,
+  IsNumber,
+  Min,
+  IsOptional,
+  IsIn,
+  IsDateString,
+  IsInt,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
-export const EXPENSE_CATEGORIES = ['FOOD', 'TRANSPORT', 'LODGING', 'ACTIVITY', 'SHOPPING', 'OTHER'] as const;
+export const EXPENSE_CATEGORIES = [
+  'FOOD',
+  'TRANSPORT',
+  'LODGING',
+  'ACTIVITY',
+  'SHOPPING',
+  'OTHER',
+] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
 export class CreateExpenseDto {

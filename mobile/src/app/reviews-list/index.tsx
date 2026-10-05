@@ -111,9 +111,7 @@ export default function ReviewsListScreen() {
         setReviews(mapped);
       }
     } catch (err: any) {
-      setError(
-        err?.response?.data?.message || err?.message || 'Không thể tải danh sách đánh giá.'
-      );
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải danh sách đánh giá.');
     } finally {
       setLoading(false);
     }
@@ -177,10 +175,7 @@ export default function ReviewsListScreen() {
         )}
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Rating Summary Card */}
         <View style={styles.summaryCard}>
           <View style={styles.summaryLeft}>
@@ -227,9 +222,7 @@ export default function ReviewsListScreen() {
                 style={[styles.tabChip, active && styles.tabChipActive]}
                 onPress={() => setActiveTab(tab)}
               >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                  {tab}
-                </Text>
+                <Text style={[styles.tabText, active && styles.tabTextActive]}>{tab}</Text>
               </Pressable>
             );
           })}
@@ -319,7 +312,9 @@ export default function ReviewsListScreen() {
                     )}
                     <View style={styles.userInfo}>
                       {!review.place && (
-                        <Text style={styles.userName}>{review.user?.fullName || 'Người dùng WeGo'}</Text>
+                        <Text style={styles.userName}>
+                          {review.user?.fullName || 'Người dùng WeGo'}
+                        </Text>
                       )}
                       <Text style={styles.reviewDate}>
                         {new Date(review.createdAt).toLocaleDateString('vi-VN')}
@@ -342,9 +337,7 @@ export default function ReviewsListScreen() {
                   )}
 
                   {/* Comment */}
-                  {review.comment ? (
-                    <Text style={styles.reviewText}>{review.comment}</Text>
-                  ) : null}
+                  {review.comment ? <Text style={styles.reviewText}>{review.comment}</Text> : null}
 
                   {/* Grid of Images */}
                   {review.photos && review.photos.length > 0 && (

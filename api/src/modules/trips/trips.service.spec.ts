@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TripsService } from './trips.service';
@@ -230,7 +226,12 @@ describe('TripsService', () => {
         trip: { id: 10, userId: 1, status: TripStatus.PLANNING },
       });
       prisma.tripMember.findUnique.mockResolvedValue(null);
-      prisma.tripMember.create.mockResolvedValue({ id: 20, tripId: 10, userId: 2, status: TripMemberStatus.ACTIVE });
+      prisma.tripMember.create.mockResolvedValue({
+        id: 20,
+        tripId: 10,
+        userId: 2,
+        status: TripMemberStatus.ACTIVE,
+      });
       prisma.tripInvite.update.mockResolvedValue({});
 
       const res = await service.acceptInvite('valid-token', 2);
@@ -431,7 +432,7 @@ describe('TripsService', () => {
 
       expect(prisma.trip.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { userId: 1 },
+          where: { userId: 1, status: { not: TripStatus.GENERATION_FAILED } },
           skip: 0,
           take: 10,
         }),
@@ -460,6 +461,7 @@ describe('TripsService', () => {
             members: {
               some: { userId: 2, status: TripMemberStatus.ACTIVE },
             },
+            status: { not: TripStatus.GENERATION_FAILED },
           },
         }),
       );
@@ -480,6 +482,7 @@ describe('TripsService', () => {
               { userId: 1 },
               { members: { some: { userId: 1, status: TripMemberStatus.ACTIVE } } },
             ],
+            status: { not: TripStatus.GENERATION_FAILED },
           },
         }),
       );
@@ -490,17 +493,13 @@ describe('TripsService', () => {
     it('throws NotFoundException when trip does not exist', async () => {
       prisma.trip.findUnique.mockResolvedValue(null);
 
-      await expect(service.updateTrip(999, 1, { title: 'New' })).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(service.updateTrip(999, 1, { title: 'New' })).rejects.toThrow(NotFoundException);
     });
 
     it('throws ForbiddenException when user is not owner', async () => {
       prisma.trip.findUnique.mockResolvedValue({ id: 10, userId: 1 });
 
-      await expect(service.updateTrip(10, 2, { title: 'New' })).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(service.updateTrip(10, 2, { title: 'New' })).rejects.toThrow(ForbiddenException);
     });
 
     it('throws BadRequestException when endDate is before startDate', async () => {
@@ -723,5 +722,3 @@ describe('TripsService', () => {
     });
   });
 });
-
-

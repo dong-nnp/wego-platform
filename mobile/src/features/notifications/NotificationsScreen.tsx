@@ -55,8 +55,7 @@ function formatRelativeTime(dateString: string): string {
 }
 
 function mapToDisplay(item: NotificationItemResponse): DisplayNotification {
-  const isToday =
-    new Date(item.createdAt).toDateString() === new Date().toDateString();
+  const isToday = new Date(item.createdAt).toDateString() === new Date().toDateString();
 
   let category: 'invitation' | 'ai' | 'community' = 'ai';
   if (item.type === 'INVITE') {
@@ -191,17 +190,27 @@ export function NotificationsScreen() {
           <View style={styles.headingCopy}>
             <Text style={styles.heading}>Thông báo</Text>
             <Text style={styles.subheading}>
-              {unreadCount > 0 ? `Bạn có ${unreadCount} thông báo mới` : 'Bạn đã đọc tất cả thông báo'}
+              {unreadCount > 0
+                ? `Bạn có ${unreadCount} thông báo mới`
+                : 'Bạn đã đọc tất cả thông báo'}
             </Text>
           </View>
-          <Pressable accessibilityRole="button" disabled={unreadCount === 0} onPress={markAllAsRead}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={unreadCount === 0}
+            onPress={markAllAsRead}
+          >
             <Text style={[styles.markAll, unreadCount === 0 && styles.markAllDisabled]}>
               Đánh dấu tất cả là đã đọc
             </Text>
           </Pressable>
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+        >
           {notificationFilters.map((filter) => {
             const selected = activeFilter === filter.id;
             return (
@@ -212,7 +221,9 @@ export function NotificationsScreen() {
                 onPress={() => setActiveFilter(filter.id)}
                 style={[styles.filterChip, selected && styles.filterChipActive]}
               >
-                <Text style={[styles.filterText, selected && styles.filterTextActive]}>{filter.label}</Text>
+                <Text style={[styles.filterText, selected && styles.filterTextActive]}>
+                  {filter.label}
+                </Text>
               </Pressable>
             );
           })}
@@ -244,7 +255,8 @@ export function NotificationsScreen() {
                 <Ionicons name="notifications-off-outline" size={48} color="#CBD5E1" />
                 <Text style={styles.emptyTitle}>Chưa có thông báo nào</Text>
                 <Text style={styles.emptySubtitle}>
-                  Các thông báo về chuyến đi, cập nhật AI và tương tác từ cộng đồng sẽ hiển thị tại đây.
+                  Các thông báo về chuyến đi, cập nhật AI và tương tác từ cộng đồng sẽ hiển thị tại
+                  đây.
                 </Text>
               </View>
             )}
@@ -274,7 +286,12 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
             style={[styles.card, !item.unread && styles.cardRead]}
           >
             {item.avatarUrl ? (
-              <UserAvatar url={item.avatarUrl} name={item.title} size={40} style={styles.itemAvatar} />
+              <UserAvatar
+                url={item.avatarUrl}
+                name={item.title}
+                size={40}
+                style={styles.itemAvatar}
+              />
             ) : (
               <View
                 style={[
@@ -323,9 +340,7 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
               <Text style={[styles.cardTitle, item.unread && styles.cardTitleStrong]}>
                 {item.title}
               </Text>
-              {item.description ? (
-                <Text style={styles.description}>{item.description}</Text>
-              ) : null}
+              {item.description ? <Text style={styles.description}>{item.description}</Text> : null}
             </View>
             {item.unread && <View style={styles.unreadDot} />}
           </Pressable>
@@ -346,18 +361,41 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(248,249,255,0.96)',
   },
   topActions: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
-  headerAvatar: { width: 32, height: 32, borderRadius: 16, borderWidth: 2, borderColor: Colors.blue500 },
+  headerAvatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: Colors.blue500,
+  },
   avatarPlaceholder: { backgroundColor: '#0060A9', alignItems: 'center', justifyContent: 'center' },
   avatarLetter: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  content: { paddingHorizontal: 20, paddingTop: Spacing.md, paddingBottom: Spacing.xxl, gap: Spacing.lg },
-  headingRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: Spacing.md },
+  content: {
+    paddingHorizontal: 20,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.xxl,
+    gap: Spacing.lg,
+  },
+  headingRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
   headingCopy: { flexShrink: 0 },
   heading: { fontSize: 24, lineHeight: 32, fontWeight: '800', color: '#191C1E' },
   subheading: { fontSize: FontSize.xs, lineHeight: 16, fontWeight: '600', color: '#414751' },
   markAll: { maxWidth: 150, textAlign: 'right', fontSize: 13, lineHeight: 18, color: '#004881' },
   markAllDisabled: { opacity: 0.4 },
   filterRow: { gap: Spacing.sm, paddingRight: Spacing.lg },
-  filterChip: { minHeight: 36, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center', borderRadius: 18, backgroundColor: '#E6E8EA' },
+  filterChip: {
+    minHeight: 36,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 18,
+    backgroundColor: '#E6E8EA',
+  },
   filterChipActive: { backgroundColor: Colors.blue500 },
   filterText: { fontSize: 14, color: '#414751' },
   filterTextActive: { color: Colors.white },
@@ -393,13 +431,29 @@ const styles = StyleSheet.create({
   },
   cardBody: { flex: 1, gap: 4 },
   cardMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  categoryLabel: { fontSize: 11, fontWeight: '700', color: Colors.blue600, textTransform: 'uppercase' },
+  categoryLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.blue600,
+    textTransform: 'uppercase',
+  },
   time: { fontSize: 12, color: '#64748B' },
   cardTitle: { fontSize: 14, fontWeight: '600', color: '#0F172A', lineHeight: 20 },
   cardTitleStrong: { fontWeight: '700', color: '#0F172A' },
   description: { fontSize: 13, color: '#475569', lineHeight: 18 },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.blue600, marginTop: 6 },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.blue600,
+    marginTop: 6,
+  },
   emptyContainer: { alignItems: 'center', paddingVertical: Spacing.xxl, gap: Spacing.sm },
   emptyTitle: { fontSize: FontSize.base, fontWeight: '700', color: '#64748B' },
-  emptySubtitle: { fontSize: FontSize.xs, color: '#94A3B8', textAlign: 'center', paddingHorizontal: Spacing.xl },
+  emptySubtitle: {
+    fontSize: FontSize.xs,
+    color: '#94A3B8',
+    textAlign: 'center',
+    paddingHorizontal: Spacing.xl,
+  },
 });

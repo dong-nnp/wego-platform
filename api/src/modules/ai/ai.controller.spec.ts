@@ -156,9 +156,7 @@ describe('AiTripsController - Credit & Ownership Guard', () => {
         status: 'DRAFT',
       });
 
-      await expect(controller.deletePlace(mockUser, 10, 5)).rejects.toThrow(
-        ForbiddenException,
-      );
+      await expect(controller.deletePlace(mockUser, 10, 5)).rejects.toThrow(ForbiddenException);
     });
 
     it('should reject reorderPlace if caller is not trip owner', async () => {

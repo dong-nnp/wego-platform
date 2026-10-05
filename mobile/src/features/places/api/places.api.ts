@@ -11,12 +11,10 @@ import type {
 export const placesApi = {
   async searchPlaces(
     queryOrParams: string | PlaceSearchParams,
-    limit = 10
+    limit = 10,
   ): Promise<PlaceSearchResultItem[]> {
     const params: PlaceSearchParams =
-      typeof queryOrParams === 'string'
-        ? { q: queryOrParams, limit }
-        : queryOrParams;
+      typeof queryOrParams === 'string' ? { q: queryOrParams, limit } : queryOrParams;
 
     const queryParts = new URLSearchParams();
     if (params.q?.trim()) queryParts.set('q', params.q.trim());
@@ -35,22 +33,14 @@ export const placesApi = {
     if (params.tags) queryParts.set('tags', params.tags);
     if (params.sort) queryParts.set('sort', params.sort);
 
-    const res = await apiFetch<any>(
-      `/api/v1/places/search?${queryParts.toString()}`,
-      undefined,
-      { skipAuth: true }
-    );
-    const rawList: any[] = Array.isArray(res)
-      ? res
-      : Array.isArray(res?.data)
-        ? res.data
-        : [];
+    const res = await apiFetch<any>(`/api/v1/places/search?${queryParts.toString()}`, undefined, {
+      skipAuth: true,
+    });
+    const rawList: any[] = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
 
     return rawList.map((item) => {
       const primaryUrl =
-        item.primaryPhoto?.url ||
-        item.photos?.[0]?.photoUrl ||
-        item.photos?.[0]?.url;
+        item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || item.photos?.[0]?.url;
 
       return {
         ...item,
@@ -75,7 +65,7 @@ export const placesApi = {
     const data = await apiFetch<any>(
       `/api/v1/places/${encodeURIComponent(googlePlaceId)}`,
       undefined,
-      { skipAuth: false }
+      { skipAuth: false },
     );
     return {
       ...data,
@@ -91,7 +81,7 @@ export const placesApi = {
     const res = await apiFetch<any>(
       `/api/v1/places/${encodeURIComponent(googlePlaceId)}/photos`,
       undefined,
-      { skipAuth: true }
+      { skipAuth: true },
     );
     const list = Array.isArray(res) ? res : Array.isArray(res?.data) ? res.data : [];
     return list.map((p: any) => ({
@@ -111,7 +101,7 @@ export const placesApi = {
 
   getMyFavorites(page = 1, limit = 10): Promise<FavoritePlacesResponse> {
     return apiFetch<FavoritePlacesResponse>(
-      `/api/v1/users/me/favorites?page=${page}&limit=${limit}`
+      `/api/v1/users/me/favorites?page=${page}&limit=${limit}`,
     );
   },
 
@@ -135,11 +125,9 @@ export const placesApi = {
     if (category && category !== 'all') params.set('category', category);
     params.set('limit', String(limit));
 
-    return apiFetch<DiscoveryResponse>(
-      `/api/v1/places/discovery?${params.toString()}`,
-      undefined,
-      { skipAuth: true },
-    );
+    return apiFetch<DiscoveryResponse>(`/api/v1/places/discovery?${params.toString()}`, undefined, {
+      skipAuth: true,
+    });
   },
 
   async getExperiences(options?: {
@@ -161,4 +149,3 @@ export const placesApi = {
     );
   },
 };
-

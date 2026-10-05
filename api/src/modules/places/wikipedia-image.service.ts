@@ -113,19 +113,16 @@ export class WikipediaImageService {
    */
   private async searchTitle(query: string): Promise<string | null> {
     try {
-      const res = await axios.get<[string, string[]]>(
-        'https://vi.wikipedia.org/w/api.php',
-        {
-          params: {
-            action: 'opensearch',
-            search: query,
-            limit: 5,
-            format: 'json',
-          },
-          headers: { 'User-Agent': 'WeGo/1.0 (wego-platform; contact: dev@wego.vn)' },
-          timeout: 5000,
+      const res = await axios.get<[string, string[]]>('https://vi.wikipedia.org/w/api.php', {
+        params: {
+          action: 'opensearch',
+          search: query,
+          limit: 5,
+          format: 'json',
         },
-      );
+        headers: { 'User-Agent': 'WeGo/1.0 (wego-platform; contact: dev@wego.vn)' },
+        timeout: 5000,
+      });
 
       const titles = res.data?.[1] || [];
       const excludeKeywords = [
@@ -171,9 +168,3 @@ export class WikipediaImageService {
   }
 }
 
-/** Shape trả về từ Wikipedia REST API page/summary */
-interface WikipediaSummaryResponse {
-  title: string;
-  thumbnail?: { source: string; width: number; height: number };
-  originalimage?: { source: string; width: number; height: number };
-}

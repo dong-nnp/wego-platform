@@ -14,16 +14,9 @@ function TabIcon({ name, nameActive, label, focused }: TabIconProps) {
   const iconColor = focused ? '#0060A9' : '#414751';
   return (
     <View style={[styles.tabItem, focused && styles.tabItemActive]}>
-      <Ionicons
-        name={focused ? nameActive : name}
-        size={22}
-        color={iconColor}
-      />
+      <Ionicons name={focused ? nameActive : name} size={22} color={iconColor} />
       <Text
-        style={[
-          styles.tabLabel,
-          { color: iconColor, fontWeight: focused ? '700' : '500' },
-        ]}
+        style={[styles.tabLabel, { color: iconColor, fontWeight: focused ? '700' : '500' }]}
         numberOfLines={1}
       >
         {label}
@@ -69,12 +62,7 @@ export default function MainLayout() {
         name="search/index"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon
-              name="search-outline"
-              nameActive="search"
-              label="Tìm kiếm"
-              focused={focused}
-            />
+            <TabIcon name="search-outline" nameActive="search" label="Tìm kiếm" focused={focused} />
           ),
         }}
       />
@@ -89,12 +77,7 @@ export default function MainLayout() {
         name="trip/index"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon
-              name="map-outline"
-              nameActive="map"
-              label="Chuyến đi"
-              focused={focused}
-            />
+            <TabIcon name="map-outline" nameActive="map" label="Chuyến đi" focused={focused} />
           ),
         }}
       />
@@ -129,12 +112,7 @@ export default function MainLayout() {
         name="profile"
         options={{
           tabBarIcon: ({ focused }) => (
-            <TabIcon
-              name="person-outline"
-              nameActive="person"
-              label="Cá nhân"
-              focused={focused}
-            />
+            <TabIcon name="person-outline" nameActive="person" label="Cá nhân" focused={focused} />
           ),
         }}
       />

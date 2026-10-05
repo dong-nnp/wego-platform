@@ -141,8 +141,18 @@ describe('Giai đoạn 1 - Kiểm thử chặt chẽ các tình huống theo yê
 
     it('Hoàn toàn không có ID: Có nhiều chi nhánh cùng tên không phân biệt được -> isVerified=false', () => {
       const branchesWhitelist = [
-        { id: 301, googlePlaceId: 'b1', name: 'The Coffee House', formattedAddress: '15 Nguyễn Thị Minh Khai, Đà Lạt' },
-        { id: 302, googlePlaceId: 'b2', name: 'The Coffee House', formattedAddress: '24 Phan Đình Phùng, Đà Lạt' },
+        {
+          id: 301,
+          googlePlaceId: 'b1',
+          name: 'The Coffee House',
+          formattedAddress: '15 Nguyễn Thị Minh Khai, Đà Lạt',
+        },
+        {
+          id: 302,
+          googlePlaceId: 'b2',
+          name: 'The Coffee House',
+          formattedAddress: '24 Phan Đình Phùng, Đà Lạt',
+        },
       ];
 
       const ambiguousInput = {
@@ -241,14 +251,23 @@ describe('Giai đoạn 1 - Kiểm thử chặt chẽ các tình huống theo yê
       // Người dùng quay lại bấm "Áp dụng" trên đề xuất cũ (mang baseDayVersion = 0)
       const applyOldProposal = async () => {
         const pDay = proposal.days[0];
-        const occResult = await executeConditionalOccUpdate(mockDb, 10, pDay.baseDayVersion, 'Áp dụng đề xuất cũ');
+        const occResult = await executeConditionalOccUpdate(
+          mockDb,
+          10,
+          pDay.baseDayVersion,
+          'Áp dụng đề xuất cũ',
+        );
         if (occResult.count === 0) {
-          throw new ConflictException(`Ngày ${pDay.dayNumber} đã bị chỉnh sửa hoặc cập nhật bởi thao tác khác.`);
+          throw new ConflictException(
+            `Ngày ${pDay.dayNumber} đã bị chỉnh sửa hoặc cập nhật bởi thao tác khác.`,
+          );
         }
       };
 
       await expect(applyOldProposal()).rejects.toThrow(ConflictException);
-      await expect(applyOldProposal()).rejects.toThrow('Ngày 1 đã bị chỉnh sửa hoặc cập nhật bởi thao tác khác');
+      await expect(applyOldProposal()).rejects.toThrow(
+        'Ngày 1 đã bị chỉnh sửa hoặc cập nhật bởi thao tác khác',
+      );
     });
 
     it('Ngày đã bị xóa: Phải báo lỗi ConflictException yêu cầu tạo lại đề xuất', async () => {
@@ -276,7 +295,9 @@ describe('Giai đoạn 1 - Kiểm thử chặt chẽ các tình huống theo yê
       };
 
       expect(apply).toThrow(ConflictException);
-      expect(apply).toThrow('Ngày 2 không còn tồn tại trong chuyến đi (có thể đã bị xóa bởi thao tác khác)');
+      expect(apply).toThrow(
+        'Ngày 2 không còn tồn tại trong chuyến đi (có thể đã bị xóa bởi thao tác khác)',
+      );
     });
 
     it('Đề xuất thiếu thông tin phiên bản (baseDayVersion undefined/null): Phải ném ConflictException, không được bỏ qua', () => {
@@ -346,7 +367,12 @@ describe('Giai đoạn 1 - Kiểm thử chặt chẽ các tình huống theo yê
             title: 'Ngày 1: Khám phá Trung tâm',
             dayStartTime: '2027-01-01T08:00:00+07:00',
             places: [
-              { orderIndex: 0, placeName: 'Bánh Mì Xíu Mại Ri 79', startTime: '08:00', duration: 45 },
+              {
+                orderIndex: 0,
+                placeName: 'Bánh Mì Xíu Mại Ri 79',
+                startTime: '08:00',
+                duration: 45,
+              },
               { orderIndex: 1, placeName: 'Dinh 3 Bảo Đại', startTime: '09:05', duration: 90 },
               { orderIndex: 2, placeName: 'Lẩu Gà Lá É Tao Ngộ', startTime: '11:00', duration: 75 },
             ],
@@ -362,7 +388,14 @@ describe('Giai đoạn 1 - Kiểm thử chặt chẽ các tình huống theo yê
         expect(match).not.toBeNull();
         const h = parseInt(match![1], 10);
         const m = parseInt(match![2], 10);
-        const arrivalTime = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), h, m, 0);
+        const arrivalTime = new Date(
+          baseDate.getFullYear(),
+          baseDate.getMonth(),
+          baseDate.getDate(),
+          h,
+          m,
+          0,
+        );
 
         appliedPlaces.push({
           orderIndex: p.orderIndex,
@@ -387,7 +420,13 @@ describe('Giai đoạn 1 - Kiểm thử chặt chẽ các tình huống theo yê
   describe('Tình huống: Địa điểm chưa có review WEGO không xuất hiện sao Google', () => {
     it('chỉ dùng wegoRating từ bảng PlaceReview, không gán googleRating thành rating WEGO', () => {
       const realPlaces = [
-        { id: 1, googlePlaceId: 'gp1', name: 'Quán Mới', googleRating: '4.9', formattedAddress: 'Đà Lạt' },
+        {
+          id: 1,
+          googlePlaceId: 'gp1',
+          name: 'Quán Mới',
+          googleRating: '4.9',
+          formattedAddress: 'Đà Lạt',
+        },
       ];
 
       const reviewsData: any[] = [];

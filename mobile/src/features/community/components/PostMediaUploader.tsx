@@ -93,14 +93,20 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
 
   const handlePickMedia = async () => {
     if (mediaItems.length >= maxTotal) {
-      Alert.alert('Giới hạn media', `Bạn chỉ có thể đính kèm tối đa ${maxTotal} hình ảnh/video cho mỗi bài viết.`);
+      Alert.alert(
+        'Giới hạn media',
+        `Bạn chỉ có thể đính kèm tối đa ${maxTotal} hình ảnh/video cho mỗi bài viết.`,
+      );
       return;
     }
 
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Cần quyền truy cập', 'Vui lòng cấp quyền truy cập thư viện ảnh/video để đăng media.');
+        Alert.alert(
+          'Cần quyền truy cập',
+          'Vui lòng cấp quyền truy cập thư viện ảnh/video để đăng media.',
+        );
         return;
       }
 
@@ -123,7 +129,10 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
         const isVideo = asset.type === 'video';
         if (isVideo) {
           if (currentVideoCount + addedVideos >= maxVideos) {
-            Alert.alert('Giới hạn video', `Mỗi bài viết chỉ được đính kèm tối đa ${maxVideos} video.`);
+            Alert.alert(
+              'Giới hạn video',
+              `Mỗi bài viết chỉ được đính kèm tối đa ${maxVideos} video.`,
+            );
             continue;
           }
           addedVideos++;
@@ -166,14 +175,10 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   };
 
   const handleShowError = (item: LocalMediaItem) => {
-    Alert.alert(
-      'Lỗi tải media',
-      item.error || 'Đã có lỗi xảy ra khi tải tập tin này lên.',
-      [
-        { text: 'Đóng', style: 'cancel' },
-        { text: 'Thử lại ngay', onPress: () => handleRetry(item) },
-      ],
-    );
+    Alert.alert('Lỗi tải media', item.error || 'Đã có lỗi xảy ra khi tải tập tin này lên.', [
+      { text: 'Đóng', style: 'cancel' },
+      { text: 'Thử lại ngay', onPress: () => handleRetry(item) },
+    ]);
   };
 
   const handleRemove = (itemId: string) => {

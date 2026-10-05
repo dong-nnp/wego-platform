@@ -81,7 +81,10 @@ export function DayPlanDetailModal({
           {option.places.map((place, idx) => (
             <Pressable
               key={idx}
-              style={({ pressed }) => [styles.placeCard, pressed && onPlacePress && { opacity: 0.85 }]}
+              style={({ pressed }) => [
+                styles.placeCard,
+                pressed && onPlacePress && { opacity: 0.85 },
+              ]}
               onPress={() => onPlacePress?.(place)}
               disabled={!onPlacePress}
             >
@@ -176,8 +179,8 @@ export function DayPlanDetailModal({
             {isApplied
               ? 'Phương án này đã được áp dụng vào lịch trình chuyến đi của bạn.'
               : isExpired
-              ? 'Phương án này đã hết hiệu lực. Muốn thử phương án mới, vui lòng chat yêu cầu mới.'
-              : `Áp dụng sẽ thay thế toàn bộ lịch trình Ngày ${option.dayNumber} và trừ 1 lượt sửa AI.`}
+                ? 'Phương án này đã hết hiệu lực. Muốn thử phương án mới, vui lòng chat yêu cầu mới.'
+                : `Áp dụng sẽ thay thế toàn bộ lịch trình Ngày ${option.dayNumber} và trừ 1 lượt sửa AI.`}
           </Text>
 
           <Pressable

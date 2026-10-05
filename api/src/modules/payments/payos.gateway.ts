@@ -3,11 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 
 import type { AppConfig } from '../../config/configuration';
-import type {
-  PayosCreatePaymentInput,
-  PayosPaymentLink,
-  PayosWebhookBody,
-} from './payos.types';
+import type { PayosCreatePaymentInput, PayosPaymentLink, PayosWebhookBody } from './payos.types';
 
 interface PayosEnvelope<T> {
   code: string;

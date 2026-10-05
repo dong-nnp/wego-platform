@@ -106,10 +106,7 @@ export class CommunityController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Clone/copy a community trip into current user personal trips' })
-  clonePostTrip(
-    @Param('id', ParseIntPipe) id: number,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
+  clonePostTrip(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser) {
     return this.communityService.clonePostTrip(id, user.id);
   }
 

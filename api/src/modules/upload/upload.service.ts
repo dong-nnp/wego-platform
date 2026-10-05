@@ -93,7 +93,7 @@ export class UploadService {
       }
 
       const uploaded = await this.uploadVideoToCloudinary(file.buffer, purpose);
-      
+
       // Kiểm tra thời lượng video (nếu Cloudinary trả về duration)
       if (uploaded.duration && uploaded.duration > 65) {
         await this.destroyQuietly(uploaded.public_id, 'video');
@@ -170,7 +170,10 @@ export class UploadService {
     });
   }
 
-  private uploadVideoToCloudinary(buffer: Buffer, purpose: UploadPurpose): Promise<UploadApiResponse> {
+  private uploadVideoToCloudinary(
+    buffer: Buffer,
+    purpose: UploadPurpose,
+  ): Promise<UploadApiResponse> {
     const root = this.config.get<string>('cloudinary.uploadFolder') ?? 'wego';
 
     return new Promise((resolve, reject) => {
@@ -203,7 +206,10 @@ export class UploadService {
     });
   }
 
-  private async destroyQuietly(publicId: string, resourceType: 'image' | 'video' = 'image'): Promise<void> {
+  private async destroyQuietly(
+    publicId: string,
+    resourceType: 'image' | 'video' = 'image',
+  ): Promise<void> {
     try {
       await this.cloudinary.uploader.destroy(publicId, {
         resource_type: resourceType,

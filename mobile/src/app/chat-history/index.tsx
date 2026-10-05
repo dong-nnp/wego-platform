@@ -92,7 +92,7 @@ export default function ChatHistoryScreen() {
             }
           },
         },
-      ]
+      ],
     );
   };
 
@@ -136,12 +136,7 @@ export default function ChatHistoryScreen() {
       >
         {/* Search Bar */}
         <View style={styles.searchBar}>
-          <Ionicons
-            name="search-outline"
-            size={18}
-            color="#94A3B8"
-            style={styles.searchIcon}
-          />
+          <Ionicons name="search-outline" size={18} color="#94A3B8" style={styles.searchIcon} />
           <TextInput
             style={styles.searchInput}
             placeholder="Tìm kiếm cuộc trò chuyện..."
@@ -169,18 +164,11 @@ export default function ChatHistoryScreen() {
             </View>
           ) : filteredItems.length === 0 ? (
             <View style={styles.emptyContainer}>
-              <Ionicons
-                name="chatbox-ellipses-outline"
-                size={48}
-                color="#CBD5E1"
-              />
+              <Ionicons name="chatbox-ellipses-outline" size={48} color="#CBD5E1" />
               <Text style={styles.emptyText}>
                 {searchQuery ? 'Không tìm thấy cuộc trò chuyện nào' : 'Chưa có cuộc trò chuyện nào'}
               </Text>
-              <Pressable
-                style={styles.startChatBtn}
-                onPress={() => router.push('/chat' as any)}
-              >
+              <Pressable style={styles.startChatBtn} onPress={() => router.push('/chat' as any)}>
                 <Text style={styles.startChatBtnText}>Bắt đầu chat với AI</Text>
               </Pressable>
             </View>
@@ -235,13 +223,8 @@ export default function ChatHistoryScreen() {
         {/* AI Promo Banner */}
         <View style={styles.promoBanner}>
           <Text style={styles.promoSubtitle}>TRẢI NGHIỆM AI MỚI</Text>
-          <Text style={styles.promoTitle}>
-            Lên kế hoạch với{'\n'}AI thế hệ mới
-          </Text>
-          <Pressable
-            style={styles.promoBtn}
-            onPress={() => router.push('/chat' as any)}
-          >
+          <Text style={styles.promoTitle}>Lên kế hoạch với{'\n'}AI thế hệ mới</Text>
+          <Pressable style={styles.promoBtn} onPress={() => router.push('/chat' as any)}>
             <Text style={styles.promoBtnText}>Thử ngay</Text>
           </Pressable>
         </View>
@@ -249,10 +232,7 @@ export default function ChatHistoryScreen() {
 
       {/* Nút quay lại trang chat trước đó ở dưới cùng */}
       <View style={styles.bottomBarContainer}>
-        <Pressable
-          style={styles.backToChatBtn}
-          onPress={handleBackToChat}
-        >
+        <Pressable style={styles.backToChatBtn} onPress={handleBackToChat}>
           <LinearGradient
             colors={['#004481', '#0060A9', '#0284C7']}
             start={{ x: 0, y: 0 }}

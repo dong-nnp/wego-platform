@@ -10,17 +10,20 @@ export const INITIAL_SELECTED_PLACES: SelectedPlace[] = [
   {
     id: '1',
     name: 'Đà Lạt',
-    image: 'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=500&auto=format&fit=crop',
+    image:
+      'https://images.unsplash.com/photo-1583258292688-d0213df4a3a8?w=500&auto=format&fit=crop',
   },
   {
     id: '2',
     name: 'Ninh Thuận',
-    image: 'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?w=500&auto=format&fit=crop',
+    image:
+      'https://images.unsplash.com/photo-1596401057633-54a8fe8ef647?w=500&auto=format&fit=crop',
   },
   {
     id: '3',
     name: 'Vũng Tàu',
-    image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
+    image:
+      'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500&auto=format&fit=crop',
   },
 ];
 
@@ -32,12 +35,42 @@ export interface TravelNeed {
 }
 
 export const TRAVEL_NEEDS: TravelNeed[] = [
-  { id: 'sightseeing', label: 'Tham quan', sublabel: 'Danh thắng, điểm nổi bật', icon: 'eye-outline' },
-  { id: 'dining', label: 'Ẩm thực', sublabel: 'Đặc sản, quán địa phương', icon: 'restaurant-outline' },
-  { id: 'photography', label: 'Chụp ảnh', sublabel: 'View đẹp, điểm check-in', icon: 'camera-outline' },
-  { id: 'relaxation', label: 'Thư giãn', sublabel: 'Cafe yên tĩnh, ngắm cảnh', icon: 'cafe-outline' },
-  { id: 'experience', label: 'Trải nghiệm', sublabel: 'Vui chơi, workshop, khám phá', icon: 'sparkles-outline' },
-  { id: 'culture', label: 'Văn hóa', sublabel: 'Bảo tàng, di tích, làng nghề', icon: 'business-outline' },
+  {
+    id: 'sightseeing',
+    label: 'Tham quan',
+    sublabel: 'Danh thắng, điểm nổi bật',
+    icon: 'eye-outline',
+  },
+  {
+    id: 'dining',
+    label: 'Ẩm thực',
+    sublabel: 'Đặc sản, quán địa phương',
+    icon: 'restaurant-outline',
+  },
+  {
+    id: 'photography',
+    label: 'Chụp ảnh',
+    sublabel: 'View đẹp, điểm check-in',
+    icon: 'camera-outline',
+  },
+  {
+    id: 'relaxation',
+    label: 'Thư giãn',
+    sublabel: 'Cafe yên tĩnh, ngắm cảnh',
+    icon: 'cafe-outline',
+  },
+  {
+    id: 'experience',
+    label: 'Trải nghiệm',
+    sublabel: 'Vui chơi, workshop, khám phá',
+    icon: 'sparkles-outline',
+  },
+  {
+    id: 'culture',
+    label: 'Văn hóa',
+    sublabel: 'Bảo tàng, di tích, làng nghề',
+    icon: 'business-outline',
+  },
 ];
 
 export interface TravelCompanion {

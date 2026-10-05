@@ -3,22 +3,37 @@ import { Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export class GetExperiencesQueryDto {
-  @ApiPropertyOptional({ description: 'Lọc theo thành phố (ví dụ: Hồ Chí Minh, Hà Nội, Đà Nẵng, Đà Lạt)', example: 'Hồ Chí Minh' })
+  @ApiPropertyOptional({
+    description: 'Lọc theo thành phố (ví dụ: Hồ Chí Minh, Hà Nội, Đà Nẵng, Đà Lạt)',
+    example: 'Hồ Chí Minh',
+  })
   @IsOptional()
   @IsString()
   city?: string;
 
-  @ApiPropertyOptional({ description: 'Lọc theo danh mục: food, drink, dessert, workshop, craft, art, sport, photobooth, all', example: 'food' })
+  @ApiPropertyOptional({
+    description:
+      'Lọc theo danh mục: food, drink, dessert, workshop, craft, art, sport, photobooth, all',
+    example: 'food',
+  })
   @IsOptional()
   @IsString()
   category?: string;
 
-  @ApiPropertyOptional({ description: 'Tab chính: food (Ăn gì) | play (Chơi đâu) | all (Tất cả)', example: 'food' })
+  @ApiPropertyOptional({
+    description: 'Tab chính: food (Ăn gì) | play (Chơi đâu) | all (Tất cả)',
+    example: 'food',
+  })
   @IsOptional()
   @IsString()
   tab?: 'food' | 'play' | 'all';
 
-  @ApiPropertyOptional({ description: 'Số lượng kết quả tối đa', default: 30, minimum: 1, maximum: 50 })
+  @ApiPropertyOptional({
+    description: 'Số lượng kết quả tối đa',
+    default: 30,
+    minimum: 1,
+    maximum: 50,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()

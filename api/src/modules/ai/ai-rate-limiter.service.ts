@@ -75,7 +75,9 @@ export class AiRateLimiterService implements OnModuleDestroy {
     const dailyCount = this.userDailyCounts.get(todayKey) || 0;
 
     if (dailyCount >= this.DAILY_MAX_REQUESTS) {
-      this.logger.warn(`[RateLimit] User ${userId} vượt daily limit (${this.DAILY_MAX_REQUESTS} req / ngày)`);
+      this.logger.warn(
+        `[RateLimit] User ${userId} vượt daily limit (${this.DAILY_MAX_REQUESTS} req / ngày)`,
+      );
       throw new HttpException(
         {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,

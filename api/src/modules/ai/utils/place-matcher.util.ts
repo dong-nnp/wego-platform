@@ -17,8 +17,8 @@ export interface AiPlaceInput {
   activityTitle?: string | null;
   aiPlaceName?: string | null;
   aiDescription?: string | null;
-  placeCacheId?: any;
-  googlePlaceId?: any;
+  placeCacheId?: unknown;
+  googlePlaceId?: unknown;
 }
 
 export interface MatchResult {
@@ -34,7 +34,11 @@ export interface MatchResult {
  * Phân tích và kiểm tra định dạng ID nguyên (placeCacheId).
  * Tránh trường hợp truyền "abc", "NaN", số âm, float bị parse thành NaN rồi hiểu nhầm là không có ID.
  */
-export function parseSafePlaceCacheId(raw: any): { isProvided: boolean; isValid: boolean; id: number | null } {
+export function parseSafePlaceCacheId(raw: unknown): {
+  isProvided: boolean;
+  isValid: boolean;
+  id: number | null;
+} {
   if (raw === undefined || raw === null || raw === '') {
     return { isProvided: false, isValid: false, id: null };
   }
@@ -63,7 +67,11 @@ export function parseSafePlaceCacheId(raw: any): { isProvided: boolean; isValid:
 /**
  * Phân tích và kiểm tra định dạng googlePlaceId.
  */
-export function parseSafeGooglePlaceId(raw: any): { isProvided: boolean; isValid: boolean; id: string | null } {
+export function parseSafeGooglePlaceId(raw: unknown): {
+  isProvided: boolean;
+  isValid: boolean;
+  id: string | null;
+} {
   if (raw === undefined || raw === null) {
     return { isProvided: false, isValid: false, id: null };
   }

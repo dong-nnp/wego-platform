@@ -44,10 +44,7 @@ export class ReviewsController {
   @ApiOperation({ summary: 'Lấy danh sách đánh giá của địa điểm (Công khai)' })
   @ApiOkResponse({ description: 'Danh sách đánh giá phân trang' })
   @ApiNotFoundResponse({ description: 'Địa điểm không tồn tại' })
-  getReviews(
-    @Param('googlePlaceId') googlePlaceId: string,
-    @Query() query: GetReviewsQueryDto,
-  ) {
+  getReviews(@Param('googlePlaceId') googlePlaceId: string, @Query() query: GetReviewsQueryDto) {
     return this.reviewsService.getReviews(googlePlaceId, query.page, query.limit);
   }
 

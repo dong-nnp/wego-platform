@@ -75,8 +75,10 @@ export class GroqService {
 
   constructor(private readonly config: ConfigService<AppConfig>) {
     this.apiKey = this.config.get('groq', { infer: true })?.apiKey ?? '';
-    this.defaultModel = this.config.get('groq', { infer: true })?.model ?? 'openai/gpt-oss-120b';
-    this.baseUrl = this.config.get('groq', { infer: true })?.baseUrl ?? 'https://api.groq.com/openai/v1';
+    this.defaultModel =
+      this.config.get('groq', { infer: true })?.model ?? 'openai/gpt-oss-120b';
+    this.baseUrl =
+      this.config.get('groq', { infer: true })?.baseUrl ?? 'https://api.groq.com/openai/v1';
   }
 
   /**
@@ -141,7 +143,9 @@ export class GroqService {
       cacheKey = this.computeCacheKey(messages, { model, temperature, jsonMode });
       const cached = this.responseCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
-        this.logger.debug(`[Groq In-Memory Cache Hit] Phản hồi trong 0ms (key=${cacheKey.slice(0, 8)}...)`);
+        this.logger.debug(
+          `[Groq In-Memory Cache Hit] Phản hồi trong 0ms (key=${cacheKey.slice(0, 8)}...)`,
+        );
         return {
           ...cached.response,
           responseTimeMs: 0,
@@ -175,7 +179,9 @@ export class GroqService {
     abortSignal?: AbortSignal,
   ): AsyncGenerator<string, void, unknown> {
     if (!this.apiKey) {
-      throw new ServiceUnavailableException('GROQ_API_KEY chưa được cấu hình. Thêm vào file api/.env.');
+      throw new ServiceUnavailableException(
+        'GROQ_API_KEY chưa được cấu hình. Thêm vào file api/.env.',
+      );
     }
 
     const model = options?.model ?? this.defaultModel;
@@ -190,19 +196,15 @@ export class GroqService {
       stream: true,
     };
 
-    const res = await axios.post(
-      `${this.baseUrl}/chat/completions`,
-      body,
-      {
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json',
-        },
-        responseType: 'stream',
-        signal: abortSignal,
-        timeout: this.TIMEOUT_MS,
+    const res = await axios.post(`${this.baseUrl}/chat/completions`, body, {
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
       },
-    );
+      responseType: 'stream',
+      signal: abortSignal,
+      timeout: this.TIMEOUT_MS,
+    });
 
     let buffer = '';
     for await (const chunk of res.data) {
@@ -283,17 +285,13 @@ export class GroqService {
         body['response_format'] = { type: 'json_object' };
       }
 
-      const res = await axios.post<GroqApiResponse>(
-        `${this.baseUrl}/chat/completions`,
-        body,
-        {
-          headers: {
-            Authorization: `Bearer ${this.apiKey}`,
-            'Content-Type': 'application/json',
-          },
-          timeout: this.TIMEOUT_MS,
+      const res = await axios.post<GroqApiResponse>(`${this.baseUrl}/chat/completions`, body, {
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
         },
-      );
+        timeout: this.TIMEOUT_MS,
+      });
 
       const responseTimeMs = Date.now() - startTime;
       const choice = res.data.choices[0];
@@ -307,7 +305,9 @@ export class GroqService {
           await this.sleep(1000 * attempt);
           return this.callWithRetry(messages, opts, attempt + 1);
         }
-        throw new Error(`Groq trả về response rỗng sau ${this.MAX_RETRIES} lần thử (finish_reason=${choice?.finish_reason})`);
+        throw new Error(
+          `Groq trả về response rỗng sau ${this.MAX_RETRIES} lần thử (finish_reason=${choice?.finish_reason})`,
+        );
       }
 
       const cachedTokens = res.data.usage?.prompt_tokens_details?.cached_tokens ?? 0;

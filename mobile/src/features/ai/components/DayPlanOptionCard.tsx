@@ -22,8 +22,10 @@ export function DayPlanOptionCard({
   isExpired,
 }: DayPlanOptionCardProps) {
   const getPaceColor = (pace?: string) => {
-    if (pace?.includes('Ít')) return { bg: '#ECFDF5', text: '#059669', icon: 'leaf-outline' as const };
-    if (pace?.includes('Khám phá') || pace?.includes('Nhiều')) return { bg: '#FEF3C7', text: '#D97706', icon: 'flash-outline' as const };
+    if (pace?.includes('Ít'))
+      return { bg: '#ECFDF5', text: '#059669', icon: 'leaf-outline' as const };
+    if (pace?.includes('Khám phá') || pace?.includes('Nhiều'))
+      return { bg: '#FEF3C7', text: '#D97706', icon: 'flash-outline' as const };
     return { bg: '#EFF6FF', text: '#0284C7', icon: 'scale-outline' as const };
   };
 
@@ -35,7 +37,13 @@ export function DayPlanOptionCard({
       {/* 1. Header: Tiêu đề phương án + Badge nhịp độ */}
       <View style={styles.headerRow}>
         <View style={styles.titleWrap}>
-          <View style={[styles.optionNumBadge, isApplied && { backgroundColor: '#059669' }, isExpired && { backgroundColor: '#94A3B8' }]}>
+          <View
+            style={[
+              styles.optionNumBadge,
+              isApplied && { backgroundColor: '#059669' },
+              isExpired && { backgroundColor: '#94A3B8' },
+            ]}
+          >
             <Text style={styles.optionNumText}>{isApplied ? 'ĐÃ CHỌN' : 'Phương án'}</Text>
           </View>
           <Text style={[styles.titleText, isExpired && { color: '#64748B' }]} numberOfLines={1}>
@@ -46,15 +54,19 @@ export function DayPlanOptionCard({
         {option.paceBadge ? (
           <View style={[styles.paceBadge, { backgroundColor: paceStyle.bg }]}>
             <Ionicons name={paceStyle.icon} size={11} color={paceStyle.text} />
-            <Text style={[styles.paceText, { color: paceStyle.text }]}>
-              {option.paceBadge}
-            </Text>
+            <Text style={[styles.paceText, { color: paceStyle.text }]}>{option.paceBadge}</Text>
           </View>
         ) : null}
       </View>
 
       {/* 2. Tóm tắt luồng di chuyển */}
-      <View style={[styles.summaryBox, isApplied && { borderLeftColor: '#059669' }, isExpired && { borderLeftColor: '#CBD5E1' }]}>
+      <View
+        style={[
+          styles.summaryBox,
+          isApplied && { borderLeftColor: '#059669' },
+          isExpired && { borderLeftColor: '#CBD5E1' },
+        ]}
+      >
         <Text style={[styles.summaryText, isExpired && { color: '#94A3B8' }]} numberOfLines={2}>
           {option.summary}
         </Text>
@@ -64,9 +76,19 @@ export function DayPlanOptionCard({
       {option.highlights && option.highlights.length > 0 && (
         <View style={styles.highlightsRow}>
           {option.highlights.slice(0, 3).map((hl, idx) => (
-            <View key={idx} style={[styles.highlightChip, isExpired && { backgroundColor: '#F1F5F9' }]}>
-              <Ionicons name="location-outline" size={10} color={isExpired ? '#94A3B8' : '#0052B4'} />
-              <Text style={[styles.highlightText, isExpired && { color: '#94A3B8' }]} numberOfLines={1}>
+            <View
+              key={idx}
+              style={[styles.highlightChip, isExpired && { backgroundColor: '#F1F5F9' }]}
+            >
+              <Ionicons
+                name="location-outline"
+                size={10}
+                color={isExpired ? '#94A3B8' : '#0052B4'}
+              />
+              <Text
+                style={[styles.highlightText, isExpired && { color: '#94A3B8' }]}
+                numberOfLines={1}
+              >
                 {hl}
               </Text>
             </View>
@@ -104,7 +126,13 @@ export function DayPlanOptionCard({
             disabled={isDisabled}
           >
             <Ionicons
-              name={isApplied ? 'checkmark-circle' : isExpired ? 'ban-outline' : 'checkmark-circle-outline'}
+              name={
+                isApplied
+                  ? 'checkmark-circle'
+                  : isExpired
+                    ? 'ban-outline'
+                    : 'checkmark-circle-outline'
+              }
               size={13}
               color={isApplied ? '#059669' : isExpired ? '#94A3B8' : '#FFFFFF'}
             />

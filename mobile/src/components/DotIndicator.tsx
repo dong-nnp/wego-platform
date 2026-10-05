@@ -1,8 +1,5 @@
 import { StyleSheet, View } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  withSpring,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withSpring } from 'react-native-reanimated';
 import { BorderRadius, Colors, Spacing } from '@/lib/theme';
 
 interface DotIndicatorProps {
@@ -19,7 +16,12 @@ export function DotIndicator({ total, current, variant = 'white' }: DotIndicator
   return (
     <View style={styles.row}>
       {Array.from({ length: total }).map((_, i) => (
-        <Dot key={i} active={i === current} activeColor={activeColor} inactiveColor={inactiveColor} />
+        <Dot
+          key={i}
+          active={i === current}
+          activeColor={activeColor}
+          inactiveColor={inactiveColor}
+        />
       ))}
     </View>
   );

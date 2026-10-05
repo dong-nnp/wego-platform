@@ -28,11 +28,7 @@ export const QuickActionChips: React.FC<QuickActionChipsProps> = ({ chips }) => 
         {chips.map((chip) => {
           if (chip.isPrimary) {
             return (
-              <Pressable
-                key={chip.id}
-                style={styles.primaryChipBtn}
-                onPress={chip.onPress}
-              >
+              <Pressable key={chip.id} style={styles.primaryChipBtn} onPress={chip.onPress}>
                 <LinearGradient
                   colors={['#16A34A', '#22C55E']}
                   start={{ x: 0, y: 0 }}
@@ -47,11 +43,7 @@ export const QuickActionChips: React.FC<QuickActionChipsProps> = ({ chips }) => 
           }
 
           return (
-            <Pressable
-              key={chip.id}
-              style={styles.secondaryChipBtn}
-              onPress={chip.onPress}
-            >
+            <Pressable key={chip.id} style={styles.secondaryChipBtn} onPress={chip.onPress}>
               <Ionicons name={chip.iconName} size={14} color="#0060A9" />
               <Text style={styles.secondaryChipText}>{chip.label}</Text>
             </Pressable>

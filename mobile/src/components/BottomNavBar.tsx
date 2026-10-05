@@ -67,16 +67,9 @@ export default function BottomNavBar({ activeTab = 'trip' }: BottomNavBarProps) 
             onPress={() => router.push(tab.route as any)}
             activeOpacity={0.7}
           >
-            <Ionicons
-              name={focused ? tab.nameActive : tab.name}
-              size={20}
-              color={iconColor}
-            />
+            <Ionicons name={focused ? tab.nameActive : tab.name} size={20} color={iconColor} />
             <Text
-              style={[
-                styles.tabLabel,
-                { color: iconColor, fontWeight: focused ? '700' : '500' },
-              ]}
+              style={[styles.tabLabel, { color: iconColor, fontWeight: focused ? '700' : '500' }]}
               numberOfLines={1}
             >
               {tab.label}

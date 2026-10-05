@@ -8,4 +8,5 @@ ADD COLUMN "providerPaymentId" VARCHAR(255),
 ADD COLUMN "checkoutUrl" TEXT,
 ADD COLUMN "expiresAt" TIMESTAMP(3);
 
-CREATE UNIQUE INDEX "Payment_providerPaymentId_key" ON "Payment"("providerPaymentId");
+CREATE UNIQUE INDEX "
+" ON "Payment"("providerPaymentId");

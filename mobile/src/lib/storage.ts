@@ -141,11 +141,7 @@ export async function saveStoredUser(user: AuthUser): Promise<void> {
 
 export async function clearAuth(): Promise<void> {
   try {
-    await AsyncStorage.multiRemove([
-      KEYS.AUTH_TOKEN,
-      KEYS.REFRESH_TOKEN,
-      KEYS.USER_PROFILE,
-    ]);
+    await AsyncStorage.multiRemove([KEYS.AUTH_TOKEN, KEYS.REFRESH_TOKEN, KEYS.USER_PROFILE]);
   } catch {
     // silent fail
   }
