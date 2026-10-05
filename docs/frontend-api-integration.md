@@ -15,7 +15,7 @@ Mọi API yêu cầu đăng nhập phải gửi kèm Access Token theo định d
 Authorization: Bearer <access_token>
 ```
 Khi nhận mã lỗi **`401 Unauthorized`**:
-1. Thử gọi API làm mới token: `POST /auth/refresh-tokens` với `refreshToken`.
+1. Thử gọi API làm mới token: `POST /api/v1/auth/refresh` với `{ refreshToken: string }`.
 2. Nếu refresh thành công: Lưu `accessToken` mới và retry lại request ban đầu.
 3. Nếu refresh thất bại: Xóa sạch token khỏi storage/cookies, hiển thị Toast cảnh báo: *"Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại!"* và điều hướng về `/login?redirect=${currentPath}`.
 
@@ -507,70 +507,115 @@ Chủ Chuyến Đi Tạo Link Mời (POST /trips/:id/invites)
 
 ---
 
-## 12. Danh Mục Các Hàm SDK Sẵn Có Trong `src/lib/api-client.ts`
+## 12. Danh Mục Các Hàm API Client Trong Mobile (`src/features/*/api/*.api.ts`)
 
-Frontend AI có thể import trực tiếp các hàm chuẩn hóa dưới đây để giao tiếp với backend:
+Trong mobile app, các API client được phân tách theo từng module nghiệp vụ tại `mobile/src/features/<feature>/api/<feature>.api.ts`, dùng chung wrapper `apiFetch` từ `mobile/src/lib/api-client.ts`:
 
 ```typescript
-// ─── Authentication ───
-login(data: LoginDto)
-register(data: RegisterDto)
-logout()
-getProfile()
-updateProfile(data: UpdateUserProfileDto)
+// ─── Authentication (`features/auth/api/auth.api.ts`) ───
+login(data: LoginDto): Promise<AuthResponse>
+register(data: RegisterDto): Promise<AuthResponse>
+refreshToken(refreshToken: string): Promise<TokenPairResponse>
+logout(refreshToken: string): Promise<void>
+forgotPassword(email: string): Promise<{ message: string }>
+verifyOtp(data: VerifyOtpDto): Promise<{ resetToken: string }>
+resetPassword(data: ResetPasswordDto): Promise<{ message: string }>
+googleLogin(idToken: string): Promise<LoginResponse>
 
-// ─── AI Trip Generation & Core Itinerary ───
-generateTrip(data: GenerateTripDto)
-pollTripStatus(tripId: number)
-getTrip(tripId: number)
-confirmPlan(tripId: number)
-updateTrip(tripId: number, data: UpdateTripDto)
-deleteTrip(tripId: number)
+// ─── Users & Profile (`features/profile/api/users.api.ts`) ───
+getProfile(): Promise<UserProfile>
+updateProfile(data: UpdateUserProfileDto): Promise<UserProfile>
+getMyFavorites(page?: number, limit?: number): Promise<FavoritesResponse>
+getMyReviews(page?: number, limit?: number): Promise<ReviewsResponse>
+getMyActivities(limit?: number): Promise<RecentActivitiesResponse>
+getTopDestination(): Promise<TopDestinationResponse>
 
-// ─── Itinerary Days Management ───
-addTripDay(tripId: number, data?: { title?: string; note?: string; date?: string })
-deleteTripDay(tripId: number, dayId: number)
+// ─── AI Trip Generation & Core Itinerary (`features/trips/api/trips.api.ts`) ───
+getMyTrips(params?: GetMyTripsParams): Promise<TripListResponse>
+getTripDetail(tripId: number): Promise<TripDetailResponse>
+updateTrip(tripId: number, data: UpdateTripDto): Promise<TripDetailResponse>
+deleteTrip(tripId: number): Promise<{ success: boolean; message: string }>
+completeTrip(tripId: number): Promise<TripDetailResponse>
+generateTrip(data: GenerateTripDto): Promise<GenerateTripResponse>
+pollTripStatus(tripId: number): Promise<GenerateTripStatusResponse>
+confirmPlan(tripId: number): Promise<TripDetailResponse>
 
-// ─── Itinerary Places Mutations ───
-addTripPlace(tripId: number, dayId: number, data: AddTripPlaceDto)
-updateTripPlace(tripId: number, placeId: number, data: UpdateTripPlaceDto)
-deleteTripPlace(tripId: number, placeId: number)
-reorderTripPlaces(tripId: number, data: ReorderTripPlaceDto)
-dismissMealWarning(tripId: number, dayId: number, meal: string)
-addSuggestedPlaces(tripId: number, placeCacheIds: string[])
+// ─── Itinerary Days Management (`features/trips/api/trips.api.ts`) ───
+addDay(tripId: number, title?: string): Promise<TripDetailResponse>
+deleteDay(tripId: number, dayId: number): Promise<TripDetailResponse>
 
-// ─── AI Chat & Credit Limits ───
-createConversation(title?: string, tripId?: number)
-getConversations()
-getConversation(id: number)
-deleteConversation(id: number)
-sendMessage(conversationId: number, content: string)
-undoTripEdit(tripId: number, messageId: number)
-convertCreditToEdits(tripId: number)
-buildTripDraft(conversationId: number, data: BuildTripDraftDto)
+// ─── Itinerary Places & AI Mutations (`features/trips/api/trips.api.ts`) ───
+addPlace(tripId: number, dayId: number, data: AddTripPlaceDto): Promise<TripDetailResponse>
+updatePlace(tripId: number, placeId: number, data: UpdateTripPlaceDto): Promise<TripDetailResponse>
+deletePlace(tripId: number, placeId: number): Promise<TripDetailResponse>
+reorderPlaces(tripId: number, data: ReorderTripPlaceDto): Promise<TripDetailResponse>
+undoTripEdit(tripId: number, messageId: number): Promise<TripDetailResponse>
+convertCreditToEdits(tripId: number): Promise<ConvertCreditResponse>
+dismissMealWarning(tripId: number, dayId: number, meal: string): Promise<TripDetailResponse>
+applyBatchSuggestions(tripId: number, data: ApplyBatchSuggestionsDto): Promise<TripDetailResponse>
+applyDayPlan(tripId: number, data: ApplyDayPlanDto): Promise<TripDetailResponse>
+applyItineraryProposal(tripId: number, data: ApplyItineraryProposalDto): Promise<TripDetailResponse>
 
-// ─── Places, Favorites & Reviews ───
-searchPlaces(query: string)
-getPlaceDetail(googlePlaceId: string)
-toggleFavoritePlace(placeId: string | number)
-getMyFavorites(params?: { page?: number; limit?: number })
-getPlaceReviews(googlePlaceId: string, params?: { page?: number; limit?: number })
-getMyPlaceReview(googlePlaceId: string)
-createPlaceReview(googlePlaceId: string, data: CreateReviewDto)
-updateMyPlaceReview(googlePlaceId: string, data: UpdateReviewDto)
-deleteMyPlaceReview(googlePlaceId: string)
+// ─── Trip Collaboration & Invites (`features/trips/api/trips.api.ts`) ───
+createInvite(tripId: number): Promise<TripInviteResponse>
+previewInvite(token: string): Promise<TripPreviewResponse>
+acceptInvite(token: string): Promise<AcceptInviteResponse>
+getMembers(tripId: number): Promise<TripMemberItem[]>
+removeMember(tripId: number, memberId: number): Promise<void>
+leaveTrip(tripId: number): Promise<void>
 
-// ─── Collaboration, Invites & Suggestions ───
-createTripInvite(tripId: number, data?: CreateTripInviteDto)
-getActiveTripInvites(tripId: number)
-revokeTripInvite(tripId: number, inviteId: number)
-previewTripInvite(token: string)
-acceptTripInvite(token: string)
-getTripMembers(tripId: number)
-removeTripMember(tripId: number, memberId: number)
-leaveTrip(tripId: number)
-createTripSuggestion(tripId: number, data: CreateTripSuggestionDto)
-getTripSuggestions(tripId: number, status?: string)
-deleteTripSuggestion(tripId: number, suggestionId: number)
-updateTripSuggestionStatus(tripId: number, suggestionId: number, status: 'APPLIED'|'DISMISSED')
+// ─── Trip Expenses Management (`features/trips/api/trips.api.ts`) ───
+getExpenses(tripId: number): Promise<TripExpensesResponse>
+createExpense(tripId: number, data: CreateExpenseDto): Promise<TripExpenseItem>
+updateExpense(tripId: number, expenseId: number, data: UpdateExpenseDto): Promise<TripExpenseItem>
+deleteExpense(tripId: number, expenseId: number): Promise<{ success: boolean; message: string }>
+
+// ─── Trip Suggestions (`features/trips/api/trips.api.ts`) ───
+getSuggestions(tripId: number, status?: string): Promise<TripSuggestionItem[]>
+createSuggestion(tripId: number, data: CreateTripSuggestionDto): Promise<TripSuggestionItem>
+deleteSuggestion(tripId: number, suggestionId: number): Promise<void>
+updateSuggestionStatus(tripId: number, suggestionId: number, status: 'APPLIED'|'DISMISSED'): Promise<TripSuggestionItem>
+
+// ─── AI Chat & SSE Streaming (`features/ai/api/ai.api.ts`) ───
+getConversations(): Promise<ConversationSummaryItem[]>
+createConversation(tripId?: number, title?: string): Promise<ConversationDetailResponse>
+getConversation(id: number): Promise<ConversationDetailResponse>
+sendMessage(conversationId: number, content: string): Promise<SendMessageResponse>
+sendMessageStream(conversationId: number, content: string, onChunk: (text: string) => void): Promise<void>
+buildTripDraft(conversationId: number, data: BuildTripDraftDto): Promise<TripDraftResponse>
+deleteConversation(id: number): Promise<void>
+
+// ─── Places, Discovery & Reviews (`features/places/api/` & `features/reviews/api/`) ───
+searchPlaces(params: SearchPlacesParams): Promise<PlacesSearchResponse>
+getDiscovery(destination?: string): Promise<DiscoveryResponse>
+getExperiences(destination?: string, category?: string): Promise<ExperienceResponse>
+getPlaceDetail(googlePlaceId: string): Promise<PlaceDetailResponse>
+toggleFavorite(placeIdentifier: string | number): Promise<{ isFavorited: boolean }>
+getReviews(googlePlaceId: string, page?: number, limit?: number): Promise<ReviewListResponse>
+getMyReview(googlePlaceId: string): Promise<ReviewItem | null>
+createReview(googlePlaceId: string, data: CreateReviewDto): Promise<ReviewItem>
+updateMyReview(googlePlaceId: string, data: UpdateReviewDto): Promise<ReviewItem>
+deleteMyReview(googlePlaceId: string): Promise<void>
+
+// ─── Community Posts (`features/community/api/community.api.ts`) ───
+listPosts(query?: ListCommunityPostsQuery): Promise<CommunityPostListResponse>
+getPost(id: number): Promise<CommunityPostDetailResponse>
+createPost(data: CreateCommunityPostDto): Promise<CommunityPostResponse>
+updatePost(id: number, data: UpdateCommunityPostDto): Promise<CommunityPostResponse>
+deletePost(id: number): Promise<void>
+clonePostTrip(id: number): Promise<{ tripId: number }>
+likePost(id: number): Promise<LikeResponse>
+unlikePost(id: number): Promise<LikeResponse>
+listComments(postId: number, query?: ListCommentsQuery): Promise<CommentListResponse>
+createComment(postId: number, data: CreateCommentDto): Promise<CommentResponse>
+deleteComment(postId: number, commentId: number): Promise<void>
+
+// ─── Payments & Packages (`features/payments/api/payments.api.ts`) ───
+getPackages(): Promise<TripPackage[]>
+createCheckout(tripPackageId: number): Promise<CreatePaymentResponse>
+syncPayment(paymentId: number): Promise<PaymentResponse>
+
+// ─── File & Media Upload (`features/upload/api/upload.api.ts`) ───
+uploadImage(fileUri: string, purpose?: string): Promise<UploadImageResponse>
+uploadMedia(fileUri: string, purpose?: string): Promise<UploadImageResponse>
 ```

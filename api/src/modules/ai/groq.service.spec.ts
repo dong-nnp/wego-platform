@@ -14,7 +14,7 @@ describe('GroqService Prompt & Response Caching', () => {
     configService = {
       get: jest.fn().mockReturnValue({
         apiKey: 'test-groq-key',
-        model: 'llama-3.3-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         baseUrl: 'https://api.groq.com/openai/v1',
       }),
     } as any;
@@ -27,7 +27,7 @@ describe('GroqService Prompt & Response Caching', () => {
       mockedAxios.post.mockResolvedValueOnce({
         data: {
           choices: [{ message: { content: '{"answer": "ok"}' }, finish_reason: 'stop' }],
-          model: 'llama-3.3-70b-versatile',
+          model: 'openai/gpt-oss-120b',
           usage: {
             prompt_tokens: 100,
             completion_tokens: 20,
@@ -62,14 +62,14 @@ describe('GroqService Prompt & Response Caching', () => {
         .mockResolvedValueOnce({
           data: {
             choices: [{ message: { content: 'Answer 1' }, finish_reason: 'stop' }],
-            model: 'llama-3.3-70b-versatile',
+            model: 'openai/gpt-oss-120b',
             usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 },
           },
         })
         .mockResolvedValueOnce({
           data: {
             choices: [{ message: { content: 'Answer 2' }, finish_reason: 'stop' }],
-            model: 'llama-3.3-70b-versatile',
+            model: 'openai/gpt-oss-120b',
             usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 },
           },
         });
@@ -90,7 +90,7 @@ describe('GroqService Prompt & Response Caching', () => {
       mockedAxios.post.mockResolvedValueOnce({
         data: {
           choices: [{ message: { content: 'Response from Groq' }, finish_reason: 'stop' }],
-          model: 'llama-3.3-70b-versatile',
+          model: 'openai/gpt-oss-120b',
           usage: {
             prompt_tokens: 1500,
             completion_tokens: 300,

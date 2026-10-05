@@ -1,16 +1,18 @@
 # Hướng Dẫn Tích Hợp Authentication Toàn Diện (Auth Migration Guide)
 
-Tài liệu này hướng dẫn chi tiết cách bổ sung Authentication (JWT Auth Guard) vào toàn bộ hệ thống backend (`api/`) và frontend khi module Auth hoàn thiện, giúp lập trình viên hoặc AI sau này có thể cập nhật code nhanh chóng, chuẩn xác và không bỏ sót bất kỳ endpoint nào.
+> ✅ **Trạng thái: ĐÃ HOÀN THÀNH (COMPLETED)**  
+> Toàn bộ nội dung trong tài liệu này đã được áp dụng đầy đủ vào codebase (`api/`, `mobile/`, `web/`).  
+> - `JwtAuthGuard` và `@CurrentUser()` đã được áp dụng toàn diện trên tất cả các Controller.  
+> - Không còn bất kỳ hàm mock `getCurrentUserId()` nào trong code.  
+> - *Lưu ý kiến trúc thực tế:* Enum `Role` (`ADMIN`, `MODERATOR`, `USER`) được gắn trực tiếp trên model `User` (trường `role Role @default(USER)`), không tách thành bảng trung gian `UserRole`.
 
 ---
 
 ## 1. Kiến Trúc Chuẩn Bị Cho Auth
 
-### 1.1. Các Model Prisma Đã Có Sẵn
+### 1.1. Các Model Prisma
 Trong [`api/prisma/schema.prisma`](file:///d:/wego-plaform/wego-platform/api/prisma/schema.prisma), hệ thống đã thiết kế đầy đủ các model:
-- `User` (`id`, `email`, `passwordHash`, `fullName`, `avatarUrl`, `remainingTrips`, `status`...)
-- `Role` (`id`, `name`)
-- `UserRole` (`userId`, `roleId`)
+- `User` (`id`, `email`, `passwordHash`, `googleId`, `fullName`, `avatarUrl`, `remainingTrips`, `role`, `status`...)
 - `RefreshToken` (`id`, `userId`, `refreshToken`, `expiresAt`, `revoked`...)
 
 ### 1.2. Các File Core Cần Tạo / Bổ Sung Trong `api/src/common/`

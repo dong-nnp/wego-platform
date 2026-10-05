@@ -35,6 +35,7 @@ npm install
 NODE_ENV=development
 PORT=3000
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
+DIRECT_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
 CORS_ORIGIN=*
 JWT_ACCESS_SECRET=<chuỗi random riêng>
 JWT_ACCESS_TOKEN_TTL_SECONDS=900
@@ -50,6 +51,14 @@ CLOUDINARY_CLOUD_NAME=<cloudinary cloud name>
 CLOUDINARY_API_KEY=<cloudinary api key>
 CLOUDINARY_API_SECRET=<cloudinary api secret>
 CLOUDINARY_UPLOAD_FOLDER=wego
+GOOGLE_PLACES_API_KEY=<google places api key>
+GROQ_API_KEY=<groq api key>
+SERPER_API_KEY=<serper api key>
+GOOGLE_WEB_CLIENT_ID=<google web client id>
+GOOGLE_CLIENT_SECRET=<google client secret>
+PAYOS_CLIENT_ID=<payOS client id>
+PAYOS_API_KEY=<payOS api key>
+PAYOS_CHECKSUM_KEY=<payOS checksum key>
 ```
 
 **`web/.env.local`**

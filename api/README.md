@@ -124,7 +124,7 @@ New accounts start with one free trip. Paid packages are seeded by database migr
 
 Configure the public webhook URL as
 `https://<api-host>/api/v1/payments/payos/webhook`. The amount is always loaded from the database;
-the client cannot override it. See [PAYOS_TEST_PLAN.md](PAYOS_TEST_PLAN.md) for acceptance checks.
+the client cannot override it. See unit tests in `src/modules/payments/payments.service.spec.ts` for acceptance checks.
 
 ## Database
 
@@ -141,13 +141,15 @@ Tất cả các route nghiệp vụ có tiền tố: `/api/v1`
 | Module | Prefix | Chức năng chính |
 |---|---|---|
 | **Auth** | `/auth` | Đăng ký, đăng nhập Local & Google OAuth, refresh token, thu hồi phiên, đặt lại mật khẩu qua email OTP. |
-| **Users** | `/users` | Xem/sửa thông tin cá nhân (`/users/me`), upload avatar, lấy danh sách địa điểm yêu thích (`/users/me/favorites`). |
-| **Places** | `/places` | Tìm kiếm địa điểm, xem chi tiết + Google Cache, upload/xóa ảnh, báo sai, lưu/bỏ lưu yêu thích (`/places/:id/favorite`). |
-| **Reviews** | `/reviews` | CRUD bài đánh giá địa điểm, xem đánh giá của tôi và của từng địa điểm. |
-| **Trips** | `/trips` | Quản lý vòng đời chuyến đi (`GET /trips`, `PATCH /trips/:id`, `DELETE /trips/:id`), thêm/xóa ngày (`/trips/:id/days`), tạo link mời & QR code, duyệt tham gia, quản lý thành viên. |
-| **AI** | `/ai` | Sinh lịch trình tự động (`/ai/trips/generate-trip`), chat AI (free-chat & trip-edit), snapshot undo, giới hạn lượt sửa AI, quy đổi credit sang lượt sửa (`/ai/trips/:id/convert-credit-to-edits`). |
-| **Upload** | `/upload` | Tải lên hình ảnh an toàn với magic bytes validation, rate-limiting và Cloudinary storage. |
-| **Health** | `/health` | Kiểm tra trạng thái hoạt động của server và kết nối cơ sở dữ liệu. |
+| **Users** | `/users` | Xem/sửa thông tin cá nhân (`/users/me`), upload avatar, lấy danh sách địa điểm yêu thích (`/users/me/favorites`), hoạt động gần đây (`/users/me/activities`). |
+| **Places** | `/places` | Tìm kiếm địa điểm, khám phá xu hướng (`/discovery`), trải nghiệm (`/experiences`), chi tiết + Google Cache, upload/xóa ảnh, báo sai, lưu/bỏ lưu yêu thích (`/places/:id/favorite`). |
+| **Reviews** | `/places/:googlePlaceId/reviews` | CRUD bài đánh giá địa điểm, xem đánh giá của tôi (`/reviews/me`) và của từng địa điểm. |
+| **Trips** | `/trips` | Quản lý vòng đời chuyến đi (`GET /trips`, `PATCH /trips/:id`, `PATCH /trips/:id/complete`, `DELETE /trips/:id`), thêm/xóa ngày (`/trips/:id/days`), tạo link mời & QR code, duyệt tham gia, quản lý thành viên, quản lý chi phí (`/trips/:id/expenses`). |
+| **AI** | `/ai` | Sinh lịch trình tự động (`/ai/trips/generate-trip`), chat AI SSE stream (`/ai/conversations/:id/messages/stream`), snapshot undo, giới hạn lượt sửa AI, quy đổi credit sang lượt sửa (`/ai/trips/:id/convert-credit-to-edits`), áp dụng đề xuất (`apply-batch-suggestions`, `apply-day-plan`, `apply-itinerary-proposal`). |
+| **Community** | `/community/posts` | Danh sách bài đăng công khai, chi tiết bài đăng, đăng bài, sửa/xóa bài, like/unlike, bình luận, sao chép lịch trình (`/clone`). |
+| **Payments** | `/payments` | Danh sách gói nâng cấp (`/packages`), tạo đơn thanh toán payOS (`/payos/checkout`), webhook (`/payos/webhook`), đồng bộ trạng thái đơn (`/:id/sync`). |
+| **Upload** | `/upload` | Tải lên hình ảnh và media an toàn với magic bytes validation, rate-limiting và Cloudinary storage (`/upload`, `/upload/media`). |
+| **Health** | `/health` | Kiểm tra trạng thái hoạt động của server (`/health`) và kết nối cơ sở dữ liệu (`/health/ready`). |
 
 Tài liệu chi tiết về kiến trúc AI và quy tắc nghiệp vụ xem tại: [`docs/architecture/ai-trip-planner.md`](../docs/architecture/ai-trip-planner.md).
 
