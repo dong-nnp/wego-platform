@@ -92,41 +92,51 @@ function parseItineraryAndSuggestions(
     rating?: number;
     photoUrl?: string;
     formattedAddress?: string;
+    dayNumber?: number;
+    mealType?: string;
+    time?: string;
+    replaceTarget?: string;
+    description?: string;
   }> | null,
   hasDayPlanOptions?: boolean,
+  userPrompt?: string,
 ): {
   itinerary: ParsedItinerary | null;
   introText: string;
   outroText: string;
   suggestions: ParsedSuggestionCard[];
 } {
-  if (!content) {
+  const hasBackendPlaces =
+    Array.isArray(suggestedPlaces) && suggestedPlaces.length > 0;
+  if (!content && !hasBackendPlaces) {
     return { itinerary: null, introText: '', outroText: '', suggestions: [] };
   }
+
+  const safeContent = content || '';
 
   if (hasDayPlanOptions) {
     return {
       itinerary: null,
-      introText: content.trim(),
+      introText: safeContent.trim(),
       outroText: '',
       suggestions: [],
     };
   }
 
   let jsonStr = '';
-  const fenceMatch = content.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+  const fenceMatch = safeContent.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
   if (fenceMatch) {
     jsonStr = fenceMatch[1];
   } else {
-    const firstBrace = content.indexOf('{');
-    const lastBrace = content.lastIndexOf('}');
+    const firstBrace = safeContent.indexOf('{');
+    const lastBrace = safeContent.lastIndexOf('}');
     if (firstBrace !== -1 && lastBrace > firstBrace) {
-      jsonStr = content.substring(firstBrace, lastBrace + 1);
+      jsonStr = safeContent.substring(firstBrace, lastBrace + 1);
     }
   }
 
   let itinerary: ParsedItinerary | null = null;
-  let remainingText = content;
+  let remainingText = safeContent;
 
   if (jsonStr) {
     try {
@@ -539,9 +549,111 @@ function parseItineraryAndSuggestions(
     }
   }
 
-  // Clean introText from lone markdown header symbols e.g. ###
-  introText = introText.replace(/^#{1,4}\s*/g, '').trim();
-  outroText = outroText.replace(/^#{1,4}\s*/g, '').trim();
+  // 5. Fallback nếu không parse được thẻ từ văn bản nhưng backend có trả suggestedPlaces
+  if (
+    suggestions.length === 0 &&
+    suggestedPlaces &&
+    Array.isArray(suggestedPlaces) &&
+    suggestedPlaces.length > 0
+  ) {
+    // Trích xuất thông tin ngày và bữa ăn từ ngữ cảnh kết hợp giữa lời dẫn và câu hỏi của người dùng
+    const contextText = `${safeContent} ${userPrompt || ''}`;
+    const detectedDays = Array.from(contextText.matchAll(/(?:ngày|day)\s*(\d+)/gi)).map((m) =>
+      parseInt(m[1], 10),
+    );
+    const uniqueDays = Array.from(new Set(detectedDays));
+    const isMultiDay = uniqueDays.length > 1;
+    const itemsPerDay = isMultiDay ? Math.ceil(suggestedPlaces.length / uniqueDays.length) : 0;
+
+    let detectedMeal = '';
+    if (/(?:bữa\s*)?sáng|bua\s*sang|ăn\s*sáng|an\s*sang|breakfast/i.test(contextText)) {
+      detectedMeal = 'BỮA SÁNG';
+    } else if (/(?:bữa\s*)?trưa|bua\s*trua|ăn\s*trưa|an\s*trua|lunch/i.test(contextText)) {
+      detectedMeal = 'BỮA TRƯA';
+    } else if (/(?:bữa\s*)?tối|bua\s*toi|ăn\s*tối|an\s*toi|dinner/i.test(contextText)) {
+      detectedMeal = 'BỮA TỐI';
+    } else if (/cafe|cà phê|ca phe/i.test(contextText)) {
+      detectedMeal = 'CAFE';
+    } else if (/đặc sản|dac san/i.test(contextText)) {
+      detectedMeal = 'ĐẶC SẢN';
+    }
+
+    let mealDesc = 'quán ăn';
+    if (detectedMeal === 'BỮA SÁNG') mealDesc = 'quán ăn sáng';
+    else if (detectedMeal === 'BỮA TRƯA') mealDesc = 'quán ăn trưa';
+    else if (detectedMeal === 'BỮA TỐI') mealDesc = 'quán ăn tối';
+    else if (detectedMeal === 'CAFE') mealDesc = 'quán cà phê';
+    else if (detectedMeal === 'ĐẶC SẢN') mealDesc = 'món ngon đặc sản';
+
+    suggestedPlaces.forEach((sp: any, idx) => {
+      let dayNum = sp.dayNumber;
+      if (!dayNum && isMultiDay) {
+        const dayIdx = Math.min(Math.floor(idx / itemsPerDay), uniqueDays.length - 1);
+        dayNum = uniqueDays[dayIdx];
+      } else if (!dayNum && uniqueDays.length === 1) {
+        dayNum = uniqueDays[0];
+      }
+
+      const meal = sp.mealType || detectedMeal || '';
+      let badge = 'GỢI Ý';
+      if (dayNum && meal) {
+        badge = `NGÀY ${dayNum} • ${meal.toUpperCase()}`;
+      } else if (dayNum) {
+        badge = `NGÀY ${dayNum}`;
+      } else if (meal) {
+        badge = meal.toUpperCase();
+      }
+
+      suggestions.push({
+        id: `sug-backend-${idx}`,
+        title: sp.name,
+        googlePlaceId: sp.googlePlaceId,
+        placeCacheId: sp.placeCacheId,
+        dayNumber: dayNum,
+        mealType: meal,
+        badge,
+        description: sp.description || sp.formattedAddress || 'Địa điểm hấp dẫn được gợi ý cho chuyến đi.',
+        rating: sp.rating || 4.8,
+        imageUrl: sp.photoUrl,
+        applyPrompt: `Áp dụng quán ${sp.name} vào lịch trình`,
+      });
+    });
+
+    if (
+      !introText ||
+      introText === '---' ||
+      introText === '***' ||
+      /^[\s\-\*\_]{3,}$/.test(introText) ||
+      introText.includes('quán ăn đặc sản')
+    ) {
+      if (isMultiDay) {
+        introText = `Dưới đây là các ${mealDesc} gợi ý cho ${uniqueDays.map((d) => `Ngày ${d}`).join(' và ')} của bạn:`;
+      } else if (uniqueDays.length === 1) {
+        introText = `Dưới đây là các ${mealDesc} gợi ý cho Ngày ${uniqueDays[0]} của bạn:`;
+      } else {
+        introText = `Dưới đây là các ${mealDesc} gợi ý cho lịch trình của bạn:`;
+      }
+    }
+  }
+
+  // Clean introText & outroText from lone markdown header symbols or horizontal rules (---, ***)
+  introText = introText
+    .replace(/^#{1,4}\s*/g, '')
+    .replace(/^[\s\-\*\_]{3,}\s*$/gm, '')
+    .trim();
+  outroText = outroText
+    .replace(/^#{1,4}\s*/g, '')
+    .replace(/^[\s\-\*\_]{3,}\s*$/gm, '')
+    .trim();
+
+  if (introText === '---' || introText === '***' || /^[\s\-\*\_]{3,}$/.test(introText)) {
+    introText = suggestions.length > 0
+      ? 'Dưới đây là các gợi ý địa điểm phù hợp cho yêu cầu của bạn:'
+      : '';
+  }
+  if (outroText === '---' || outroText === '***' || /^[\s\-\*\_]{3,}$/.test(outroText)) {
+    outroText = '';
+  }
 
   return {
     itinerary,
@@ -1217,8 +1329,18 @@ export default function TripAiChatScreen() {
     const tempAiId = -Date.now();
     let accumulatedContent = '';
 
+    const tempAiMsg: ConversationMessageItem = {
+      id: tempAiId,
+      conversationId,
+      role: 'assistant',
+      content: '',
+      createdAt: new Date().toISOString(),
+    };
+
     if (!retryClientMessageId) {
-      setMessages((prev) => [...prev, tempUserMsg]);
+      setMessages((prev) => [...prev, tempUserMsg, tempAiMsg]);
+    } else {
+      setMessages((prev) => [...prev, tempAiMsg]);
     }
     setSending(true);
     setStreamingStatus('AI đang chuẩn bị xử lý...');
@@ -1231,21 +1353,9 @@ export default function TripAiChatScreen() {
       },
       onTextDelta: (delta) => {
         accumulatedContent += delta;
-        setMessages((prev) => {
-          const existingAi = prev.find((m) => m.id === tempAiId);
-          if (existingAi) {
-            return prev.map((m) => (m.id === tempAiId ? { ...m, content: accumulatedContent } : m));
-          } else {
-            const newAiMsg: ConversationMessageItem = {
-              id: tempAiId,
-              conversationId,
-              role: 'assistant',
-              content: accumulatedContent,
-              createdAt: new Date().toISOString(),
-            };
-            return [...prev, newAiMsg];
-          }
-        });
+        setMessages((prev) =>
+          prev.map((m) => (m.id === tempAiId ? { ...m, content: accumulatedContent } : m)),
+        );
         setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 40);
       },
       onItineraryCard: (proposal) => {
@@ -1773,6 +1883,9 @@ export default function TripAiChatScreen() {
                   (msg.itineraryProposal as any).days.length > 0
                     ? (msg.itineraryProposal as ParsedItinerary)
                     : null;
+                const prevUserMsg = idx > 0 ? messages[idx - 1] : null;
+                const userPrompt = prevUserMsg?.role === 'user' ? prevUserMsg.content : '';
+
                 const {
                   itinerary: parsedItinerary,
                   introText,
@@ -1782,6 +1895,7 @@ export default function TripAiChatScreen() {
                   msg.content,
                   msg.suggestedPlaces,
                   hasDayPlanOptions,
+                  userPrompt,
                 );
                 const itinerary = proposalItinerary || parsedItinerary;
                 const hasSnapshot =
@@ -1970,12 +2084,15 @@ export default function TripAiChatScreen() {
                       </Pressable>
                     )}
 
-                    {/* Nếu không có gì được parse nhưng là tin nhắn AI thuần túy */}
+                    {/* Nếu không có gì được parse nhưng là tin nhắn AI thuần túy (và nội dung không rỗng / không phải dấu gạch ngang) */}
                     {!introText &&
                       !hasSuggestions &&
                       !hasDayPlanOptions &&
                       !outroText &&
-                      !itinerary && (
+                      !itinerary &&
+                      !!msg.content?.trim() &&
+                      msg.content.trim() !== '---' &&
+                      !/^[\s\-\*\_]{3,}$/.test(msg.content.trim()) && (
                         <View style={styles.aiBubble}>
                           <Text style={styles.aiBubbleText}>{msg.content}</Text>
                           {timeStr ? <Text style={styles.aiTimeText}>{timeStr}</Text> : null}
