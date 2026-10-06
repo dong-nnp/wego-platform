@@ -20,7 +20,25 @@ async function bootstrap(): Promise<void> {
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
 
   app.enableCors({
-    origin: config.get<string[] | string>('corsOrigin') ?? '*',
+    origin: (
+      requestOrigin: string | undefined,
+      callback: (err: Error | null, allow?: boolean | string) => void,
+    ) => {
+      if (!requestOrigin) return callback(null, true);
+
+      const configuredOrigin = config.get<string[] | string>('corsOrigin');
+      const isAllowed =
+        configuredOrigin === '*' ||
+        (Array.isArray(configuredOrigin) && configuredOrigin.includes(requestOrigin)) ||
+        configuredOrigin === requestOrigin ||
+        /^http:\/\/localhost:(?:3000|3001|5173|8081)$/.test(requestOrigin);
+
+      if (isAllowed) {
+        callback(null, requestOrigin);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
   });
 
