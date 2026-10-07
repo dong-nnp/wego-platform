@@ -38,9 +38,11 @@ export default function SplashScreen() {
         {/* Center: Logo & Tagline */}
         <View style={styles.center}>
           <Animated.View style={{ opacity: logoOpacity, transform: [{ scale: logoScale }] }}>
-            {/* Decorative glow ring */}
-            <View style={styles.glowRing}>
-              <WegoLogo variant="white" size="lg" />
+            {/* Decorative brand badge ring */}
+            <View style={styles.outerHalo}>
+              <View style={styles.glowRing}>
+                <WegoLogo variant="brand" size="splash" />
+              </View>
             </View>
           </Animated.View>
 
@@ -98,15 +100,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.lg,
   },
-  glowRing: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(48,121,190,0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
+  outerHalo: {
+    width: 152,
+    height: 152,
+    borderRadius: 76,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  glowRing: {
+    width: 132,
+    height: 132,
+    borderRadius: 66,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#002B66',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.35,
+    shadowRadius: 24,
+    elevation: 12,
   },
   tagline: {
     color: 'rgba(255,255,255,0.75)',
