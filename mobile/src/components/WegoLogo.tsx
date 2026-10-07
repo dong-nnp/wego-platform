@@ -13,7 +13,7 @@ const SIZES = {
   md: { height: 28, width: 82 },
   lg: { height: 40, width: 118 },
   xl: { height: 54, width: 159 },
-  splash: { height: 48, width: 128 },
+  splash: { height: 75, width: 200 },
 };
 
 export function WegoLogo({ variant = 'blue', size = 'md', style, imageStyle }: WegoLogoProps) {
