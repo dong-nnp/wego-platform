@@ -1,11 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from 'expo-router';
 import { router } from '@/lib/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,7 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { communityApi } from '@/features/community/api/community.api';
@@ -23,6 +26,7 @@ import type { CommunityPostSummary, TripSummaryItem } from '@/lib/types/api.type
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
+import { NotificationBell } from '@/components/NotificationBell';
 import { toast } from '@/components/ui/Toast';
 import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
 import {
@@ -30,6 +34,25 @@ import {
   type LocalMediaItem,
 } from '@/features/community/components/PostMediaUploader';
 import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
+import { CommunityListSkeleton } from '@/components/ui/SkeletonPlaceholder';
+
+function formatTimeAgo(dateString?: string): string {
+  if (!dateString) return '';
+  const date = new Date(dateString);
+  const now = new Date();
+  const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+  if (diffInSeconds < 60) return 'Vừa xong';
+  const diffInMinutes = Math.floor(diffInSeconds / 60);
+  if (diffInMinutes < 60) return `${diffInMinutes} phút trước`;
+  const diffInHours = Math.floor(diffInMinutes / 60);
+  if (diffInHours < 24) return `${diffInHours} giờ trước`;
+  const diffInDays = Math.floor(diffInHours / 24);
+  if (diffInDays < 7) return `${diffInDays} ngày trước`;
+  const diffInWeeks = Math.floor(diffInDays / 7);
+  if (diffInWeeks < 4) return `${diffInWeeks} tuần trước`;
+  return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+}
 
 export default function CommunityScreen() {
   const { user } = useAuth();
@@ -37,6 +60,56 @@ export default function CommunityScreen() {
   const [posts, setPosts] = useState<CommunityPostSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const filteredPosts = useMemo(() => {
+    if (activeFilter === 'all') return posts;
+    if (activeFilter === 'nature') {
+      const keywords = [
+        'biển', 'núi', 'rừng', 'hồ', 'thiên nhiên', 'đảo', 'thác', 'đèo',
+        'bãi', 'đồi', 'nature', 'trekking', 'vườn', 'phong cảnh', 'vịnh',
+        'suối', 'cắm trại', 'camp', 'đà lạt', 'sapa', 'hà giang', 'phú quốc'
+      ];
+      return posts.filter((p) => {
+        const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
+        return keywords.some((k) => text.includes(k));
+      });
+    }
+    if (activeFilter === 'food') {
+      const keywords = [
+        'ăn', 'ẩm thực', 'quán', 'món', 'uống', 'cafe', 'cà phê', 'food',
+        'nhà hàng', 'bún', 'phở', 'lẩu', 'nướng', 'bánh', 'đặc sản', 'chợ đêm',
+        'nem', 'bánh mì', 'chè', 'hải sản'
+      ];
+      return posts.filter((p) => {
+        const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
+        return keywords.some((k) => text.includes(k));
+      });
+    }
+    if (activeFilter === 'culture') {
+      const keywords = [
+        'chùa', 'đền', 'di tích', 'lăng', 'phố cổ', 'bảo tàng', 'lịch sử',
+        'cổ kính', 'huế', 'hội an', 'hà nội', 'văn hoá', 'kiến trúc'
+      ];
+      return posts.filter((p) => {
+        const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
+        return keywords.some((k) => text.includes(k));
+      });
+    }
+    if (activeFilter === 'chill') {
+      const keywords = [
+        'resort', 'chill', 'nghỉ dưỡng', 'homestay', 'khách sạn', 'view',
+        'hoàng hôn', 'bình minh', 'spa', 'thư giãn', 'biển vắng'
+      ];
+      return posts.filter((p) => {
+        const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
+        return keywords.some((k) => text.includes(k));
+      });
+    }
+    return posts;
+  }, [posts, activeFilter]);
 
   // Trip sharing state
   const [loadingTrips, setLoadingTrips] = useState(false);
@@ -51,26 +124,74 @@ export default function CommunityScreen() {
   const [postMediaList, setPostMediaList] = useState<LocalMediaItem[]>([]);
   const [isPublishing, setIsPublishing] = useState(false);
 
-  const fetchPosts = useCallback(async () => {
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+
+  // Hide Bottom Tab Bar while modals are open to avoid awkward overlapping
+  useEffect(() => {
+    const parent = navigation.getParent();
+    if (!parent) return;
+
+    const isAnyModalOpen = selectTripModalVisible || shareModalVisible;
+    if (isAnyModalOpen) {
+      parent.setOptions({ tabBarStyle: { display: 'none' } });
+    } else {
+      parent.setOptions({ tabBarStyle: undefined });
+    }
+
+    return () => {
+      parent.setOptions({ tabBarStyle: undefined });
+    };
+  }, [selectTripModalVisible, shareModalVisible, navigation]);
+
+  const fetchPosts = useCallback(async (pageNum = 1, append = false) => {
     try {
-      const res = await communityApi.listPosts();
-      setPosts(res.data || []);
+      const PAGE_SIZE = 15;
+      const res = await communityApi.listPosts({ page: pageNum, limit: PAGE_SIZE });
+      const newItems = res.data || [];
+      if (append) {
+        setPosts((prev) => [...prev, ...newItems]);
+      } else {
+        setPosts(newItems);
+      }
+      setPage(pageNum);
+      const total = res.total ?? 0;
+      setHasMore(newItems.length >= PAGE_SIZE && (append ? posts.length + newItems.length : newItems.length) < total);
     } catch {
       // Keep existing
     }
-  }, []);
+  }, [posts.length]);
 
   useEffect(() => {
-    fetchPosts().finally(() => setLoading(false));
-  }, [fetchPosts]);
+    fetchPosts(1, false).finally(() => setLoading(false));
+  }, []);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchPosts();
+    await fetchPosts(1, false);
     setRefreshing(false);
   }, [fetchPosts]);
 
+  const handleLoadMore = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    await fetchPosts(page + 1, true);
+    setLoadingMore(false);
+  };
+
   const handleToggleLike = async (post: CommunityPostSummary) => {
+    if (!user) {
+      Alert.alert(
+        'Yêu cầu đăng nhập',
+        'Vui lòng đăng nhập để bày tỏ cảm xúc với bài viết này.',
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+        ],
+      );
+      return;
+    }
+
     const isCurrentlyLiked = post.isLiked;
     const newLikeCount = isCurrentlyLiked ? Math.max(0, post.likeCount - 1) : post.likeCount + 1;
 
@@ -238,14 +359,7 @@ export default function CommunityScreen() {
           >
             <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Pressable
-            accessibilityLabel="Thông báo"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/notifications' as never)}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
-          </Pressable>
+          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
           <Pressable
             accessibilityLabel="Hồ sơ cá nhân"
             accessibilityRole="button"
@@ -320,16 +434,44 @@ export default function CommunityScreen() {
               </Text>
             </View>
           </Pressable>
+          <Pressable
+            onPress={() => setActiveFilter('culture')}
+            style={[styles.filterChip, activeFilter === 'culture' && styles.filterChipActive]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons
+                name="business-outline"
+                size={14}
+                color={activeFilter === 'culture' ? '#FFFFFF' : '#475569'}
+              />
+              <Text style={[styles.filterText, activeFilter === 'culture' && styles.filterTextActive]}>
+                Văn hoá
+              </Text>
+            </View>
+          </Pressable>
+          <Pressable
+            onPress={() => setActiveFilter('chill')}
+            style={[styles.filterChip, activeFilter === 'chill' && styles.filterChipActive]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Ionicons
+                name="cafe-outline"
+                size={14}
+                color={activeFilter === 'chill' ? '#FFFFFF' : '#475569'}
+              />
+              <Text style={[styles.filterText, activeFilter === 'chill' && styles.filterTextActive]}>
+                Nghỉ dưỡng
+              </Text>
+            </View>
+          </Pressable>
         </ScrollView>
 
         {loading && posts.length === 0 ? (
-          <View style={{ paddingVertical: Spacing.xxl }}>
-            <ActivityIndicator size="small" color={Colors.blue600} />
-          </View>
-        ) : posts.length > 0 ? (
+          <CommunityListSkeleton count={3} />
+        ) : filteredPosts.length > 0 ? (
           /* Real posts from API */
           <View style={styles.tourList}>
-            {posts.map((post) => {
+            {filteredPosts.map((post) => {
               const coverUri = post.coverImage || null;
 
               const daysCount = post.trip?._count?.days || 0;
@@ -450,7 +592,12 @@ export default function CommunityScreen() {
                           size={28}
                           style={styles.authorAvatar}
                         />
-                        <Text style={styles.authorName}>{post.user.fullName}</Text>
+                        <View style={{ flexShrink: 1 }}>
+                          <Text style={styles.authorName} numberOfLines={1}>{post.user.fullName}</Text>
+                          {post.createdAt ? (
+                            <Text style={styles.timeAgoText}>{formatTimeAgo(post.createdAt)}</Text>
+                          ) : null}
+                        </View>
                       </View>
                       <View style={styles.authorStats}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
@@ -477,6 +624,39 @@ export default function CommunityScreen() {
                 </Pressable>
               );
             })}
+            {hasMore && (
+              <Pressable
+                style={styles.loadMorePostsBtn}
+                onPress={handleLoadMore}
+                disabled={loadingMore}
+              >
+                {loadingMore ? (
+                  <ActivityIndicator size="small" color="#0058A8" />
+                ) : (
+                  <Text style={styles.loadMorePostsText}>Tải thêm bài viết</Text>
+                )}
+              </Pressable>
+            )}
+          </View>
+        ) : posts.length > 0 ? (
+          /* Filtered empty state */
+          <View style={styles.emptyStateContainer}>
+            <View style={styles.emptyIconWrap}>
+              <Ionicons
+                name={activeFilter === 'nature' ? 'leaf-outline' : 'restaurant-outline'}
+                size={42}
+                color={Colors.blue500}
+              />
+            </View>
+            <Text style={styles.emptyTitle}>Chưa có bài viết phù hợp</Text>
+            <Text style={styles.emptySubtitle}>
+              Hiện chưa có bài chia sẻ nào thuộc chủ đề &quot;
+              {activeFilter === 'nature' ? 'Thiên nhiên' : 'Ẩm thực'}&quot;. Bạn hãy thử chọn chủ đề khác hoặc là người đầu tiên chia sẻ nhé!
+            </Text>
+            <Pressable style={styles.refreshBtn} onPress={() => setActiveFilter('all')}>
+              <Ionicons name="compass-outline" size={15} color="#FFFFFF" />
+              <Text style={styles.refreshBtnText}>Xem tất cả bài viết</Text>
+            </Pressable>
           </View>
         ) : (
           /* Empty state when database has no posts */
@@ -513,10 +693,11 @@ export default function CommunityScreen() {
         visible={selectTripModalVisible}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setSelectTripModalVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={styles.modalHeaderIconCircle}>
@@ -548,12 +729,10 @@ export default function CommunityScreen() {
                     style={styles.tripPickerCard}
                     onPress={() => handleSelectTrip(t)}
                   >
-                    <Image
-                      source={{
-                        uri:
-                          t.coverPhoto ||
-                          'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop',
-                      }}
+                    <SmartImage
+                      source={t.coverPhoto ? { uri: t.coverPhoto } : null}
+                      destination={t.title}
+                      isTripCover={true}
                       style={styles.tripPickerThumb}
                     />
                     <View style={{ flex: 1, gap: 2 }}>
@@ -584,10 +763,14 @@ export default function CommunityScreen() {
         visible={shareModalVisible}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setShareModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View style={[styles.modalSheet, { paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={styles.modalHeaderIconCircle}>
@@ -607,12 +790,10 @@ export default function CommunityScreen() {
             <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
               {selectedTripToShare && (
                 <View style={styles.tripPreviewCard}>
-                  <Image
-                    source={{
-                      uri:
-                        selectedTripToShare.coverPhoto ||
-                        'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop',
-                    }}
+                  <SmartImage
+                    source={selectedTripToShare.coverPhoto ? { uri: selectedTripToShare.coverPhoto } : null}
+                    destination={selectedTripToShare.title}
+                    isTripCover={true}
                     style={styles.tripPreviewThumb}
                   />
                   <View style={{ flex: 1, gap: 2 }}>
@@ -695,7 +876,7 @@ export default function CommunityScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -791,8 +972,28 @@ const styles = StyleSheet.create({
   authorLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
   authorAvatar: { width: 24, height: 24, borderRadius: 12 },
   authorName: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textPrimary },
+  timeAgoText: {
+    fontSize: 10,
+    color: '#94A3B8',
+    marginTop: 1,
+  },
   authorStats: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   statText: { fontSize: FontSize.xs, color: Colors.textMuted },
+  loadMorePostsBtn: {
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 12,
+    borderRadius: BorderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.sm,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  loadMorePostsText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0058A8',
+  },
   cloneTripBtn: {
     flexDirection: 'row',
     alignItems: 'center',

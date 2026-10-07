@@ -1,16 +1,29 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
+import { useLocalSearchParams } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 
 export default function ReviewSuccessScreen() {
+  const params = useLocalSearchParams<{
+    googlePlaceId?: string;
+    placeName?: string;
+  }>();
+
   const handleGoHome = () => {
     router.replace('/(main)/home' as any);
   };
 
-  const handleSeeExplore = () => {
-    router.replace('/(main)/search' as any);
+  const handleBackToPlace = () => {
+    if (params.googlePlaceId) {
+      router.replace({
+        pathname: '/place-detail',
+        params: { id: params.googlePlaceId },
+      } as any);
+    } else {
+      router.replace('/(main)/search' as any);
+    }
   };
 
   return (
@@ -27,8 +40,9 @@ export default function ReviewSuccessScreen() {
         <View style={styles.textContainer}>
           <Text style={styles.successTitle}>Đăng đánh giá thành công!</Text>
           <Text style={styles.successDesc}>
-            Cảm ơn bạn đã chia sẻ trải nghiệm với cộng đồng WEGO. Đánh giá của bạn giúp mọi người có
-            những chuyến đi tuyệt vời hơn.
+            {params.placeName
+              ? `Cảm ơn bạn đã chia sẻ trải nghiệm về "${params.placeName}". Đánh giá của bạn giúp cộng đồng WEGO có những chuyến đi tuyệt vời hơn.`
+              : 'Cảm ơn bạn đã chia sẻ trải nghiệm với cộng đồng WEGO. Đánh giá của bạn giúp mọi người có những chuyến đi tuyệt vời hơn.'}
           </Text>
         </View>
 
@@ -47,13 +61,28 @@ export default function ReviewSuccessScreen() {
 
         {/* Navigation CTAs */}
         <View style={styles.btnSection}>
-          <Pressable style={styles.primaryBtn} onPress={handleGoHome}>
-            <Text style={styles.primaryBtnText}>Quay lại trang chính</Text>
-          </Pressable>
+          {params.googlePlaceId ? (
+            <>
+              <Pressable style={styles.primaryBtn} onPress={handleBackToPlace}>
+                <Ionicons name="location-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                <Text style={styles.primaryBtnText}>Xem lại địa điểm</Text>
+              </Pressable>
 
-          <Pressable style={styles.linkBtn} onPress={handleSeeExplore}>
-            <Text style={styles.linkBtnText}>Tiếp tục khám phá địa điểm</Text>
-          </Pressable>
+              <Pressable style={styles.linkBtn} onPress={handleGoHome}>
+                <Text style={styles.linkBtnText}>Quay lại trang chính</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable style={styles.primaryBtn} onPress={handleGoHome}>
+                <Text style={styles.primaryBtnText}>Quay lại trang chính</Text>
+              </Pressable>
+
+              <Pressable style={styles.linkBtn} onPress={handleBackToPlace}>
+                <Text style={styles.linkBtnText}>Tiếp tục khám phá địa điểm</Text>
+              </Pressable>
+            </>
+          )}
         </View>
       </View>
     </SafeAreaView>

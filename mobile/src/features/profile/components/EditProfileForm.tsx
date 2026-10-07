@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useNavigation } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 
 import { UserAvatar } from '@/components/UserAvatar';
@@ -27,32 +29,32 @@ const AVATAR_PRESETS = [
   {
     id: 'traveler_1',
     label: 'Khám phá',
-    url: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop',
+    url: 'https://api.dicebear.com/7.x/adventurer/png?seed=Felix&backgroundColor=b6e3f4',
   },
   {
     id: 'traveler_2',
     label: 'Phượt thủ',
-    url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop',
+    url: 'https://api.dicebear.com/7.x/adventurer/png?seed=Oliver&backgroundColor=d1d4f9',
   },
   {
     id: 'traveler_3',
     label: 'Nhiếp ảnh',
-    url: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=300&auto=format&fit=crop',
+    url: 'https://api.dicebear.com/7.x/adventurer/png?seed=Aneka&backgroundColor=c0aede',
   },
   {
     id: 'traveler_4',
     label: 'Phiêu lưu',
-    url: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300&auto=format&fit=crop',
+    url: 'https://api.dicebear.com/7.x/adventurer/png?seed=Milo&backgroundColor=ffd5dc',
   },
   {
     id: 'traveler_5',
     label: 'Biển xanh',
-    url: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=300&auto=format&fit=crop',
+    url: 'https://api.dicebear.com/7.x/adventurer/png?seed=Zoe&backgroundColor=ffdfbf',
   },
   {
     id: 'traveler_6',
     label: 'Tự do',
-    url: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=300&auto=format&fit=crop',
+    url: 'https://api.dicebear.com/7.x/adventurer/png?seed=Leo&backgroundColor=c1f0dc',
   },
 ];
 
@@ -92,6 +94,25 @@ export function EditProfileForm({
   const [pickerVisible, setPickerVisible] = useState(false);
   const [customUrlInput, setCustomUrlInput] = useState('');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+
+  // Hide Bottom Tab Bar while avatar picker bottom sheet is open
+  useEffect(() => {
+    const parent = navigation.getParent();
+    if (!parent) return;
+
+    if (pickerVisible) {
+      parent.setOptions({ tabBarStyle: { display: 'none' } });
+    } else {
+      parent.setOptions({ tabBarStyle: undefined });
+    }
+
+    return () => {
+      parent.setOptions({ tabBarStyle: undefined });
+    };
+  }, [pickerVisible, navigation]);
 
   const handlePickAvatarFromDevice = async () => {
     try {
@@ -311,10 +332,14 @@ export function EditProfileForm({
         visible={pickerVisible}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setPickerVisible(false)}
       >
         <Pressable style={styles.modalBackdrop} onPress={() => setPickerVisible(false)}>
-          <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+          <Pressable
+            style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}
+            onPress={(e) => e.stopPropagation()}
+          >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Chọn ảnh đại diện</Text>
               <Pressable onPress={() => setPickerVisible(false)} hitSlop={10}>
@@ -568,7 +593,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: BorderRadius.xl,
     borderTopRightRadius: BorderRadius.xl,
     padding: Spacing.lg,
-    paddingBottom: Spacing.xxl,
     gap: Spacing.md,
   },
   modalHeader: {

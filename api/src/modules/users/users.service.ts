@@ -67,23 +67,31 @@ export class UsersService {
       }
 
       if (typeof dto.avatarUrl === 'string') {
-        const ownedAvatar = await tx.uploadAsset.findFirst({
-          where: {
-            userId,
-            secureUrl: dto.avatarUrl,
-            purpose: UploadPurpose.AVATAR,
-            status: { in: [UploadAssetStatus.TEMPORARY, UploadAssetStatus.ATTACHED] },
-          },
-          select: { id: true },
-        });
-        if (!ownedAvatar) {
-          throw new BadRequestException('Avatar must come from an authenticated avatar upload');
-        }
+        // Chỉ kiểm tra asset nếu avatar thực sự thay đổi so với avatar hiện tại
+        if (dto.avatarUrl !== current.avatarUrl) {
+          const isInternalCloudinary =
+            dto.avatarUrl.includes('cloudinary.com') || dto.avatarUrl.includes('/upload/');
 
-        await tx.uploadAsset.update({
-          where: { id: ownedAvatar.id },
-          data: { status: UploadAssetStatus.ATTACHED, attachedAt: new Date() },
-        });
+          if (isInternalCloudinary) {
+            const ownedAvatar = await tx.uploadAsset.findFirst({
+              where: {
+                userId,
+                secureUrl: dto.avatarUrl,
+                purpose: UploadPurpose.AVATAR,
+                status: { in: [UploadAssetStatus.TEMPORARY, UploadAssetStatus.ATTACHED] },
+              },
+              select: { id: true },
+            });
+            if (!ownedAvatar) {
+              throw new BadRequestException('Avatar must come from an authenticated avatar upload');
+            }
+
+            await tx.uploadAsset.update({
+              where: { id: ownedAvatar.id },
+              data: { status: UploadAssetStatus.ATTACHED, attachedAt: new Date() },
+            });
+          }
+        }
       }
 
       const data: Prisma.UserUpdateInput = {};

@@ -15,6 +15,7 @@ import { toast } from '@/components/ui/Toast';
 import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { Colors, FontSize, Spacing } from '@/lib/theme';
+import { SearchPlacesSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import type { FavoritePlaceItem } from '@/lib/types/api.types';
 
 export function SavedPlacesList() {
@@ -104,10 +105,7 @@ export function SavedPlacesList() {
         </View>
 
         {loading ? (
-          <View style={styles.centerContainer}>
-            <ActivityIndicator size="small" color="#0060A9" />
-            <Text style={styles.loadingText}>Đang tải địa điểm...</Text>
-          </View>
+          <SearchPlacesSkeleton count={3} />
         ) : error ? (
           <View style={styles.centerContainer}>
             <Ionicons name="alert-circle-outline" size={32} color="#EF4444" />

@@ -417,21 +417,6 @@ export default function ChatScreen() {
           >
             {messages.length === 0 ? (
               <View style={styles.welcomeContainer}>
-                {/* Nút cài đặt outline mảnh trong khung tròn có shadow nhẹ */}
-                <View style={styles.settingRow}>
-                  <Pressable
-                    style={styles.settingBtn}
-                    onPress={() =>
-                      toast.info(
-                        'Mô hình: Groq AI Llama 3.3 Turbo. Chế độ: Tư vấn du lịch thông minh, gợi ý địa điểm & tối ưu chi phí.',
-                        'Cài đặt AI Assistant',
-                      )
-                    }
-                  >
-                    <Ionicons name="settings-outline" size={18} color="#64748B" />
-                  </Pressable>
-                </View>
-
                 {/* Illustration minh họa du lịch 3D/Flat tông xanh */}
                 <View style={styles.illustrationHero}>
                   <LinearGradient
@@ -740,27 +725,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: Spacing.md,
     gap: 10,
-  },
-  settingRow: {
-    width: '100%',
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    marginBottom: -10,
-  },
-  settingBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 4,
-    elevation: 2,
   },
   illustrationHero: {
     alignItems: 'center',

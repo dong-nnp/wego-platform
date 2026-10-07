@@ -20,7 +20,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
-import BottomNavBar from '@/components/BottomNavBar';
+import { TripPlanDetailSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
@@ -897,21 +897,7 @@ export default function TripPlanDetailScreen() {
   };
 
   if (loading) {
-    return (
-      <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-        <View style={styles.header}>
-          <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
-            <Ionicons name="arrow-back" size={24} color="#0058A8" />
-          </Pressable>
-          <Text style={styles.headerTitle}>Chi tiết kế hoạch</Text>
-          <View style={styles.headerBtn} />
-        </View>
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color="#0060A9" />
-          <Text style={styles.loadingText}>Đang tải chi tiết chuyến đi...</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <TripPlanDetailSkeleton />;
   }
 
   if (error || !trip) {
@@ -2718,9 +2704,6 @@ export default function TripPlanDetailScreen() {
           </View>
         </View>
       </Modal>
-
-      {/* Bottom Navigation Bar */}
-      <BottomNavBar activeTab="trip" />
     </SafeAreaView>
   );
 }

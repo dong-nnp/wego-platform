@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { WegoLogo } from '@/components/WegoLogo';
 import { UserAvatar } from '@/components/UserAvatar';
 import { router } from '@/lib/navigation';
+import { NotificationBell } from '@/components/NotificationBell';
 import { Colors, Spacing } from '@/lib/theme';
 
 export function ProfileTopBar() {
@@ -19,14 +20,7 @@ export function ProfileTopBar() {
         >
           <Ionicons name="chatbox-outline" size={20} color={Colors.blue600} />
         </Pressable>
-        <Pressable
-          accessibilityLabel="Thông báo"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={() => router.push('/(main)/notifications' as never)}
-        >
-          <Ionicons name="notifications-outline" size={20} color={Colors.blue600} />
-        </Pressable>
+        <NotificationBell size={20} color={Colors.blue600} />
         <Pressable
           accessibilityLabel="Hồ sơ cá nhân"
           accessibilityRole="button"

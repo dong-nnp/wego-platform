@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
 import { router } from '@/lib/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -12,12 +12,13 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { PlaceSearchResultItem } from '@/lib/types/api.types';
 import { Colors, Spacing } from '@/lib/theme';
+import { SearchPlacesSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import {
   clearSearchHistory,
   getSearchHistory,
@@ -39,6 +40,30 @@ export default function SearchScreen() {
   const [searchQuery, setSearchQuery] = useState(params.q || '');
   const [history, setHistory] = useState<string[]>(INITIAL_HISTORY);
   const [showFilterModal, setShowFilterModal] = useState(false);
+  const insets = useSafeAreaInsets();
+  const navigation = useNavigation();
+
+  // Hide Bottom Tab Bar while filter bottom sheet is open so it docks seamlessly to screen bottom
+  useEffect(() => {
+    const parent = navigation.getParent();
+    if (!parent) return;
+
+    if (showFilterModal) {
+      parent.setOptions({
+        tabBarStyle: { display: 'none' },
+      });
+    } else {
+      parent.setOptions({
+        tabBarStyle: undefined,
+      });
+    }
+
+    return () => {
+      parent.setOptions({
+        tabBarStyle: undefined,
+      });
+    };
+  }, [showFilterModal, navigation]);
 
   useEffect(() => {
     let isMounted = true;
@@ -424,12 +449,7 @@ export default function SearchScreen() {
         {isBrowsingOrSearching ? (
           <View style={styles.section}>
             {isSearching ? (
-              <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center' }}>
-                <ActivityIndicator size="large" color="#0066CC" />
-                <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>
-                  {hasQuery ? `Đang tìm kiếm "${searchQuery}"...` : 'Đang lọc địa điểm phù hợp...'}
-                </Text>
-              </View>
+              <SearchPlacesSkeleton count={4} />
             ) : searchError ? (
               <View style={{ paddingVertical: Spacing.xl, alignItems: 'center' }}>
                 <Ionicons name="alert-circle-outline" size={36} color={Colors.error} />
@@ -720,6 +740,7 @@ export default function SearchScreen() {
         visible={showFilterModal}
         transparent
         animationType="slide"
+        statusBarTranslucent
         onRequestClose={() => setShowFilterModal(false)}
       >
         <View style={styles.modalBackdrop}>
@@ -894,7 +915,7 @@ export default function SearchScreen() {
             </ScrollView>
 
             {/* Bottom Actions Row */}
-            <View style={styles.modalFooter}>
+            <View style={[styles.modalFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
               <Pressable style={styles.resetBtn} onPress={handleResetFilters}>
                 <Text style={styles.resetBtnText}>Đặt lại</Text>
               </Pressable>
@@ -1177,7 +1198,6 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     maxHeight: '85%',
-    paddingBottom: 20,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: -4 },
     shadowOpacity: 0.1,

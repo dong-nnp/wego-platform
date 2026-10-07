@@ -116,6 +116,26 @@ describe('UsersService', () => {
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
+  it('allows keeping existing avatarUrl without throwing error', async () => {
+    const existingUrl = 'https://lh3.googleusercontent.com/oauth/photo.jpg';
+    prisma.user.findUnique.mockResolvedValue({ avatarUrl: existingUrl });
+    prisma.user.update.mockResolvedValue({ ...profileRecord(), avatarUrl: existingUrl, fullName: 'New Name' });
+
+    const result = await service.updateProfile(1, { fullName: 'New Name', avatarUrl: existingUrl });
+    expect(result.fullName).toBe('New Name');
+    expect(prisma.uploadAsset.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('allows setting external preset avatar URL', async () => {
+    const presetUrl = 'https://api.dicebear.com/7.x/adventurer/png?seed=Felix';
+    prisma.user.findUnique.mockResolvedValue({ avatarUrl: null });
+    prisma.user.update.mockResolvedValue({ ...profileRecord(), avatarUrl: presetUrl });
+
+    const result = await service.updateProfile(1, { avatarUrl: presetUrl });
+    expect(result.avatarUrl).toBe(presetUrl);
+    expect(prisma.uploadAsset.findFirst).not.toHaveBeenCalled();
+  });
+
   it('returns paginated favorite places list', async () => {
     prisma.favorite.count.mockResolvedValue(1);
     prisma.favorite.findMany.mockResolvedValue([
