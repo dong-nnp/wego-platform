@@ -18,7 +18,10 @@ interface AuthState {
 }
 
 type AuthAction =
-  | { type: 'RESTORE_SESSION'; payload: { user: AuthUser | null; accessToken: string; refreshToken: string } }
+  | {
+      type: 'RESTORE_SESSION';
+      payload: { user: AuthUser | null; accessToken: string; refreshToken: string };
+    }
   | { type: 'LOGIN_SUCCESS'; payload: AuthResponse }
   | { type: 'UPDATE_USER'; payload: Partial<AuthUser> }
   | { type: 'LOGOUT' };
@@ -131,11 +134,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [state, login, updateUser, logout],
   );
 
-  return (
-    <AuthContext.Provider value={contextValue}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

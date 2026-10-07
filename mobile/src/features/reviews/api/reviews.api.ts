@@ -1,46 +1,32 @@
 import { apiFetch } from '@/lib/api-client';
-import type {
-  CreateReviewPayload,
-  ReviewItem,
-  ReviewListResponse,
-} from '@/lib/types/api.types';
+import type { CreateReviewPayload, ReviewItem, ReviewListResponse } from '@/lib/types/api.types';
 
 export const reviewsApi = {
-  getReviews(
-    googlePlaceId: string,
-    page = 1,
-    limit = 10,
-  ): Promise<ReviewListResponse> {
+  getReviews(googlePlaceId: string, page = 1, limit = 10): Promise<ReviewListResponse> {
     return apiFetch<ReviewListResponse>(
       `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews?page=${page}&limit=${limit}`,
       undefined,
-      { skipAuth: true }
+      { skipAuth: true },
     );
   },
 
   getMyReview(googlePlaceId: string): Promise<ReviewItem | null> {
     return apiFetch<ReviewItem | null>(
-      `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews/me`
+      `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews/me`,
     );
   },
 
-  createReview(
-    googlePlaceId: string,
-    payload: CreateReviewPayload,
-  ): Promise<ReviewItem> {
+  createReview(googlePlaceId: string, payload: CreateReviewPayload): Promise<ReviewItem> {
     const body: Record<string, any> = {
       rating: payload.rating,
       comment: payload.comment ?? payload.content,
       spendingRange: payload.spendingRange,
       photoUrls: payload.photoUrls ?? payload.photos,
     };
-    return apiFetch<ReviewItem>(
-      `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews`,
-      {
-        method: 'POST',
-        body: JSON.stringify(body),
-      }
-    );
+    return apiFetch<ReviewItem>(`/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
   },
 
   updateMyReview(
@@ -57,13 +43,10 @@ export const reviewsApi = {
       body.photoUrls = payload.photoUrls ?? payload.photos;
     }
 
-    return apiFetch<ReviewItem>(
-      `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews/me`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(body),
-      }
-    );
+    return apiFetch<ReviewItem>(`/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews/me`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
   },
 
   deleteMyReview(googlePlaceId: string): Promise<{ success: boolean; message: string }> {
@@ -71,7 +54,7 @@ export const reviewsApi = {
       `/api/v1/places/${encodeURIComponent(googlePlaceId)}/reviews/me`,
       {
         method: 'DELETE',
-      }
+      },
     );
   },
 };

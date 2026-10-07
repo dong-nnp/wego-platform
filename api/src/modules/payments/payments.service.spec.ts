@@ -176,9 +176,7 @@ describe('PaymentsService payment status reconciliation', () => {
     const synced = { ...pendingPayment, status: PaymentStatus.SUCCESS };
     const syncSpy = jest
       .spyOn(service, 'syncPayment')
-      .mockResolvedValue(
-        synced as unknown as Awaited<ReturnType<PaymentsService['getPayment']>>,
-      );
+      .mockResolvedValue(synced as unknown as Awaited<ReturnType<PaymentsService['getPayment']>>);
 
     await expect(service.getPayment(2, 7)).resolves.toEqual(synced);
     expect(syncSpy).toHaveBeenCalledWith(2, 7);
@@ -191,6 +189,74 @@ describe('PaymentsService payment status reconciliation', () => {
     await expect(service.getPayment(2, 7)).resolves.toMatchObject({
       id: 7,
       status: PaymentStatus.PENDING,
+    });
+  });
+});
+
+describe('PaymentsService administrator reconciliation', () => {
+  it('uses the payOS state and never accepts a desired status from the caller', async () => {
+    const pendingPayment = {
+      id: 7,
+      userId: 2,
+      tripPackageId: 1,
+      transactionCode: '12345678901234',
+      providerPaymentId: 'payos-link-id',
+      amount: { toNumber: () => 39000 },
+      paymentMethod: 'PAYOS',
+      status: PaymentStatus.PENDING,
+      checkoutUrl: 'https://pay.payos.vn/web/test',
+      expiresAt: null,
+      paidAt: null,
+      createdAt: new Date('2026-09-28T09:22:14.163Z'),
+      tripPackage: {
+        id: 1,
+        code: 'STARTER',
+        name: 'Starter Pack',
+        tripCount: 3,
+        price: { toNumber: () => 39000 },
+        description: null,
+      },
+    };
+    const prisma = {
+      payment: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValueOnce(pendingPayment)
+          .mockResolvedValueOnce({ ...pendingPayment, status: PaymentStatus.CANCELLED }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const payos = {
+      getPaymentLink: jest.fn().mockResolvedValue({
+        orderCode: 12345678901234,
+        amount: 39000,
+        paymentLinkId: 'payos-link-id',
+        status: 'CANCELLED',
+      }),
+    };
+    const service = new PaymentsService(
+      prisma as unknown as PrismaService,
+      payos as unknown as PayosGateway,
+      {
+        getOrThrow: jest.fn().mockReturnValue({
+          returnUrl: 'http://localhost/success',
+          cancelUrl: 'http://localhost/cancel',
+          paymentTtlMinutes: 15,
+        }),
+      } as unknown as ConfigService,
+    );
+
+    await expect(service.syncPaymentForAdmin(7)).resolves.toMatchObject({
+      id: 7,
+      status: PaymentStatus.CANCELLED,
+    });
+    expect(payos.getPaymentLink).toHaveBeenCalledWith('12345678901234');
+    expect(prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 7, status: { not: PaymentStatus.SUCCESS } },
+      data: {
+        status: PaymentStatus.CANCELLED,
+        providerPaymentId: 'payos-link-id',
+      },
     });
   });
 });

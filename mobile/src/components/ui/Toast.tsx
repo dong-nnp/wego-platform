@@ -7,15 +7,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
-  Animated,
-  Dimensions,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Animated, Dimensions, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/lib/theme';
@@ -102,13 +94,7 @@ const THEME_CONFIG: Record<
   },
 };
 
-function ToastCard({
-  item,
-  onDismiss,
-}: {
-  item: ToastItem;
-  onDismiss: (id: string) => void;
-}) {
+function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string) => void }) {
   const animY = useRef(new Animated.Value(-40)).current;
   const animOpacity = useRef(new Animated.Value(0)).current;
   const config = THEME_CONFIG[item.type] || THEME_CONFIG.info;
@@ -206,21 +192,18 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
     setToasts([]);
   }, []);
 
-  const show = useCallback(
-    (type: ToastType, message: string, options?: ToastOptions) => {
-      const id = Date.now().toString() + Math.random().toString(36).substring(2, 6);
-      const newToast: ToastItem = {
-        id,
-        type,
-        message,
-        title: options?.title,
-        duration: options?.duration,
-      };
-      // Keep up to 3 toasts at once
-      setToasts((prev) => [newToast, ...prev.slice(0, 2)]);
-    },
-    []
-  );
+  const show = useCallback((type: ToastType, message: string, options?: ToastOptions) => {
+    const id = Date.now().toString() + Math.random().toString(36).substring(2, 6);
+    const newToast: ToastItem = {
+      id,
+      type,
+      message,
+      title: options?.title,
+      duration: options?.duration,
+    };
+    // Keep up to 3 toasts at once
+    setToasts((prev) => [newToast, ...prev.slice(0, 2)]);
+  }, []);
 
   const normalizeOptions = (titleOrOptions?: string | ToastOptions): ToastOptions | undefined => {
     if (!titleOrOptions) return undefined;
@@ -232,28 +215,28 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('success', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const error = useCallback(
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('error', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const warning = useCallback(
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('warning', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const info = useCallback(
     (message: string, titleOrOptions?: string | ToastOptions) => {
       show('info', message, normalizeOptions(titleOrOptions));
     },
-    [show]
+    [show],
   );
 
   const contextValue: ToastContextValue = useMemo(
@@ -266,7 +249,7 @@ export function ToastProvider({ children }: { children?: React.ReactNode }) {
       hide,
       hideAll,
     }),
-    [show, success, error, warning, info, hide, hideAll]
+    [show, success, error, warning, info, hide, hideAll],
   );
 
   useEffect(() => {
@@ -345,7 +328,7 @@ export const toast = {
 export const showToast = (
   type: ToastType,
   message: string,
-  titleOrOptions?: string | ToastOptions
+  titleOrOptions?: string | ToastOptions,
 ) => {
   if (type === 'success') toast.success(message, titleOrOptions);
   else if (type === 'error') toast.error(message, titleOrOptions);

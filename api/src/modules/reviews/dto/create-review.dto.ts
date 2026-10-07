@@ -26,4 +26,3 @@ export class CreateReviewDto {
   @IsString()
   spendingRange?: string;
 }
-

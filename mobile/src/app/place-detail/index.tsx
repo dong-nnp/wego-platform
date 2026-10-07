@@ -5,11 +5,14 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Linking,
+  Modal,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -79,7 +82,6 @@ function getPlaceHighlights(place: PlaceCacheItem): string[] {
   return tags.length > 0 ? tags : ['Điểm tham quan'];
 }
 
-
 function formatSpendingRange(range?: string | null): string | null {
   switch (range) {
     case 'UNDER_50K':
@@ -101,10 +103,39 @@ export default function PlaceDetailScreen() {
     placeId?: string;
     googlePlaceId?: string;
     name?: string;
+    expActivityTitle?: string;
+    expCategory?: string;
+    expVenueName?: string;
+    expCity?: string;
+    expDistrict?: string;
+    expPriceRange?: string;
+    expDuration?: string;
+    expBadge?: string;
+    expReason?: string;
+    expPhotoUrl?: string;
+    expSources?: string;
   }>();
 
-  const googlePlaceId =
-    params.googlePlaceId || params.id || params.placeId || '';
+  let expSourcesList: Array<{
+    title?: string;
+    url?: string;
+    isRecent?: boolean;
+    publishedDate?: string;
+  }> = [];
+  if (params.expSources) {
+    try {
+      expSourcesList = JSON.parse(params.expSources);
+    } catch {
+      expSourcesList = [];
+    }
+  }
+
+  const googlePlaceId = params.googlePlaceId || params.id || params.placeId || '';
+
+  const { width: windowWidth } = useWindowDimensions();
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [lightboxVisible, setLightboxVisible] = useState(false);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
 
   const [place, setPlace] = useState<PlaceCacheItem | null>(null);
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
@@ -133,9 +164,7 @@ export default function PlaceDetailScreen() {
       setIsBookmarked(Boolean(placeData.isFavorited));
       setReviews(reviewsData.data || []);
     } catch (err: any) {
-      setError(
-        err?.response?.data?.message || err?.message || 'Không thể tải thông tin địa điểm.'
-      );
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải thông tin địa điểm.');
     } finally {
       setLoading(false);
     }
@@ -145,10 +174,37 @@ export default function PlaceDetailScreen() {
     fetchDetail();
   }, [fetchDetail]);
 
+  const extractCityOrProvince = (address?: string | null): string => {
+    if (!address) return '';
+    const parts = address
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) {
+      const last = parts[parts.length - 1].toLowerCase();
+      if (last.includes('việt nam') || last.includes('vietnam')) {
+        const candidate = parts[parts.length - 2];
+        return candidate.replace(/^(Thành phố|Tỉnh|TP\.?)\s+/i, '').trim();
+      }
+      const candidate = parts[parts.length - 1];
+      return candidate.replace(/^(Thành phố|Tỉnh|TP\.?)\s+/i, '').trim();
+    }
+    return '';
+  };
+
   const handleCreatePlan = () => {
+    const destinationCity = extractCityOrProvince(place?.formattedAddress);
+    const pCacheId = place?.id ? String(place.id) : undefined;
+    const gPlaceId = place?.googlePlaceId || (googlePlaceId ? String(googlePlaceId) : undefined);
+
     router.push({
       pathname: '/(main)/trip' as any,
-      params: { destination: place?.name || params.name || '' },
+      params: {
+        view: 'create',
+        ...(destinationCity ? { destination: destinationCity } : {}),
+        ...(gPlaceId ? { googlePlaceId: gPlaceId } : {}),
+        ...(pCacheId ? { placeCacheId: pCacheId } : {}),
+      },
     });
   };
 
@@ -197,9 +253,7 @@ export default function PlaceDetailScreen() {
         <View style={styles.errorContainer}>
           <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
           <Text style={styles.errorTitle}>Lỗi tải dữ liệu</Text>
-          <Text style={styles.errorSubtitle}>
-            {error || 'Không tìm thấy địa điểm này.'}
-          </Text>
+          <Text style={styles.errorSubtitle}>{error || 'Không tìm thấy địa điểm này.'}</Text>
           <Pressable style={styles.retryBtn} onPress={fetchDetail}>
             <Text style={styles.retryBtnText}>Thử lại</Text>
           </Pressable>
@@ -211,36 +265,98 @@ export default function PlaceDetailScreen() {
     );
   }
 
-  const candidatePhotos = (place.photos || []).map((p) => p.photoUrl).filter(Boolean);
+  const dbPhotos = (place.photos || []).map((p: any) => p.url || p.photoUrl).filter(Boolean);
+  const candidatePhotos = [...(params.expPhotoUrl ? [params.expPhotoUrl] : []), ...dbPhotos].filter(
+    (url, index, self) => Boolean(url) && self.indexOf(url) === index,
+  );
   const heroPhotoUrl = candidatePhotos[0] || null;
   const otherCandidatePhotos = candidatePhotos.slice(1);
 
-  // Gallery chỉ lấy ảnh thật, loại bỏ ảnh đang dùng làm hero để không trùng, và không nhét ảnh minh họa
-  const gallery = candidatePhotos.filter((url) => url !== heroPhotoUrl).slice(0, 6);
+  // Gallery hiển thị danh sách các ảnh thật
+  const gallery = candidatePhotos;
 
   return (
     <View style={styles.container}>
       <ScrollView showsVerticalScrollIndicator={false}>
-        {/* Hero image area */}
+        {/* Hero image area with Horizontal Swiper */}
         <View style={styles.heroContainer}>
-          <SmartImage
-            source={heroPhotoUrl ? { uri: heroPhotoUrl } : null}
-            candidateUris={otherCandidatePhotos}
-            categoryInfo={{
-              name: place.name,
-              primaryType: place.primaryType,
-            }}
-            style={styles.heroImage}
-            resizeMode="cover"
-            showIllustrationBadge={true}
-            badgePosition="bottom-right"
-          />
+          {candidatePhotos.length > 1 ? (
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={(e) => {
+                const offsetX = e.nativeEvent.contentOffset.x;
+                const idx = Math.round(offsetX / windowWidth);
+                setActivePhotoIdx(idx);
+              }}
+              style={styles.heroScroll}
+            >
+              {candidatePhotos.map((url, idx) => (
+                <Pressable
+                  key={idx}
+                  style={{ width: windowWidth, height: 380 }}
+                  onPress={() => {
+                    setLightboxIndex(idx);
+                    setLightboxVisible(true);
+                  }}
+                >
+                  <SmartImage
+                    source={{ uri: url }}
+                    categoryInfo={{
+                      name: place.name,
+                      primaryType: place.primaryType,
+                    }}
+                    style={styles.heroImage}
+                    resizeMode="cover"
+                    showIllustrationBadge={idx === 0}
+                    badgePosition="bottom-right"
+                  />
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : (
+            <Pressable
+              style={{ width: windowWidth, height: 380 }}
+              onPress={() => {
+                if (heroPhotoUrl) {
+                  setLightboxIndex(0);
+                  setLightboxVisible(true);
+                }
+              }}
+            >
+              <SmartImage
+                source={heroPhotoUrl ? { uri: heroPhotoUrl } : null}
+                candidateUris={otherCandidatePhotos}
+                categoryInfo={{
+                  name: place.name,
+                  primaryType: place.primaryType,
+                }}
+                style={styles.heroImage}
+                resizeMode="cover"
+                showIllustrationBadge={true}
+                badgePosition="bottom-right"
+              />
+            </Pressable>
+          )}
+
           <LinearGradient
             colors={['rgba(0,0,0,0.4)', 'transparent', 'rgba(0,0,0,0.85)']}
             style={styles.heroGradient}
+            pointerEvents="none"
           />
 
-          <SafeAreaView style={styles.heroSafe}>
+          {/* Badge đếm số ảnh khi có nhiều ảnh: 📷 1 / 4 */}
+          {candidatePhotos.length > 1 && (
+            <View style={styles.photoCountBadge} pointerEvents="none">
+              <Ionicons name="images" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Text style={styles.photoCountText}>
+                {activePhotoIdx + 1} / {candidatePhotos.length}
+              </Text>
+            </View>
+          )}
+
+          <SafeAreaView style={styles.heroSafe} pointerEvents="box-none">
             <View style={styles.heroActions}>
               <Pressable style={styles.actionBtn} onPress={() => router.back()}>
                 <Ionicons name="arrow-back" size={20} color="#1E293B" />
@@ -264,7 +380,7 @@ export default function PlaceDetailScreen() {
               </View>
             </View>
 
-            <View style={styles.heroBottomContent}>
+            <View style={styles.heroBottomContent} pointerEvents="box-none">
               <View style={styles.badgeRow}>
                 {place.primaryType ? (
                   <View style={styles.typeBadge}>
@@ -319,6 +435,85 @@ export default function PlaceDetailScreen() {
 
         {/* Content */}
         <View style={styles.content}>
+          {/* Featured Experience Section (Hiển thị trọn vẹn thông tin Workshop/Hoạt động khi đi từ thẻ trải nghiệm) */}
+          {params.expActivityTitle ? (
+            <View style={styles.expFeaturedCard}>
+              <View style={styles.expFeaturedHeader}>
+                <View style={styles.expFeaturedBadgeWrap}>
+                  <Ionicons name="sparkles" size={13} color="#7C3AED" />
+                  <Text style={styles.expFeaturedSubTitle}>TRẢI NGHIỆM ĐẶC SẮC TẠI ĐÂY</Text>
+                </View>
+                {params.expBadge ? (
+                  <View style={styles.expFeaturedPill}>
+                    <Text style={styles.expFeaturedPillText}>{params.expBadge}</Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <Text style={styles.expFeaturedTitle}>{params.expActivityTitle}</Text>
+
+              {/* Dòng thông tin giá và thời lượng */}
+              <View style={styles.expFeaturedMetaRow}>
+                {params.expDuration ? (
+                  <View style={styles.expFeaturedMetaChip}>
+                    <Ionicons name="time-outline" size={13} color="#4338CA" />
+                    <Text style={[styles.expFeaturedMetaText, { color: '#4338CA' }]}>
+                      {params.expDuration}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {params.expPriceRange ? (
+                  <View style={styles.expFeaturedPriceChip}>
+                    <Ionicons name="pricetag-outline" size={13} color="#059669" />
+                    <Text style={styles.expFeaturedPriceText}>{params.expPriceRange}</Text>
+                  </View>
+                ) : null}
+
+                {params.expDistrict || params.expCity ? (
+                  <View style={styles.expFeaturedMetaChip}>
+                    <Ionicons name="location-outline" size={13} color="#64748B" />
+                    <Text style={styles.expFeaturedMetaText}>
+                      {params.expDistrict || params.expCity}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              {/* Toàn bộ mô tả trọn vẹn 100% không bị cắt */}
+              {params.expReason ? (
+                <View style={styles.expFeaturedReasonBox}>
+                  <Text style={styles.expFeaturedReasonTitle}>Mô tả chi tiết & Điểm nổi bật:</Text>
+                  <Text style={styles.expFeaturedReasonText}>{params.expReason}</Text>
+                </View>
+              ) : null}
+
+              {/* Nguồn bài viết xác minh */}
+              {expSourcesList.length > 0 && (
+                <View style={styles.expFeaturedSourcesWrap}>
+                  <Text style={styles.expFeaturedSourcesTitle}>
+                    Nguồn bài viết & thông báo cơ sở:
+                  </Text>
+                  {expSourcesList.map((src, idx) => (
+                    <Pressable
+                      key={idx}
+                      onPress={() => {
+                        if (src.url) Linking.openURL(src.url).catch(() => {});
+                      }}
+                      style={styles.expSourceLinkItem}
+                    >
+                      <Ionicons name="newspaper-outline" size={13} color={Colors.blue600} />
+                      <Text style={styles.expSourceLinkText} numberOfLines={1}>
+                        {src.title || 'Xem bài viết giới thiệu'}
+                      </Text>
+                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+          ) : null}
+
           {/* Tags */}
           <ScrollView
             horizontal
@@ -344,13 +539,9 @@ export default function PlaceDetailScreen() {
             {place.phoneNumber ? (
               <Text style={styles.contactRow}>📞 {place.phoneNumber}</Text>
             ) : null}
-            {place.website ? (
-              <Text style={styles.contactRow}>🌐 {place.website}</Text>
-            ) : null}
+            {place.website ? <Text style={styles.contactRow}>🌐 {place.website}</Text> : null}
             <Pressable onPress={() => setShowMoreDesc(!showMoreDesc)}>
-              <Text style={styles.showMoreText}>
-                {showMoreDesc ? 'Thu gọn ▲' : 'Xem thêm ▼'}
-              </Text>
+              <Text style={styles.showMoreText}>{showMoreDesc ? 'Thu gọn ▲' : 'Xem thêm ▼'}</Text>
             </Pressable>
           </View>
 
@@ -358,11 +549,28 @@ export default function PlaceDetailScreen() {
           {gallery.length > 0 && (
             <View style={styles.section}>
               <View style={styles.galleryHeader}>
-                <Text style={styles.sectionTitle}>Hình ảnh nổi bật</Text>
+                <Text style={styles.sectionTitle}>Hình ảnh nổi bật ({gallery.length})</Text>
+                <Text style={styles.gallerySubHint}>Chạm để phóng to</Text>
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.galleryRow}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.galleryRow}
+              >
                 {gallery.map((img, idx) => (
-                  <Image key={idx} source={getSafeImageSource(img)} style={styles.galleryImage} />
+                  <Pressable
+                    key={idx}
+                    onPress={() => {
+                      setLightboxIndex(idx);
+                      setLightboxVisible(true);
+                    }}
+                    style={styles.galleryThumbWrap}
+                  >
+                    <Image source={getSafeImageSource(img)} style={styles.galleryImage} />
+                    <View style={styles.thumbZoomIcon}>
+                      <Ionicons name="expand" size={12} color="#FFFFFF" />
+                    </View>
+                  </Pressable>
                 ))}
               </ScrollView>
             </View>
@@ -414,14 +622,21 @@ export default function PlaceDetailScreen() {
                       </View>
                     </View>
                     {spending && (
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginVertical: 3 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          marginVertical: 3,
+                        }}
+                      >
                         <Ionicons name="wallet-outline" size={12} color="#059669" />
                         <Text style={{ fontSize: 11, fontWeight: '600', color: '#059669' }}>
                           Chi tiêu: {spending}
                         </Text>
                       </View>
                     )}
-                    {(rev.comment || rev.content) ? (
+                    {rev.comment || rev.content ? (
                       <Text style={styles.reviewBody}>{rev.comment || rev.content}</Text>
                     ) : null}
                   </View>
@@ -450,6 +665,60 @@ export default function PlaceDetailScreen() {
           />
         </Pressable>
       </View>
+
+      {/* Lightbox Modal xem ảnh toàn màn hình */}
+      <Modal
+        visible={lightboxVisible}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setLightboxVisible(false)}
+      >
+        <View style={styles.lightboxContainer}>
+          <SafeAreaView style={styles.lightboxHeader}>
+            <View style={styles.lightboxIndexBadge}>
+              <Text style={styles.lightboxIndexText}>
+                {lightboxIndex + 1} / {candidatePhotos.length}
+              </Text>
+            </View>
+            <Pressable style={styles.lightboxCloseBtn} onPress={() => setLightboxVisible(false)}>
+              <Ionicons name="close" size={24} color="#FFFFFF" />
+            </Pressable>
+          </SafeAreaView>
+
+          <View style={styles.lightboxBody}>
+            {candidatePhotos[lightboxIndex] && (
+              <Image
+                source={getSafeImageSource(candidatePhotos[lightboxIndex])}
+                style={styles.lightboxFullImage}
+                resizeMode="contain"
+              />
+            )}
+          </View>
+
+          {candidatePhotos.length > 1 && (
+            <View style={styles.lightboxFooter}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.lightboxThumbList}
+              >
+                {candidatePhotos.map((url, idx) => {
+                  const isSelected = idx === lightboxIndex;
+                  return (
+                    <Pressable
+                      key={idx}
+                      onPress={() => setLightboxIndex(idx)}
+                      style={[styles.lightboxThumbBtn, isSelected && styles.lightboxThumbBtnActive]}
+                    >
+                      <Image source={getSafeImageSource(url)} style={styles.lightboxThumb} />
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -794,5 +1063,237 @@ const styles = StyleSheet.create({
   bookmarkBtnActive: {
     backgroundColor: '#0060A9',
     borderColor: '#0060A9',
+  },
+
+  heroScroll: {
+    width: '100%',
+    height: 380,
+  },
+  photoCountBadge: {
+    position: 'absolute',
+    bottom: Spacing.xl + 4,
+    right: Spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    zIndex: 10,
+  },
+  photoCountText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  gallerySubHint: {
+    fontSize: 12,
+    color: Colors.textMuted,
+  },
+  galleryThumbWrap: {
+    position: 'relative',
+    marginRight: 8,
+    borderRadius: BorderRadius.md,
+    overflow: 'hidden',
+  },
+  thumbZoomIcon: {
+    position: 'absolute',
+    right: 5,
+    bottom: 5,
+    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    borderRadius: 4,
+    padding: 3,
+  },
+  lightboxContainer: {
+    flex: 1,
+    backgroundColor: '#000000',
+    justifyContent: 'space-between',
+  },
+  lightboxHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    zIndex: 20,
+  },
+  lightboxIndexBadge: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+  },
+  lightboxIndexText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  lightboxCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lightboxBody: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  lightboxFullImage: {
+    width: '100%',
+    height: '100%',
+  },
+  lightboxFooter: {
+    paddingVertical: Spacing.md,
+    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+  },
+  lightboxThumbList: {
+    paddingHorizontal: Spacing.md,
+    gap: Spacing.sm,
+  },
+  lightboxThumbBtn: {
+    width: 54,
+    height: 54,
+    borderRadius: 8,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  lightboxThumbBtnActive: {
+    borderColor: '#38BDF8',
+  },
+  lightboxThumb: {
+    width: '100%',
+    height: '100%',
+  },
+
+  // --- FEATURED EXPERIENCE CARD STYLES ---
+  expFeaturedCard: {
+    backgroundColor: '#FAF5FF',
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    marginBottom: Spacing.lg,
+    borderWidth: 1.5,
+    borderColor: '#E9D5FF',
+  },
+  expFeaturedHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  expFeaturedBadgeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  expFeaturedSubTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#7C3AED',
+    letterSpacing: 0.8,
+  },
+  expFeaturedPill: {
+    backgroundColor: '#F3E8FF',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: '#D8B4FE',
+  },
+  expFeaturedPillText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#7E22CE',
+  },
+  expFeaturedTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#1E1B4B',
+    lineHeight: 22,
+    marginBottom: Spacing.xs + 2,
+  },
+  expFeaturedMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+    marginBottom: Spacing.sm,
+  },
+  expFeaturedMetaChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  expFeaturedMetaText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  expFeaturedPriceChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.sm,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  expFeaturedPriceText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  expFeaturedReasonBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm + 2,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    gap: 3,
+  },
+  expFeaturedReasonTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#6B21A8',
+  },
+  expFeaturedReasonText: {
+    fontSize: 13,
+    color: '#334155',
+    lineHeight: 19,
+  },
+  expFeaturedSourcesWrap: {
+    marginTop: Spacing.sm,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: '#F3E8FF',
+    gap: 4,
+  },
+  expFeaturedSourcesTitle: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#6B7280',
+    textTransform: 'uppercase',
+  },
+  expSourceLinkItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 3,
+  },
+  expSourceLinkText: {
+    flex: 1,
+    fontSize: 11,
+    color: Colors.blue600,
+    fontWeight: '600',
   },
 });

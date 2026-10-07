@@ -133,14 +133,22 @@ export const tripsApi = {
     });
   },
 
-  addPlace(tripId: number, dayId: number, payload: AddTripPlacePayload): Promise<TripDetailResponse> {
+  addPlace(
+    tripId: number,
+    dayId: number,
+    payload: AddTripPlacePayload,
+  ): Promise<TripDetailResponse> {
     return apiFetch<TripDetailResponse>(`/api/v1/ai/trips/${tripId}/days/${dayId}/places`, {
       method: 'POST',
       body: JSON.stringify(payload),
     });
   },
 
-  updatePlace(tripId: number, placeId: number, payload: UpdateTripPlacePayload): Promise<TripDetailResponse> {
+  updatePlace(
+    tripId: number,
+    placeId: number,
+    payload: UpdateTripPlacePayload,
+  ): Promise<TripDetailResponse> {
     return apiFetch<TripDetailResponse>(`/api/v1/ai/trips/${tripId}/places/${placeId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -161,20 +169,28 @@ export const tripsApi = {
   },
 
   undoEdit(tripId: number, messageId: number): Promise<TripDetailResponse> {
-    return apiFetch<TripDetailResponse>(`/api/v1/ai/trips/${tripId}/messages/${messageId}/undo-edit`, {
-      method: 'POST',
-    });
+    return apiFetch<TripDetailResponse>(
+      `/api/v1/ai/trips/${tripId}/messages/${messageId}/undo-edit`,
+      {
+        method: 'POST',
+      },
+    );
   },
 
-  convertCreditToEdits(tripId: number): Promise<{ message: string; remainingCredits: number; remainingEdits: number }> {
+  convertCreditToEdits(
+    tripId: number,
+  ): Promise<{ message: string; remainingCredits: number; remainingEdits: number }> {
     return apiFetch<{ message: string; remainingCredits: number; remainingEdits: number }>(
       `/api/v1/ai/trips/${tripId}/convert-credit-to-edits`,
-      { method: 'POST' }
+      { method: 'POST' },
     );
   },
 
   async createInvite(tripId: number, expiresInDays: number = 7): Promise<TripInviteResponse> {
-    const validDays = typeof expiresInDays === 'number' && expiresInDays > 0 && expiresInDays <= 30 ? expiresInDays : 7;
+    const validDays =
+      typeof expiresInDays === 'number' && expiresInDays > 0 && expiresInDays <= 30
+        ? expiresInDays
+        : 7;
     const res = await apiFetch<any>(`/api/v1/trips/${tripId}/invites`, {
       method: 'POST',
       body: JSON.stringify({ expiresInDays: validDays }),
@@ -223,7 +239,11 @@ export const tripsApi = {
     });
   },
 
-  updateExpense(tripId: number, expenseId: number, payload: UpdateExpensePayload): Promise<TripExpenseItem> {
+  updateExpense(
+    tripId: number,
+    expenseId: number,
+    payload: UpdateExpensePayload,
+  ): Promise<TripExpenseItem> {
     return apiFetch<TripExpenseItem>(`/api/v1/trips/${tripId}/expenses/${expenseId}`, {
       method: 'PATCH',
       body: JSON.stringify(payload),
@@ -231,9 +251,12 @@ export const tripsApi = {
   },
 
   deleteExpense(tripId: number, expenseId: number): Promise<{ success: boolean; message: string }> {
-    return apiFetch<{ success: boolean; message: string }>(`/api/v1/trips/${tripId}/expenses/${expenseId}`, {
-      method: 'DELETE',
-    });
+    return apiFetch<{ success: boolean; message: string }>(
+      `/api/v1/trips/${tripId}/expenses/${expenseId}`,
+      {
+        method: 'DELETE',
+      },
+    );
   },
 
   getSuggestions(tripId: number, status?: string): Promise<TripSuggestionItem[]> {
@@ -241,7 +264,10 @@ export const tripsApi = {
     return apiFetch<TripSuggestionItem[]>(`/api/v1/ai/trips/${tripId}/suggestions${qs}`);
   },
 
-  createSuggestion(tripId: number, payload: CreateTripSuggestionPayload): Promise<TripSuggestionItem> {
+  createSuggestion(
+    tripId: number,
+    payload: CreateTripSuggestionPayload,
+  ): Promise<TripSuggestionItem> {
     return apiFetch<TripSuggestionItem>(`/api/v1/ai/trips/${tripId}/suggestions`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -257,11 +283,14 @@ export const tripsApi = {
   updateSuggestionStatus(
     tripId: number,
     suggestionId: number,
-    status: 'APPLIED' | 'DISMISSED'
+    status: 'APPLIED' | 'DISMISSED',
   ): Promise<TripSuggestionItem> {
-    return apiFetch<TripSuggestionItem>(`/api/v1/ai/trips/${tripId}/suggestions/${suggestionId}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ status }),
-    });
+    return apiFetch<TripSuggestionItem>(
+      `/api/v1/ai/trips/${tripId}/suggestions/${suggestionId}/status`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ status }),
+      },
+    );
   },
 };

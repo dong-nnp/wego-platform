@@ -24,6 +24,12 @@ import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
 import { toast } from '@/components/ui/Toast';
+import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
+import {
+  PostMediaUploader,
+  type LocalMediaItem,
+} from '@/features/community/components/PostMediaUploader';
+import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
 
 export default function CommunityScreen() {
   const { user } = useAuth();
@@ -41,6 +47,8 @@ export default function CommunityScreen() {
   const [shareModalVisible, setShareModalVisible] = useState(false);
   const [postTitle, setPostTitle] = useState('');
   const [postContent, setPostContent] = useState('');
+  const [postRating, setPostRating] = useState<number | null>(null);
+  const [postMediaList, setPostMediaList] = useState<LocalMediaItem[]>([]);
   const [isPublishing, setIsPublishing] = useState(false);
 
   const fetchPosts = useCallback(async () => {
@@ -87,10 +95,14 @@ export default function CommunityScreen() {
 
   const handleCloneTrip = (post: CommunityPostSummary) => {
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.', [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-      ]);
+      Alert.alert(
+        'Yêu cầu đăng nhập',
+        'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+        ],
+      );
       return;
     }
 
@@ -161,6 +173,8 @@ export default function CommunityScreen() {
     setSelectedTripToShare(trip);
     setPostTitle(trip.title);
     setPostContent('');
+    setPostRating(null);
+    setPostMediaList([]);
     setSelectTripModalVisible(false);
     setShareModalVisible(true);
   };
@@ -171,16 +185,36 @@ export default function CommunityScreen() {
       toast.warning('Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.', 'Lưu ý');
       return;
     }
+
+    if (postMediaList.some((m) => m.isUploading)) {
+      toast.info('Vui lòng đợi các hình ảnh/video tải lên hoàn tất trước khi đăng bài.');
+      return;
+    }
+
+    const successfulMedia = postMediaList
+      .filter((m) => Boolean(m.remoteUrl))
+      .map((m, idx) => ({
+        url: m.remoteUrl!,
+        mediaType: m.type,
+        publicId: m.publicId,
+        orderIndex: idx,
+        thumbnailUrl: m.thumbnailUrl,
+      }));
+
     try {
       setIsPublishing(true);
       await communityApi.createPost({
         tripId: selectedTripToShare.id,
         title: postTitle.trim() || selectedTripToShare.title,
         content: postContent.trim(),
+        experienceRating: postRating,
+        media: successfulMedia.length > 0 ? successfulMedia : undefined,
         visibility: 'PUBLIC',
       });
       setShareModalVisible(false);
       setSelectedTripToShare(null);
+      setPostMediaList([]);
+      setPostRating(null);
       toast.success('Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
       await fetchPosts();
     } catch (err: any) {
@@ -300,9 +334,7 @@ export default function CommunityScreen() {
 
               const daysCount = post.trip?._count?.days || 0;
               const durationText =
-                daysCount > 0
-                  ? `⏱ ${daysCount} Ngày ${Math.max(1, daysCount - 1)} Đêm`
-                  : null;
+                daysCount > 0 ? `⏱ ${daysCount} Ngày ${Math.max(1, daysCount - 1)} Đêm` : null;
               const costText = post.trip?.estimatedCost
                 ? `${(Number(post.trip.estimatedCost) / 1000000).toFixed(1).replace('.0', '')}tr đ`
                 : null;
@@ -345,14 +377,9 @@ export default function CommunityScreen() {
                           size={13}
                           color="#0058A8"
                         />
-                        <Text style={styles.visibilityText}>
-                          {durationText || 'Công khai'}
-                        </Text>
+                        <Text style={styles.visibilityText}>{durationText || 'Công khai'}</Text>
                       </View>
-                      <Pressable
-                        style={styles.heartBtn}
-                        onPress={() => handleToggleLike(post)}
-                      >
+                      <Pressable style={styles.heartBtn} onPress={() => handleToggleLike(post)}>
                         <Ionicons
                           name={post.isLiked ? 'heart' : 'heart-outline'}
                           size={16}
@@ -365,7 +392,13 @@ export default function CommunityScreen() {
                   <View style={styles.cardBody}>
                     <View style={styles.cardBodyTop}>
                       <View style={styles.titleCol}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
                           <Text style={[styles.tourTitle, { flex: 1 }]}>
                             {post.title || post.trip?.title || 'Hành trình trải nghiệm'}
                           </Text>
@@ -380,12 +413,27 @@ export default function CommunityScreen() {
                             </View>
                           ) : null}
                         </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            marginTop: 4,
+                          }}
+                        >
                           <Ionicons name="location-outline" size={13} color="#64748B" />
                           <Text style={{ fontSize: 12, color: '#64748B' }} numberOfLines={1}>
                             {tripLocation}
                           </Text>
                         </View>
+
+                        {/* Điểm trải nghiệm và Album ảnh / Video */}
+                        <PostMediaViewer
+                          media={post.media}
+                          coverImage={null}
+                          experienceRating={post.experienceRating}
+                        />
+
                         {post.content ? (
                           <Text style={styles.tourDesc} numberOfLines={2}>
                             {post.content}
@@ -421,10 +469,7 @@ export default function CommunityScreen() {
                     </View>
 
                     {/* Nút Sao chép kế hoạch chuẩn WEGO */}
-                    <Pressable
-                      style={styles.cloneTripBtn}
-                      onPress={() => handleCloneTrip(post)}
-                    >
+                    <Pressable style={styles.cloneTripBtn} onPress={() => handleCloneTrip(post)}>
                       <Ionicons name="copy-outline" size={15} color="#FFFFFF" />
                       <Text style={styles.cloneTripBtnText}>Sao chép kế hoạch</Text>
                     </Pressable>
@@ -441,7 +486,8 @@ export default function CommunityScreen() {
             </View>
             <Text style={styles.emptyTitle}>Chưa có bài viết nào</Text>
             <Text style={styles.emptySubtitle}>
-              Hiện chưa có bài đăng nào từ cộng đồng. Hãy là người đầu tiên chia sẻ chuyến đi của bạn lên WEGO!
+              Hiện chưa có bài đăng nào từ cộng đồng. Hãy là người đầu tiên chia sẻ chuyến đi của
+              bạn lên WEGO!
             </Text>
             <Pressable style={styles.refreshBtn} onPress={onRefresh}>
               <Ionicons name="reload" size={15} color="#FFFFFF" />
@@ -454,11 +500,7 @@ export default function CommunityScreen() {
       </ScrollView>
 
       {/* FAB */}
-      <Pressable
-        style={styles.fab}
-        onPress={handlePressFab}
-        disabled={loadingTrips}
-      >
+      <Pressable style={styles.fab} onPress={handlePressFab} disabled={loadingTrips}>
         {loadingTrips ? (
           <ActivityIndicator size="small" color="#FFFFFF" />
         ) : (
@@ -495,7 +537,10 @@ export default function CommunityScreen() {
               Chỉ các chuyến đi đã hoàn thành mới được hiển thị dưới đây.
             </Text>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380, marginTop: Spacing.xs }}>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ maxHeight: 380, marginTop: Spacing.xs }}
+            >
               <View style={{ gap: Spacing.sm }}>
                 {completedTrips.map((t) => (
                   <Pressable
@@ -575,7 +620,8 @@ export default function CommunityScreen() {
                       {selectedTripToShare.title}
                     </Text>
                     <Text style={styles.tripPreviewMeta}>
-                      {selectedTripToShare.totalDays || 1} ngày • {selectedTripToShare.totalPlaces || 0} địa điểm
+                      {selectedTripToShare.totalDays || 1} ngày •{' '}
+                      {selectedTripToShare.totalPlaces || 0} địa điểm
                     </Text>
                   </View>
                 </View>
@@ -609,10 +655,17 @@ export default function CommunityScreen() {
                 />
               </View>
 
+              {/* Chấm điểm trải nghiệm */}
+              <PostRatingPicker value={postRating} onChange={setPostRating} />
+
+              {/* Đính kèm hình ảnh và video */}
+              <PostMediaUploader mediaItems={postMediaList} onChangeMedia={setPostMediaList} />
+
               <View style={styles.visibilityNote}>
                 <Ionicons name="globe-outline" size={14} color="#0284C7" />
                 <Text style={styles.visibilityNoteText}>
-                  Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi lịch trình.
+                  Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi
+                  lịch trình.
                 </Text>
               </View>
             </ScrollView>

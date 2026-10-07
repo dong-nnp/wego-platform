@@ -70,7 +70,7 @@ export default function WriteReviewScreen() {
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message || 'Không thể gửi đánh giá vào lúc này. Vui lòng thử lại.',
-        'Lỗi gửi đánh giá'
+        'Lỗi gửi đánh giá',
       );
     } finally {
       setSubmitting(false);
@@ -110,10 +110,7 @@ export default function WriteReviewScreen() {
         <View style={{ width: 40 }} />
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Restaurant/Place Info Card */}
         <View style={styles.restaurantCard}>
           <Image source={{ uri: restaurantImage }} style={styles.restaurantThumb} />
@@ -187,7 +184,9 @@ export default function WriteReviewScreen() {
                     onPress={() => setSpendingRange((prev) => (prev === item.id ? null : item.id))}
                     disabled={submitting}
                   >
-                    <Text style={[styles.spendingChipText, active && styles.spendingChipTextActive]}>
+                    <Text
+                      style={[styles.spendingChipText, active && styles.spendingChipTextActive]}
+                    >
                       {item.label}
                     </Text>
                   </Pressable>
@@ -204,7 +203,9 @@ export default function WriteReviewScreen() {
                     onPress={() => setSpendingRange((prev) => (prev === item.id ? null : item.id))}
                     disabled={submitting}
                   >
-                    <Text style={[styles.spendingChipText, active && styles.spendingChipTextActive]}>
+                    <Text
+                      style={[styles.spendingChipText, active && styles.spendingChipTextActive]}
+                    >
                       {item.label}
                     </Text>
                   </Pressable>
@@ -249,17 +250,21 @@ export default function WriteReviewScreen() {
         {/* Submit Button */}
         <View style={styles.footer}>
           <Pressable
-            style={[
-              styles.submitBtn,
-              (rating === 0 || submitting) && styles.submitBtnDisabled,
-            ]}
+            style={[styles.submitBtn, (rating === 0 || submitting) && styles.submitBtnDisabled]}
             disabled={rating === 0 || submitting}
             onPress={handleSubmit}
           >
             {submitting ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
                 <Ionicons name="send" size={16} color="#FFFFFF" />
                 <Text style={styles.submitBtnText}>Gửi đánh giá</Text>
               </View>

@@ -1,5 +1,66 @@
 # web — WeGo Frontend
 
+## Xuất Excel admin
+
+Giao diện, trạng thái và file xuất dùng nhãn tiếng Việt; mã enum gửi lên API giữ
+nguyên. ID nội bộ không hiển thị trong bảng, chi tiết và file xuất. Nhật ký quản
+trị lọc theo hành động, loại đối tượng và ngày; không có ô nhập ID.
+
+Phạm vi tìm kiếm mong muốn trên FE:
+
+- Người dùng: họ tên hoặc email. BE hiện đã hỗ trợ cả hai.
+- Địa điểm: tên hoặc địa chỉ; không tìm theo mã Google Place.
+- Báo cáo đóng cửa: tên địa điểm, địa chỉ hoặc email người báo cáo; không tìm mã Google Place.
+- Thanh toán: mã giao dịch, họ tên hoặc email người dùng; không tìm ID nội bộ/mã nhà cung cấp.
+- Nhật ký quản trị: cần BE bổ sung tìm theo tên/email quản trị viên. API hiện chưa nhận
+  `search`, nên FE chưa gửi tham số này để tránh lỗi kiểm tra DTO.
+
+FE giữ cách gửi từ khóa qua `search` và phân trang/bộ lọc hiện có. Chỉ cập nhật gợi ý
+ô tìm kiếm, không lọc cục bộ trên một trang vì sẽ bỏ sót dữ liệu ở các trang khác.
+BE vẫn là bản trước khi chỉnh sửa: địa điểm/báo cáo còn tìm mã Google Place; thanh toán
+chưa tìm họ tên; báo cáo chưa tìm email người báo cáo. Người phụ trách BE cần cập nhật
+API và triển khai để các yêu cầu trên hoạt động đầy đủ. Không thay đổi BE trong phần này.
+
+Chỉ trang **Quản lý thanh toán** có nút **Xuất Excel**. Không có tính năng nhập Excel
+hoặc trang nháp nhập dữ liệu. Xuất `.xlsx` cho tất cả các trang thanh toán theo bộ
+lọc tại thời điểm bấm nút (100 dòng/request, tối đa 10.000 dòng). Có tiến độ và
+nút hủy; chuyển trang sẽ hủy quá trình xuất. Với bộ dữ liệu lớn hơn, thu hẹp bộ lọc.
+
+File có tiêu đề tiếng Việt, bộ lọc Excel và sheet thông tin xuất. Số tiền
+được giữ dạng số. Các chuỗi bắt đầu bằng ký tự công thức vẫn là text. Không xuất
+token, mật khẩu hoặc snapshot JSON trước/sau của audit log. ExcelJS chỉ được tải
+khi cần tạo file. GET phân trang hiện chưa có snapshot nhất quán từ backend;
+quá trình xuất báo lỗi nếu tổng số dòng thay đổi hoặc tải thiếu dữ liệu.
+
+Kiểm tra: `npm run test:excel-export -w web`.
+
+## Cache dữ liệu admin
+
+Tổng quan vận hành có hai biểu đồ: cơ cấu tài khoản (đang hoạt động/đã khóa/đã xóa)
+và số giao dịch theo sáu trạng thái thanh toán, trên toàn bộ thời gian. Chỉ dùng API GET
+admin đã có: `meta.total` của từng bộ lọc trạng thái, `limit=1`; không tải toàn bộ danh sách,
+không dựng số liệu mẫu hay suy ra doanh thu. Mỗi biểu đồ có cache, trạng thái tải/lỗi/rỗng
+riêng. Không thêm endpoint hoặc thay đổi BE. Test: `npm run test:dashboard-charts -w web`.
+
+`useAdminQuery` dùng Zustand để giữ dữ liệu trong bộ nhớ theo trang, bộ lọc và ID.
+Request cùng key được dùng chung, không hủy khi chuyển trang hoặc Strict Mode chạy
+cleanup trong dev. Quay lại trang có cache sẽ hiện dữ liệu ngay. Cache được giới hạn
+100 key (các request đang chạy không bị loại bỏ).
+
+- Trong 5 phút, cache còn mới nên không gọi GET lại khi quay lại trang.
+- Cache quá 5 phút được tải lại ngầm khi mở trang, focus tab hoặc lần kiểm tra mỗi
+  phút ở trang đang hiển thị. Dữ liệu cũ vẫn được giữ khi tải hoặc lỗi mạng.
+- Mutation admin thành công đánh dấu các cache cũ; trang đang mở tải lại, các trang
+  khác tải lại khi truy cập. Nút làm mới/thử lại luôn có thể yêu cầu tải lại.
+- Đăng xuất hoặc đăng nhập lại xóa cache và hủy request cũ. Cache không ghi vào
+  localStorage: F5 hoặc đóng tab sẽ tải lại dữ liệu.
+
+Thay đổi từ người dùng/admin khác hiện được phát hiện qua GET định kỳ, chưa có
+thông báo real-time hoặc endpoint version. Muốn chỉ GET khi có thay đổi cần BE bổ
+sung SSE/WebSocket hoặc version/ETag cho từng nhóm dữ liệu.
+
+Kiểm tra cache: `npm run test:admin-cache -w web`.
+
 Next.js 16 (App Router) + TypeScript + Tailwind CSS v4.
 
 ## Chạy

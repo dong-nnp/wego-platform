@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PostStatus, PostVisibility } from '@prisma/client';
+import { PostStatus, PostVisibility, Prisma } from '@prisma/client';
 
 export class CommunityAuthorResponseDto {
   @ApiProperty({ example: 1 })
@@ -30,6 +30,22 @@ export class CommunityPostResponseDto {
 
   @ApiPropertyOptional({ nullable: true })
   coverImage: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 5 })
+  experienceRating?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Danh sách ảnh và video đính kèm bài viết',
+    type: 'array',
+  })
+  media?: Array<{
+    id: number;
+    url: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+    publicId?: string | null;
+    orderIndex: number;
+    thumbnailUrl?: string | null;
+  }>;
 
   @ApiProperty({ enum: PostVisibility })
   visibility: PostVisibility;
@@ -63,7 +79,7 @@ export class CommunityPostSummaryResponseDto extends CommunityPostResponseDto {
     title: string;
     startDate: Date | null;
     endDate: Date | null;
-    estimatedCost: any;
+    estimatedCost: Prisma.Decimal | null;
     _count?: { days: number };
   } | null;
 }
@@ -82,7 +98,7 @@ export class CommunityTripResponseDto {
   endDate: Date | null;
 
   @ApiPropertyOptional({ nullable: true })
-  estimatedCost: any;
+  estimatedCost: Prisma.Decimal | null;
 
   @ApiPropertyOptional({ nullable: true })
   _count?: { days: number };

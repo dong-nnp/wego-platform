@@ -2,13 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
 import { useEffect, useRef, useState } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { WegoLogo } from '@/components/WegoLogo';
@@ -148,7 +142,9 @@ export default function OtpScreen() {
             {otp.map((digit, i) => (
               <TextInput
                 key={i}
-                ref={(ref) => { inputRefs.current[i] = ref; }}
+                ref={(ref) => {
+                  inputRefs.current[i] = ref;
+                }}
                 style={[styles.otpBox, digit ? styles.otpBoxFilled : undefined]}
                 value={digit}
                 onChangeText={(val) => handleChange(val, i)}

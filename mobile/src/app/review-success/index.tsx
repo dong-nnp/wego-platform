@@ -1,11 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 
@@ -32,7 +27,8 @@ export default function ReviewSuccessScreen() {
         <View style={styles.textContainer}>
           <Text style={styles.successTitle}>Đăng đánh giá thành công!</Text>
           <Text style={styles.successDesc}>
-            Cảm ơn bạn đã chia sẻ trải nghiệm với cộng đồng WEGO. Đánh giá của bạn giúp mọi người có những chuyến đi tuyệt vời hơn.
+            Cảm ơn bạn đã chia sẻ trải nghiệm với cộng đồng WEGO. Đánh giá của bạn giúp mọi người có
+            những chuyến đi tuyệt vời hơn.
           </Text>
         </View>
 

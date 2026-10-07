@@ -19,11 +19,21 @@ export interface CreateCommentPayload {
   parentCommentId?: number;
 }
 
+export interface PostMediaItemInput {
+  url: string;
+  mediaType?: 'IMAGE' | 'VIDEO';
+  publicId?: string;
+  orderIndex?: number;
+  thumbnailUrl?: string;
+}
+
 export interface CreateCommunityPostPayload {
   tripId: number;
   title?: string;
   content: string;
   coverImage?: string;
+  experienceRating?: number | null;
+  media?: PostMediaItemInput[];
   visibility?: 'PUBLIC' | 'PRIVATE';
 }
 

@@ -1,12 +1,5 @@
 export type PlaceCategoryKey =
-  | 'CAFE'
-  | 'RESTAURANT'
-  | 'HOTEL'
-  | 'CULTURE'
-  | 'NATURE'
-  | 'BEACH'
-  | 'MOUNTAIN'
-  | 'TRAVEL';
+  'CAFE' | 'RESTAURANT' | 'HOTEL' | 'CULTURE' | 'NATURE' | 'BEACH' | 'MOUNTAIN' | 'TRAVEL';
 
 export interface PlaceCategoryInput {
   name?: string | null;
@@ -185,7 +178,8 @@ export function detectPlaceCategory(input?: PlaceCategoryInput | null): PlaceCat
     }
 
     // 5. Biển đảo (loại trừ ngoại lệ Tam Đảo, bãi đỗ xe, bãi giữ xe)
-    const isParking = nameLower.includes('bãi đỗ') || nameLower.includes('bãi giữ') || nameLower.includes('bãi xe');
+    const isParking =
+      nameLower.includes('bãi đỗ') || nameLower.includes('bãi giữ') || nameLower.includes('bãi xe');
     if (
       !nameLower.includes('tam đảo') &&
       !isParking &&

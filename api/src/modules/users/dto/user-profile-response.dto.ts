@@ -55,4 +55,3 @@ export class UserProfileResponseDto {
   @ApiProperty({ type: UserProfileStatsDto })
   stats: UserProfileStatsDto;
 }
-

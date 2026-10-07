@@ -132,7 +132,9 @@ async function main() {
   console.log(`Successfully inserted ${result.count} new place tags.`);
 
   const totalPlaceTags = await prisma.placeTag.count();
-  console.log(`Done! Created ${result.count} tag associations. Total PlaceTag count in DB: ${totalPlaceTags}`);
+  console.log(
+    `Done! Created ${result.count} tag associations. Total PlaceTag count in DB: ${totalPlaceTags}`,
+  );
 }
 
 main()

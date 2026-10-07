@@ -33,10 +33,7 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
       if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
         const textInside = part.slice(2, -2);
         return (
-          <Text
-            key={partKey}
-            style={[baseStyle, isUser ? styles.userBoldText : styles.boldText]}
-          >
+          <Text key={partKey} style={[baseStyle, isUser ? styles.userBoldText : styles.boldText]}>
             {textInside}
           </Text>
         );
@@ -57,10 +54,7 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
       if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
         const textInside = part.slice(1, -1);
         return (
-          <Text
-            key={partKey}
-            style={[baseStyle, isUser ? styles.userCodeText : styles.codeText]}
-          >
+          <Text key={partKey} style={[baseStyle, isUser ? styles.userCodeText : styles.codeText]}>
             {textInside}
           </Text>
         );
@@ -85,7 +79,11 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
     renderedBlocks.push(
       <Text
         key={`para-${blockIdx}`}
-        style={[styles.paragraph, isUser ? styles.userBubbleText : styles.aiBubbleText]}
+        style={[
+          styles.paragraph,
+          isUser ? styles.userBubbleText : styles.aiBubbleText,
+          isUser && { marginBottom: 2 },
+        ]}
       >
         {renderInlineFormattedText(
           paraText,
@@ -151,9 +149,7 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
       renderedBlocks.push(
         <View key={`bullet-${idx}`} style={styles.listItemRow}>
           <Text style={[styles.bulletDot, isUser && styles.userBulletDot]}>•</Text>
-          <Text
-            style={[styles.listItemText, isUser ? styles.userBubbleText : styles.aiBubbleText]}
-          >
+          <Text style={[styles.listItemText, isUser ? styles.userBubbleText : styles.aiBubbleText]}>
             {renderInlineFormattedText(
               itemText,
               isUser ? styles.userBubbleText : styles.aiBubbleText,
@@ -174,9 +170,7 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
       renderedBlocks.push(
         <View key={`num-${idx}`} style={styles.listItemRow}>
           <Text style={[styles.numPrefix, isUser && styles.userNumPrefix]}>{num}.</Text>
-          <Text
-            style={[styles.listItemText, isUser ? styles.userBubbleText : styles.aiBubbleText]}
-          >
+          <Text style={[styles.listItemText, isUser ? styles.userBubbleText : styles.aiBubbleText]}>
             {renderInlineFormattedText(
               itemText,
               isUser ? styles.userBubbleText : styles.aiBubbleText,

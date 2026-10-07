@@ -1,11 +1,7 @@
 /* eslint-disable react-hooks/immutability */
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { BorderRadius, Colors, FontSize, Gradients, Shadow, Spacing } from '@/lib/theme';
 
 interface PrimaryButtonProps {

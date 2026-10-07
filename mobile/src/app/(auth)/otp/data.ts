@@ -3,4 +3,6 @@ export const OTP_CONFIG = {
   initialCountdown: 59,
 };
 
-export default function RouteIgnore() { return null; }
+export default function RouteIgnore() {
+  return null;
+}

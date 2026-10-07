@@ -1,4 +1,13 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Patch, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -36,10 +45,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Lấy các hoạt động gần đây của tôi (đánh giá, chuyến đi đã tạo)' })
   @ApiOkResponse({ type: RecentActivitiesResponseDto })
   @ApiQuery({ name: 'limit', required: false, example: 5 })
-  getMyActivities(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query('limit') limit?: string,
-  ) {
+  getMyActivities(@CurrentUser() user: AuthenticatedUser, @Query('limit') limit?: string) {
     const limitNum = limit ? parseInt(limit, 10) : 5;
     return this.usersService.getMyActivities(user.id, limitNum);
   }
@@ -91,4 +97,3 @@ export class UsersController {
     return this.usersService.updateProfile(user.id, dto);
   }
 }
-

@@ -191,6 +191,12 @@ export class EnvironmentVariables {
   @IsOptional()
   APP_WEB_URL: string = 'http://localhost:5173';
 
+  /** Minimum account age that allows a user to submit a place closure report without prior interaction. */
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  CLOSURE_REPORT_MIN_ACCOUNT_AGE_DAYS: number = 30;
+
   @IsString()
   @IsNotEmpty()
   PAYOS_CLIENT_ID: string;

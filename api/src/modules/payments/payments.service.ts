@@ -6,13 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import {
-  PaymentMethod,
-  PaymentStatus,
-  PaymentType,
-  Prisma,
-  QuotaAction,
-} from '@prisma/client';
+import { PaymentMethod, PaymentStatus, PaymentType, Prisma, QuotaAction } from '@prisma/client';
 import { randomInt } from 'crypto';
 
 import { AppConfig } from '../../config/configuration';
@@ -145,8 +139,20 @@ export class PaymentsService {
 
   async syncPayment(userId: number, paymentId: number): Promise<PaymentResponseDto> {
     const payment = await this.findOwnedPayment(userId, paymentId);
+    await this.reconcilePayment(payment);
+    return this.toResponse(await this.findOwnedPayment(userId, paymentId));
+  }
+
+  /** Admin-only caller entry point. Authorization remains in the admin controller/service. */
+  async syncPaymentForAdmin(paymentId: number): Promise<PaymentResponseDto> {
+    const payment = await this.findPayment(paymentId);
+    await this.reconcilePayment(payment);
+    return this.toResponse(await this.findPayment(paymentId));
+  }
+
+  private async reconcilePayment(payment: PaymentWithPackage): Promise<void> {
     if (payment.status === PaymentStatus.SUCCESS || payment.status === PaymentStatus.REFUNDED) {
-      return this.toResponse(payment);
+      return;
     }
 
     const remote = await this.payos.getPaymentLink(payment.transactionCode);
@@ -168,8 +174,6 @@ export class PaymentsService {
         },
       });
     }
-
-    return this.toResponse(await this.findOwnedPayment(userId, paymentId));
   }
 
   async handleWebhook(payload: unknown): Promise<PaymentWebhookResponseDto> {
@@ -309,6 +313,15 @@ export class PaymentsService {
   private async findOwnedPayment(userId: number, paymentId: number): Promise<PaymentWithPackage> {
     const payment = await this.prisma.payment.findFirst({
       where: { id: paymentId, userId },
+      include: paymentInclude,
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    return payment;
+  }
+
+  private async findPayment(paymentId: number): Promise<PaymentWithPackage> {
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
       include: paymentInclude,
     });
     if (!payment) throw new NotFoundException('Payment not found');

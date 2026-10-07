@@ -20,19 +20,33 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import axios from 'axios';
-import { ApiTags, ApiOperation, ApiQuery, ApiParam, ApiConsumes, ApiBody, ApiBearerAuth } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiQuery,
+  ApiParam,
+  ApiConsumes,
+  ApiBody,
+  ApiBearerAuth,
+} from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Role } from '@prisma/client';
 import { PlacesService, SeedPlaceItem } from './places.service';
 import { SearchPlacesDto } from './dto/places.dto';
 import { DiscoveryService } from './discovery.service';
 import { GetDiscoveryPlacesQueryDto } from './dto/discovery.dto';
+import { GetExperiencesQueryDto } from './dto/experience.dto';
+import { ExperienceService } from './experience.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
+import { ContentModerationService } from '../admin/content-moderation.service';
+import { DeletePlacePhotoDto } from '../admin/dto/content-moderation.dto';
+import { AdminPlacesService } from '../admin/admin-places.service';
+import { CreateClosureReportDto, RefreshPlaceDto } from '../admin/dto/admin-place.dto';
 
 @ApiTags('places')
 @Controller('places')
@@ -41,6 +55,9 @@ export class PlacesController {
     private readonly placesService: PlacesService,
     private readonly cloudinaryService: CloudinaryService,
     private readonly discoveryService: DiscoveryService,
+    private readonly experienceService: ExperienceService,
+    private readonly contentModerationService: ContentModerationService,
+    private readonly adminPlacesService: AdminPlacesService,
   ) {}
 
   // GET /places/discovery
@@ -58,6 +75,23 @@ export class PlacesController {
   @ApiOperation({ summary: 'Kích hoạt làm mới danh sách điểm đến xu hướng thủ công (Admin)' })
   triggerDiscoveryRefresh() {
     return this.discoveryService.triggerRefresh();
+  }
+
+  // GET /places/experiences
+  @Get('experiences')
+  @ApiOperation({
+    summary:
+      'Lấy danh sách hoạt động trải nghiệm "Ăn gì, chơi đâu?" (Workshop, Photobooth, Cooking...)',
+  })
+  getExperiences(@Query() dto: GetExperiencesQueryDto) {
+    return this.experienceService.getExperiences(dto);
+  }
+
+  // POST /places/experiences/refresh
+  @Post('experiences/refresh')
+  @ApiOperation({ summary: 'Kích hoạt làm mới danh sách trải nghiệm "Ăn gì, chơi đâu?" thủ công' })
+  triggerExperienceRefresh() {
+    return this.experienceService.triggerRefresh();
   }
 
   // GET /places/search?q=cafe+hanoi&limit=10
@@ -119,7 +153,12 @@ export class PlacesController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Dọn cache cũ > 6 tháng (admin, mặc định dry-run)' })
-  @ApiQuery({ name: 'dryRun', required: false, example: 'true', description: 'true = chỉ liệt kê, false = xóa thật' })
+  @ApiQuery({
+    name: 'dryRun',
+    required: false,
+    example: 'true',
+    description: 'true = chỉ liệt kê, false = xóa thật',
+  })
   cleanup(@Query('dryRun') dryRun?: string) {
     const isDryRun = dryRun !== 'false';
     return this.placesService.cleanupStaleRecords(isDryRun);
@@ -132,8 +171,27 @@ export class PlacesController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Force refresh cache từ Google (admin)' })
   @ApiParam({ name: 'googlePlaceId', example: 'ChIJlclXM5WrNTERDqL5tGu_ugE' })
-  forceRefresh(@Param('googlePlaceId') googlePlaceId: string) {
-    return this.placesService.forceRefresh(googlePlaceId);
+  async forceRefresh(
+    @Param('googlePlaceId') googlePlaceId: string,
+    @CurrentUser() admin: AuthenticatedUser,
+    @Body() dto: RefreshPlaceDto,
+  ) {
+    const before = await this.adminPlacesService.captureRefreshSnapshot(googlePlaceId);
+    const result = await this.placesService.forceRefresh(googlePlaceId);
+    await this.adminPlacesService.recordForceRefresh(admin, dto.reason, before);
+    return result;
+  }
+
+  @Post(':googlePlaceId/closure-reports')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Report a place as temporarily or permanently closed' })
+  createClosureReport(
+    @Param('googlePlaceId') googlePlaceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateClosureReportDto,
+  ): ReturnType<AdminPlacesService['createClosureReport']> {
+    return this.adminPlacesService.createClosureReport(user.id, googlePlaceId, dto);
   }
 
   // POST /places/:googlePlaceId/report — User báo thông tin sai
@@ -187,15 +245,16 @@ export class PlacesController {
           new FileTypeValidator({ fileType: /(jpg|jpeg|png|webp)$/i }),
         ],
       }),
-    ) file: Express.Multer.File,
+    )
+    file: Express.Multer.File,
   ) {
     if (!file) {
       throw new BadRequestException('Vui lòng đính kèm file ảnh');
     }
-    
+
     // Upload lên Cloudinary
     const photoUrl = await this.cloudinaryService.uploadFile(file);
-    
+
     // Lưu URL vào database
     return this.placesService.addPhoto(googlePlaceId, user.id, photoUrl);
   }
@@ -210,8 +269,9 @@ export class PlacesController {
     @Param('googlePlaceId') googlePlaceId: string,
     @Param('photoId', ParseIntPipe) photoId: number,
     @CurrentUser() user: AuthenticatedUser,
+    @Body() dto?: DeletePlacePhotoDto,
   ) {
-    return this.placesService.deletePhoto(googlePlaceId, photoId, user.id, user.role);
+    return this.contentModerationService.deletePlacePhoto(user, googlePlaceId, photoId, dto);
   }
 
   // POST /places/:id/favorite
@@ -221,11 +281,7 @@ export class PlacesController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Lưu hoặc bỏ lưu địa điểm yêu thích (Toggle)' })
   @ApiParam({ name: 'id', description: 'Place Cache ID (số) hoặc Google Place ID (chuỗi)' })
-  toggleFavorite(
-    @Param('id') placeIdentifier: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
+  toggleFavorite(@Param('id') placeIdentifier: string, @CurrentUser() user: AuthenticatedUser) {
     return this.placesService.toggleFavorite(placeIdentifier, user.id);
   }
 }
-

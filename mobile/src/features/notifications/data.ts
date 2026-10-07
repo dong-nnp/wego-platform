@@ -26,7 +26,8 @@ export interface NotificationItem {
 export const notificationAssets = {
   headerAvatar: require('../../../assets/notifications/header-avatar.png') as ImageSourcePropType,
   linhDan: require('../../../assets/notifications/linh-dan.png') as ImageSourcePropType,
-  trekkingCommunity: require('../../../assets/notifications/trekking-community.png') as ImageSourcePropType,
+  trekkingCommunity:
+    require('../../../assets/notifications/trekking-community.png') as ImageSourcePropType,
 };
 
 export const notificationFilters: NotificationFilter[] = [

@@ -112,6 +112,15 @@ export interface CommunityPostSummary {
   title: string | null;
   content: string;
   coverImage: string | null;
+  experienceRating?: number | null;
+  media?: Array<{
+    id: number;
+    url: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+    publicId?: string | null;
+    orderIndex: number;
+    thumbnailUrl?: string | null;
+  }>;
   visibility: PostVisibility;
   status: PostStatus;
   likeCount: number;
@@ -274,6 +283,9 @@ export interface PlaceCacheItem {
 export interface TripPlaceItem {
   id: number;
   tripDayId: number;
+  itemType?: 'PLACE' | 'ACTIVITY';
+  locationMode?: 'LINKED' | 'STAY_AT_PREVIOUS' | 'UNSPECIFIED';
+  activityTitle?: string | null;
   placeCacheId: number | null;
   orderIndex: number;
   arrivalTime: string | null;
@@ -285,6 +297,7 @@ export interface TripPlaceItem {
   aiPlaceName?: string | null;
   aiDescription?: string | null;
   estimatedCost?: number | null;
+  isVerified?: boolean;
   placeCache: PlaceCacheItem | null;
 }
 
@@ -373,12 +386,12 @@ export interface ConversationSummaryItem {
 
 export interface DayPlanPlaceItem {
   orderIndex: number;
-  startTime: string;      // "07:30"
-  endTime: string;        // "08:30"
+  startTime: string; // "07:30"
+  endTime: string; // "08:30"
   placeName: string;
   category: 'MEAL' | 'ATTRACTION' | 'ACTIVITY' | 'CAFE';
-  mealType?: string;      // "Bữa sáng" | "Bữa trưa" | "Bữa tối" | "Cafe"
-  duration: number;       // Thời lượng tính bằng phút
+  mealType?: string; // "Bữa sáng" | "Bữa trưa" | "Bữa tối" | "Cafe"
+  duration: number; // Thời lượng tính bằng phút
   description: string;
   isVerified: boolean;
   placeCacheId?: number | null;
@@ -578,7 +591,6 @@ export interface MyReviewListResponse {
   };
 }
 
-
 // --- PAYMENTS ---
 export type TripPackageCode = 'STARTER' | 'EXPLORER' | 'GROUP';
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
@@ -750,13 +762,7 @@ export interface AcceptInviteResponse {
 
 // --- NOTIFICATIONS ---
 export type NotificationType =
-  | 'SYSTEM'
-  | 'LIKE'
-  | 'COMMENT'
-  | 'INVITE'
-  | 'BADGE'
-  | 'PROMOTION'
-  | 'TRIP_UPDATE';
+  'SYSTEM' | 'LIKE' | 'COMMENT' | 'INVITE' | 'BADGE' | 'PROMOTION' | 'TRIP_UPDATE';
 
 export type ReferenceType = 'TRIP' | 'POST' | 'PLACE' | 'BADGE';
 
@@ -787,3 +793,51 @@ export interface NotificationListResponse {
   total: number;
 }
 
+// --- LOCAL EXPERIENCES ("ĂN GÌ, CHƠI ĐÂU?") ---
+export interface ExperienceActivityItem {
+  id: number;
+  activityTitle: string;
+  category:
+    | 'food'
+    | 'drink'
+    | 'dessert'
+    | 'cooking'
+    | 'workshop'
+    | 'photobooth'
+    | 'outdoor'
+    | 'craft'
+    | 'art'
+    | 'sport'
+    | string;
+  venueName: string;
+  city: string;
+  district?: string | null;
+  priceRange?: string | null;
+  duration?: string | null;
+  badge?: string | null;
+  reason: string;
+  sources: Array<{
+    url: string;
+    title: string;
+    publishedDate: string | null;
+    isRecent: boolean;
+  }>;
+  googlePlaceId: string;
+  placeCacheId?: number | null;
+  name: string;
+  formattedAddress: string;
+  primaryPhoto?: { url: string } | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  wegoRating?: number | null;
+  wegoReviewCount?: number;
+  displayOrder: number;
+  updatedAt: string;
+}
+
+export interface ExperiencesResponse {
+  data: ExperienceActivityItem[];
+  updatedAt: string | null;
+  isStale: boolean;
+  expiresAt: string | null;
+}

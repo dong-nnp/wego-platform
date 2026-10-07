@@ -14,11 +14,12 @@ import { CLOUDINARY_CLIENT } from './cloudinary.provider';
 import type { CloudinaryClient } from './cloudinary.provider';
 import { UploadImageResponseDto } from './dto/upload-image-response.dto';
 
-const UPLOAD_TIMEOUT_MS = 15_000;
+const UPLOAD_TIMEOUT_MS = 30_000;
 const PURPOSE_FOLDER: Record<UploadPurpose, string> = {
   [UploadPurpose.AVATAR]: 'avatars',
   [UploadPurpose.REVIEW]: 'reviews',
   [UploadPurpose.POST_COVER]: 'post-covers',
+  [UploadPurpose.POST_MEDIA]: 'post-media',
 };
 
 @Injectable()
@@ -36,33 +37,96 @@ export class UploadService {
     purpose: UploadPurpose,
     file?: Express.Multer.File,
   ): Promise<UploadImageResponseDto> {
+    const res = await this.uploadMedia(userId, purpose, file);
+    return { url: res.url };
+  }
+
+  async uploadMedia(
+    userId: number,
+    purpose: UploadPurpose,
+    file?: Express.Multer.File,
+  ): Promise<UploadImageResponseDto> {
     if (!file) {
-      throw new BadRequestException('Image file is required in the file field');
-    }
-    if (!this.hasMatchingImageSignature(file.buffer, file.mimetype)) {
-      throw new BadRequestException('File content does not match a supported image format');
+      throw new BadRequestException('File đính kèm không được để trống');
     }
 
-    const uploaded = await this.uploadToCloudinary(file.buffer, purpose);
-    try {
-      await this.prisma.uploadAsset.create({
-        data: {
-          userId,
-          publicId: uploaded.public_id,
-          secureUrl: uploaded.secure_url,
-          purpose,
-          width: uploaded.width,
-          height: uploaded.height,
-          bytes: uploaded.bytes,
-          format: uploaded.format,
-        },
-      });
-    } catch (error) {
-      await this.destroyQuietly(uploaded.public_id);
-      throw error;
+    const isVideo = file.mimetype.startsWith('video/');
+    const isImage = file.mimetype.startsWith('image/');
+
+    if (!isImage && !isVideo) {
+      throw new BadRequestException('Chỉ chấp nhận file ảnh hoặc video');
     }
 
-    return { url: uploaded.secure_url };
+    if (isImage) {
+      if (!this.hasMatchingImageSignature(file.buffer, file.mimetype)) {
+        throw new BadRequestException('File không khớp với định dạng ảnh hợp lệ (JPEG, PNG, WebP)');
+      }
+
+      const uploaded = await this.uploadToCloudinary(file.buffer, purpose);
+      try {
+        await this.prisma.uploadAsset.create({
+          data: {
+            userId,
+            publicId: uploaded.public_id,
+            secureUrl: uploaded.secure_url,
+            purpose,
+            width: uploaded.width,
+            height: uploaded.height,
+            bytes: uploaded.bytes,
+            format: uploaded.format,
+          },
+        });
+      } catch (error) {
+        await this.destroyQuietly(uploaded.public_id, 'image');
+        throw error;
+      }
+
+      return {
+        url: uploaded.secure_url,
+        publicId: uploaded.public_id,
+        mediaType: 'IMAGE',
+      };
+    } else {
+      // Xử lý Video (tối đa 50MB, thời lượng <= 60s)
+      if (file.buffer.length > 50 * 1024 * 1024) {
+        throw new BadRequestException('Video không được vượt quá 50 MB');
+      }
+
+      const uploaded = await this.uploadVideoToCloudinary(file.buffer, purpose);
+
+      // Kiểm tra thời lượng video (nếu Cloudinary trả về duration)
+      if (uploaded.duration && uploaded.duration > 65) {
+        await this.destroyQuietly(uploaded.public_id, 'video');
+        throw new BadRequestException('Thời lượng video không được vượt quá 60 giây');
+      }
+
+      const thumbnailUrl = uploaded.secure_url.replace(/\.[^/.]+$/, '.jpg');
+
+      try {
+        await this.prisma.uploadAsset.create({
+          data: {
+            userId,
+            publicId: uploaded.public_id,
+            secureUrl: uploaded.secure_url,
+            purpose,
+            width: uploaded.width,
+            height: uploaded.height,
+            bytes: uploaded.bytes,
+            format: uploaded.format,
+          },
+        });
+      } catch (error) {
+        await this.destroyQuietly(uploaded.public_id, 'video');
+        throw error;
+      }
+
+      return {
+        url: uploaded.secure_url,
+        publicId: uploaded.public_id,
+        mediaType: 'VIDEO',
+        thumbnailUrl,
+      };
+    }
   }
 
   private uploadToCloudinary(buffer: Buffer, purpose: UploadPurpose): Promise<UploadApiResponse> {
@@ -106,10 +170,49 @@ export class UploadService {
     });
   }
 
-  private async destroyQuietly(publicId: string): Promise<void> {
+  private uploadVideoToCloudinary(
+    buffer: Buffer,
+    purpose: UploadPurpose,
+  ): Promise<UploadApiResponse> {
+    const root = this.config.get<string>('cloudinary.uploadFolder') ?? 'wego';
+
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        stream.destroy(new Error('Cloudinary video upload timed out'));
+        reject(new BadGatewayException('Tải video lên máy chủ quá thời gian quy định'));
+      }, UPLOAD_TIMEOUT_MS);
+
+      const stream = this.cloudinary.uploader.upload_stream(
+        {
+          resource_type: 'video',
+          folder: `${root}/${PURPOSE_FOLDER[purpose]}`,
+          allowed_formats: ['mp4', 'mov', 'webm'],
+          unique_filename: true,
+          use_filename: false,
+          overwrite: false,
+          timeout: UPLOAD_TIMEOUT_MS,
+        },
+        (error?: UploadApiErrorResponse, result?: UploadApiResponse) => {
+          clearTimeout(timer);
+          if (error || !result?.secure_url || !result.public_id) {
+            reject(new BadGatewayException('Không thể tải video lên dịch vụ lưu trữ'));
+            return;
+          }
+          resolve(result);
+        },
+      );
+
+      stream.end(buffer);
+    });
+  }
+
+  private async destroyQuietly(
+    publicId: string,
+    resourceType: 'image' | 'video' = 'image',
+  ): Promise<void> {
     try {
       await this.cloudinary.uploader.destroy(publicId, {
-        resource_type: 'image',
+        resource_type: resourceType,
         invalidate: true,
       });
     } catch (error) {

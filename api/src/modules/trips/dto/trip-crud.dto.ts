@@ -203,7 +203,10 @@ export class TripSummaryItemDto {
   @ApiProperty({ example: 2, description: 'Số lượng thành viên đang tham gia' })
   memberCount: number;
 
-  @ApiPropertyOptional({ example: 'https://images.unsplash.com/...', description: 'Ảnh đại diện chuyến đi' })
+  @ApiPropertyOptional({
+    example: 'https://images.unsplash.com/...',
+    description: 'Ảnh đại diện chuyến đi',
+  })
   coverPhoto: string | null;
 
   @ApiProperty({ example: '2026-09-19T18:00:00.000Z' })

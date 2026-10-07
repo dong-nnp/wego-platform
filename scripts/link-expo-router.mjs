@@ -40,5 +40,7 @@ try {
   console.log(`[postinstall] ✓ Linked node_modules/expo-router → mobile/node_modules/expo-router`);
 } catch (err) {
   console.warn('[postinstall] Could not create expo-router symlink:', err.message);
-  console.warn('[postinstall] You may need to run: mklink /J node_modules\\expo-router mobile\\node_modules\\expo-router');
+  console.warn(
+    '[postinstall] You may need to run: mklink /J node_modules\\expo-router mobile\\node_modules\\expo-router',
+  );
 }

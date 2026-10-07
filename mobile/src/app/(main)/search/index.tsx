@@ -61,7 +61,9 @@ export default function SearchScreen() {
   const [popularPlaces, setPopularPlaces] = useState<PlaceSearchResultItem[]>([]);
 
   // Filter States
-  const [selectedSort, setSelectedSort] = useState<'relevant' | 'near_me' | 'high_rating'>('relevant');
+  const [selectedSort, setSelectedSort] = useState<'relevant' | 'near_me' | 'high_rating'>(
+    'relevant',
+  );
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [selectedRating, setSelectedRating] = useState<string | null>(null);
   const [selectedDistance, setSelectedDistance] = useState<string | null>(null);
@@ -119,7 +121,7 @@ export default function SearchScreen() {
         rating?: string | null;
         distance?: string | null;
         tags?: string[];
-      }
+      },
     ) => {
       const trimmed = query.trim();
       const activeSort = customFilters?.sort ?? selectedSort;
@@ -165,7 +167,9 @@ export default function SearchScreen() {
         });
         setSearchResults(Array.isArray(results) ? results : (results as any)?.data || []);
         if (trimmed && trimmed.length >= 2) {
-          saveSearchKeyword(trimmed).then(setHistory).catch(() => null);
+          saveSearchKeyword(trimmed)
+            .then(setHistory)
+            .catch(() => null);
         }
       } catch {
         setSearchError('Không thể tìm kiếm địa điểm lúc này. Vui lòng thử lại.');
@@ -173,7 +177,14 @@ export default function SearchScreen() {
         setIsSearching(false);
       }
     },
-    [selectedSort, selectedCategories, selectedRating, selectedDistance, selectedTags, userLocation]
+    [
+      selectedSort,
+      selectedCategories,
+      selectedRating,
+      selectedDistance,
+      selectedTags,
+      userLocation,
+    ],
   );
 
   // Debounced search when typing
@@ -215,14 +226,14 @@ export default function SearchScreen() {
   // Toggle Category selection
   const toggleCategory = (catId: string) => {
     setSelectedCategories((prev) =>
-      prev.includes(catId) ? prev.filter((c) => c !== catId) : [...prev, catId]
+      prev.includes(catId) ? prev.filter((c) => c !== catId) : [...prev, catId],
     );
   };
 
   // Toggle Tag selection
   const toggleTag = (tagId: string) => {
     setSelectedTags((prev) =>
-      prev.includes(tagId) ? prev.filter((t) => t !== tagId) : [...prev, tagId]
+      prev.includes(tagId) ? prev.filter((t) => t !== tagId) : [...prev, tagId],
     );
   };
 
@@ -284,12 +295,7 @@ export default function SearchScreen() {
       {/* Search Header */}
       <View style={styles.header}>
         <View style={styles.searchBar}>
-          <Ionicons
-            name="search-outline"
-            size={18}
-            color="#94A3B8"
-            style={styles.searchIcon}
-          />
+          <Ionicons name="search-outline" size={18} color="#94A3B8" style={styles.searchIcon} />
           <TextInput
             style={styles.input}
             value={searchQuery}
@@ -341,12 +347,7 @@ export default function SearchScreen() {
                 size={15}
                 color={activeFiltersCount > 0 ? '#FFFFFF' : '#334155'}
               />
-              <Text
-                style={[
-                  styles.filterText,
-                  activeFiltersCount > 0 && styles.filterTextActive,
-                ]}
-              >
+              <Text style={[styles.filterText, activeFiltersCount > 0 && styles.filterTextActive]}>
                 Bộ lọc
               </Text>
               {activeFiltersCount > 0 && (
@@ -359,10 +360,7 @@ export default function SearchScreen() {
 
           {/* Quick Near Me toggle */}
           <Pressable
-            style={[
-              styles.filterChip,
-              selectedSort === 'near_me' && styles.filterChipActive,
-            ]}
+            style={[styles.filterChip, selectedSort === 'near_me' && styles.filterChipActive]}
             onPress={handleQuickSortNearMe}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
@@ -372,10 +370,7 @@ export default function SearchScreen() {
                 color={selectedSort === 'near_me' ? '#FFFFFF' : '#334155'}
               />
               <Text
-                style={[
-                  styles.filterText,
-                  selectedSort === 'near_me' && styles.filterTextActive,
-                ]}
+                style={[styles.filterText, selectedSort === 'near_me' && styles.filterTextActive]}
               >
                 Gần tôi
               </Text>
@@ -392,11 +387,7 @@ export default function SearchScreen() {
                 onPress={() => handleQuickCategory(cat.id)}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons
-                    name={cat.icon}
-                    size={14}
-                    color={active ? '#FFFFFF' : '#334155'}
-                  />
+                  <Ionicons name={cat.icon} size={14} color={active ? '#FFFFFF' : '#334155'} />
                   <Text style={[styles.filterText, active && styles.filterTextActive]}>
                     {cat.label}
                   </Text>
@@ -407,10 +398,7 @@ export default function SearchScreen() {
 
           {/* Quick 4.0+ Rating */}
           <Pressable
-            style={[
-              styles.filterChip,
-              selectedRating === '4.0' && styles.filterChipActive,
-            ]}
+            style={[styles.filterChip, selectedRating === '4.0' && styles.filterChipActive]}
             onPress={() => {
               const next = selectedRating === '4.0' ? null : '4.0';
               setSelectedRating(next);
@@ -424,10 +412,7 @@ export default function SearchScreen() {
                 color={selectedRating === '4.0' ? '#FFFFFF' : '#F59E0B'}
               />
               <Text
-                style={[
-                  styles.filterText,
-                  selectedRating === '4.0' && styles.filterTextActive,
-                ]}
+                style={[styles.filterText, selectedRating === '4.0' && styles.filterTextActive]}
               >
                 4.0+
               </Text>
@@ -467,7 +452,14 @@ export default function SearchScreen() {
             ) : searchResults.length === 0 ? (
               <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center' }}>
                 <Ionicons name="search-outline" size={44} color="#CBD5E1" />
-                <Text style={{ marginTop: Spacing.md, fontSize: 16, fontWeight: '600', color: Colors.textPrimary }}>
+                <Text
+                  style={{
+                    marginTop: Spacing.md,
+                    fontSize: 16,
+                    fontWeight: '600',
+                    color: Colors.textPrimary,
+                  }}
+                >
                   Không tìm thấy địa điểm
                 </Text>
                 <Text style={{ marginTop: 4, color: Colors.textMuted, textAlign: 'center' }}>
@@ -523,11 +515,21 @@ export default function SearchScreen() {
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                           <Ionicons name="location-outline" size={13} color="#64748B" />
-                          <Text style={{ fontSize: 12, color: '#64748B', flex: 1 }} numberOfLines={1}>
+                          <Text
+                            style={{ fontSize: 12, color: '#64748B', flex: 1 }}
+                            numberOfLines={1}
+                          >
                             {place.formattedAddress}
                           </Text>
                         </View>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 2 }}>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 10,
+                            marginTop: 2,
+                          }}
+                        >
                           {place.rating !== undefined && place.rating !== null && (
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
                               <Ionicons name="star" size={13} color="#F59E0B" />
@@ -605,21 +607,13 @@ export default function SearchScreen() {
                 {SUGGESTIONS.map((item) => (
                   <Pressable
                     key={item.label}
-                    style={[
-                      styles.suggestionChip,
-                      item.trend && styles.suggestionChipActive,
-                    ]}
+                    style={[styles.suggestionChip, item.trend && styles.suggestionChipActive]}
                     onPress={() => handleSelectKeyword(item.label)}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      {item.trend && (
-                        <Ionicons name="trending-up" size={14} color="#0066CC" />
-                      )}
+                      {item.trend && <Ionicons name="trending-up" size={14} color="#0066CC" />}
                       <Text
-                        style={[
-                          styles.suggestionLabel,
-                          item.trend && styles.suggestionLabelActive,
-                        ]}
+                        style={[styles.suggestionLabel, item.trend && styles.suggestionLabelActive]}
                       >
                         {item.label}
                       </Text>
@@ -690,8 +684,7 @@ export default function SearchScreen() {
                             place.photos?.[0]?.photoUrl || (place as any).primaryPhoto?.url
                               ? {
                                   uri:
-                                    place.photos?.[0]?.photoUrl ||
-                                    (place as any).primaryPhoto?.url,
+                                    place.photos?.[0]?.photoUrl || (place as any).primaryPhoto?.url,
                                 }
                               : null
                           }
@@ -706,7 +699,9 @@ export default function SearchScreen() {
                         />
                         <View style={styles.cardGradientOverlay} />
                         <View style={styles.cardInfo}>
-                          <Text style={styles.cardName} numberOfLines={1}>{place.name}</Text>
+                          <Text style={styles.cardName} numberOfLines={1}>
+                            {place.name}
+                          </Text>
                         </View>
                       </Pressable>
                     ))}
@@ -728,10 +723,7 @@ export default function SearchScreen() {
         onRequestClose={() => setShowFilterModal(false)}
       >
         <View style={styles.modalBackdrop}>
-          <Pressable
-            style={styles.modalOverlayDismiss}
-            onPress={() => setShowFilterModal(false)}
-          />
+          <Pressable style={styles.modalOverlayDismiss} onPress={() => setShowFilterModal(false)} />
 
           <View style={styles.modalSheet}>
             {/* Drag handle */}
@@ -771,10 +763,7 @@ export default function SearchScreen() {
                     return (
                       <Pressable
                         key={opt.id}
-                        style={[
-                          styles.sortChip,
-                          active && styles.sortChipActive,
-                        ]}
+                        style={[styles.sortChip, active && styles.sortChipActive]}
                         onPress={() => {
                           setSelectedSort(opt.id);
                           if (opt.id === 'near_me' && !userLocation) {
@@ -782,12 +771,7 @@ export default function SearchScreen() {
                           }
                         }}
                       >
-                        <Text
-                          style={[
-                            styles.sortChipText,
-                            active && styles.sortChipTextActive,
-                          ]}
-                        >
+                        <Text style={[styles.sortChipText, active && styles.sortChipTextActive]}>
                           {opt.label}
                         </Text>
                       </Pressable>
@@ -805,10 +789,7 @@ export default function SearchScreen() {
                     return (
                       <Pressable
                         key={cat.id}
-                        style={[
-                          styles.categoryChip,
-                          active && styles.categoryChipActive,
-                        ]}
+                        style={[styles.categoryChip, active && styles.categoryChipActive]}
                         onPress={() => toggleCategory(cat.id)}
                       >
                         <Ionicons
@@ -817,10 +798,7 @@ export default function SearchScreen() {
                           color={active ? '#FFFFFF' : '#475569'}
                         />
                         <Text
-                          style={[
-                            styles.categoryChipText,
-                            active && styles.categoryChipTextActive,
-                          ]}
+                          style={[styles.categoryChipText, active && styles.categoryChipTextActive]}
                         >
                           {cat.label}
                         </Text>
@@ -839,21 +817,13 @@ export default function SearchScreen() {
                     return (
                       <Pressable
                         key={rate.id}
-                        style={[
-                          styles.ratingCard,
-                          active && styles.ratingCardActive,
-                        ]}
+                        style={[styles.ratingCard, active && styles.ratingCardActive]}
                         onPress={() =>
                           setSelectedRating((prev) => (prev === rate.id ? null : rate.id))
                         }
                       >
                         <Ionicons name="star" size={16} color="#F59E0B" />
-                        <Text
-                          style={[
-                            styles.ratingLabel,
-                            active && styles.ratingLabelActive,
-                          ]}
-                        >
+                        <Text style={[styles.ratingLabel, active && styles.ratingLabelActive]}>
                           {rate.label}
                         </Text>
                       </Pressable>
@@ -871,10 +841,7 @@ export default function SearchScreen() {
                     return (
                       <Pressable
                         key={dist.id}
-                        style={[
-                          styles.distanceChip,
-                          active && styles.distanceChipActive,
-                        ]}
+                        style={[styles.distanceChip, active && styles.distanceChipActive]}
                         onPress={() => {
                           const next = active ? null : String(dist.radius);
                           setSelectedDistance(next);
@@ -889,10 +856,7 @@ export default function SearchScreen() {
                           color={active ? '#FFFFFF' : '#475569'}
                         />
                         <Text
-                          style={[
-                            styles.distanceChipText,
-                            active && styles.distanceChipTextActive,
-                          ]}
+                          style={[styles.distanceChipText, active && styles.distanceChipTextActive]}
                         >
                           {dist.label}
                         </Text>
@@ -911,10 +875,7 @@ export default function SearchScreen() {
                     return (
                       <Pressable
                         key={tag.id}
-                        style={[
-                          styles.tagChip,
-                          active && styles.tagChipActive,
-                        ]}
+                        style={[styles.tagChip, active && styles.tagChipActive]}
                         onPress={() => toggleTag(tag.id)}
                       >
                         <Ionicons
@@ -922,12 +883,7 @@ export default function SearchScreen() {
                           size={14}
                           color={active ? '#FFFFFF' : '#475569'}
                         />
-                        <Text
-                          style={[
-                            styles.tagChipText,
-                            active && styles.tagChipTextActive,
-                          ]}
-                        >
+                        <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
                           {tag.label}
                         </Text>
                       </Pressable>
@@ -939,17 +895,11 @@ export default function SearchScreen() {
 
             {/* Bottom Actions Row */}
             <View style={styles.modalFooter}>
-              <Pressable
-                style={styles.resetBtn}
-                onPress={handleResetFilters}
-              >
+              <Pressable style={styles.resetBtn} onPress={handleResetFilters}>
                 <Text style={styles.resetBtnText}>Đặt lại</Text>
               </Pressable>
 
-              <Pressable
-                style={styles.applyBtn}
-                onPress={handleApplyFilters}
-              >
+              <Pressable style={styles.applyBtn} onPress={handleApplyFilters}>
                 <Text style={styles.applyBtnText}>
                   Áp dụng {activeFiltersCount > 0 ? `(${activeFiltersCount})` : ''}
                 </Text>

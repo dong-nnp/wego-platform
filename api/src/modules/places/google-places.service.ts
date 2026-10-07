@@ -73,7 +73,7 @@ export class GooglePlacesService {
   ): Promise<GooglePlace[]> {
     if (!this.apiKey) return [];
 
-    const requestBody: Record<string, any> = {
+    const requestBody: Record<string, unknown> = {
       textQuery: query,
       languageCode: 'vi',
       maxResultCount: Math.min(maxResults, 20),
@@ -106,17 +106,13 @@ export class GooglePlacesService {
       };
     }
 
-    const res = await axios.post<{ places: GooglePlace[] }>(
-      PLACES_API_URL,
-      requestBody,
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': this.apiKey,
-          'X-Goog-FieldMask': FIELD_MASK,
-        },
+    const res = await axios.post<{ places: GooglePlace[] }>(PLACES_API_URL, requestBody, {
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': this.apiKey,
+        'X-Goog-FieldMask': FIELD_MASK,
       },
-    );
+    });
 
     return res.data.places ?? [];
   }
@@ -125,15 +121,12 @@ export class GooglePlacesService {
     if (!this.apiKey) return null;
 
     try {
-      const res = await axios.get<GooglePlace>(
-        `${PLACE_DETAIL_URL}/${googlePlaceId}`,
-        {
-          headers: {
-            'X-Goog-Api-Key': this.apiKey,
-            'X-Goog-FieldMask': DETAIL_FIELD_MASK,
-          },
+      const res = await axios.get<GooglePlace>(`${PLACE_DETAIL_URL}/${googlePlaceId}`, {
+        headers: {
+          'X-Goog-Api-Key': this.apiKey,
+          'X-Goog-FieldMask': DETAIL_FIELD_MASK,
         },
-      );
+      });
       return res.data ?? null;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 404) {

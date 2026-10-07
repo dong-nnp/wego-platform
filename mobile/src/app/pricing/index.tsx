@@ -102,7 +102,7 @@ export default function PricingScreen() {
     try {
       setCheckingOutId(pkg.id);
       const res = await paymentsApi.createCheckout(pkg.id);
-      
+
       if (!res.checkoutUrl) {
         toast.error('Không thể tạo liên kết thanh toán. Vui lòng thử lại sau.');
         return;
@@ -158,10 +158,7 @@ export default function PricingScreen() {
         <View style={styles.headerRight} />
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {/* User Quota Banner */}
         <LinearGradient
           colors={['#00467F', '#001B2B']}
@@ -248,19 +245,21 @@ export default function PricingScreen() {
                       </View>
                     </View>
 
-                    {pkg.description ? (
-                      <Text style={styles.pkgDesc}>{pkg.description}</Text>
-                    ) : null}
+                    {pkg.description ? <Text style={styles.pkgDesc}>{pkg.description}</Text> : null}
 
                     {/* Features list */}
                     <View style={styles.featureList}>
                       <View style={styles.featureItem}>
                         <Ionicons name="checkmark-circle" size={16} color={Colors.blue500} />
-                        <Text style={styles.featureText}>Lên lịch trình từng ngày tự động tối ưu</Text>
+                        <Text style={styles.featureText}>
+                          Lên lịch trình từng ngày tự động tối ưu
+                        </Text>
                       </View>
                       <View style={styles.featureItem}>
                         <Ionicons name="checkmark-circle" size={16} color={Colors.blue500} />
-                        <Text style={styles.featureText}>Gợi ý quán ăn & điểm check-in chuẩn xác</Text>
+                        <Text style={styles.featureText}>
+                          Gợi ý quán ăn & điểm check-in chuẩn xác
+                        </Text>
                       </View>
                       <View style={styles.featureItem}>
                         <Ionicons name="checkmark-circle" size={16} color={Colors.blue500} />
@@ -282,12 +281,7 @@ export default function PricingScreen() {
                         <ActivityIndicator size="small" color="#FFFFFF" />
                       ) : (
                         <>
-                          <Text
-                            style={[
-                              styles.buyBtnText,
-                              isPopular && styles.buyBtnTextPopular,
-                            ]}
-                          >
+                          <Text style={[styles.buyBtnText, isPopular && styles.buyBtnTextPopular]}>
                             Mua ngay
                           </Text>
                           <Ionicons

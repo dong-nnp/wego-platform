@@ -9,7 +9,7 @@ export class AiCleanupService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly aiTripPlannerService: AiTripPlannerService
+    private readonly aiTripPlannerService: AiTripPlannerService,
   ) {}
 
   @Cron(CronExpression.EVERY_5_MINUTES)
@@ -30,7 +30,7 @@ export class AiCleanupService {
       const result = await this.prisma.trip.updateMany({
         where: {
           id: trip.id,
-          status: 'GENERATING',        // re-check status at DB level
+          status: 'GENERATING', // re-check status at DB level
           updatedAt: { lt: threshold }, // re-check freshness
         },
         data: { status: 'GENERATION_FAILED' },

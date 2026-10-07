@@ -17,9 +17,7 @@ export class ApiError extends Error {
     readonly body: ApiErrorBody | null,
   ) {
     super(
-      Array.isArray(body?.message)
-        ? body.message.join(', ')
-        : (body?.message ?? `HTTP ${status}`),
+      Array.isArray(body?.message) ? body.message.join(', ') : (body?.message ?? `HTTP ${status}`),
     );
     this.name = 'ApiError';
   }
@@ -29,12 +27,18 @@ export function getFriendlyErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     const msg = err.message;
     if (msg.includes('Invalid email or password')) return 'Email hoặc mật khẩu không chính xác.';
-    if (msg.includes('Email is already in use') || msg.includes('Email already registered')) return 'Email này đã được sử dụng.';
-    if (msg.includes('Password must be at least 8 characters')) return 'Mật khẩu phải từ 8 ký tự, bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt.';
-    if (msg.includes('Account is banned') || msg.includes('suspended')) return 'Tài khoản của bạn đã bị khóa hoặc tạm ngừng.';
-    if (msg.includes('OTP không hợp lệ') || msg.includes('Invalid or expired OTP')) return 'Mã OTP không hợp lệ hoặc đã hết hạn.';
-    if (msg.includes('Reset token không hợp lệ') || msg.includes('Reset token is invalid')) return 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.';
-    if (msg.includes('At least one profile field')) return 'Vui lòng cung cấp ít nhất một thông tin cần cập nhật.';
+    if (msg.includes('Email is already in use') || msg.includes('Email already registered'))
+      return 'Email này đã được sử dụng.';
+    if (msg.includes('Password must be at least 8 characters'))
+      return 'Mật khẩu phải từ 8 ký tự, bao gồm chữ hoa, chữ thường, số và ký tự đặc biệt.';
+    if (msg.includes('Account is banned') || msg.includes('suspended'))
+      return 'Tài khoản của bạn đã bị khóa hoặc tạm ngừng.';
+    if (msg.includes('OTP không hợp lệ') || msg.includes('Invalid or expired OTP'))
+      return 'Mã OTP không hợp lệ hoặc đã hết hạn.';
+    if (msg.includes('Reset token không hợp lệ') || msg.includes('Reset token is invalid'))
+      return 'Mã đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.';
+    if (msg.includes('At least one profile field'))
+      return 'Vui lòng cung cấp ít nhất một thông tin cần cập nhật.';
     if (msg.includes('AI_REQUEST_IN_FLIGHT') || msg.includes('Tin nhắn trước đang được xử lý')) {
       return 'Tin nhắn trước đang được xử lý, vui lòng chờ trong giây lát.';
     }
@@ -87,7 +91,11 @@ export async function apiFetch<T>(
   init?: RequestInit,
   options?: ApiFetchOptions,
 ): Promise<T> {
-  const isFormData = typeof FormData !== 'undefined' && init?.body instanceof FormData;
+  const isFormData =
+    Boolean(init?.body) &&
+    ((typeof FormData !== 'undefined' && init?.body instanceof FormData) ||
+      typeof (init?.body as any)?.getParts === 'function' ||
+      Object.prototype.toString.call(init?.body) === '[object FormData]');
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),

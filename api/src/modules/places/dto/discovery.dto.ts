@@ -3,15 +3,18 @@ import { Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export class GetDiscoveryPlacesQueryDto {
-  @ApiPropertyOptional({ description: 'Số kết quả tối đa', default: 10, minimum: 1, maximum: 20 })
+  @ApiPropertyOptional({ description: 'Số kết quả tối đa', default: 20, minimum: 1, maximum: 30 })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(20)
-  limit?: number = 10;
+  @Max(30)
+  limit?: number = 20;
 
-  @ApiPropertyOptional({ description: 'Lọc theo category: nature, beach, city, culture', example: 'nature' })
+  @ApiPropertyOptional({
+    description: 'Lọc theo category: nature, beach, city, culture',
+    example: 'nature',
+  })
   @IsOptional()
   @IsString()
   category?: string;
