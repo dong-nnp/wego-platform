@@ -4,7 +4,6 @@ import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   KeyboardAvoidingView,
   Platform,
@@ -22,6 +21,7 @@ import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import { toast } from '@/components/ui/Toast';
 import { ChatBubbleContent, DayPlanOptionCard, DayPlanDetailModal } from '@/features/ai/components';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { router } from '@/lib/navigation';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { FontSize, Spacing } from '@/lib/theme';
@@ -1233,6 +1233,17 @@ export default function TripAiChatScreen() {
     option: DayPlanOption;
     messageId: number;
   } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+  const [confirmModalLoading, setConfirmModalLoading] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   // Pulse animation cho chấm xanh "Trực tuyến"
@@ -1421,34 +1432,32 @@ export default function TripAiChatScreen() {
   const handleUndoEdit = (messageId: number) => {
     if (!tripId) return;
 
-    Alert.alert(
-      'Hoàn tác chỉnh sửa',
-      'Bạn có muốn khôi phục lại lịch trình trước lần sửa đổi này?',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Hoàn tác',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setUndoing(true);
-              await tripsApi.undoEdit(tripId, messageId);
-              const updatedTrip = await tripsApi.getTripDetail(tripId);
-              setTrip(updatedTrip);
-              if (conversationId) {
-                const fullConv = await aiApi.getConversation(conversationId);
-                setMessages(fullConv.messages || []);
-              }
-              toast.success('Đã khôi phục lại lịch trình trước đó!');
-            } catch (err: any) {
-              toast.error(err?.response?.data?.message || 'Không thể hoàn tác lịch trình.');
-            } finally {
-              setUndoing(false);
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Hoàn tác chỉnh sửa',
+      message: 'Bạn có muốn khôi phục lại lịch trình trước lần sửa đổi này?',
+      confirmText: 'Hoàn tác',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'arrow-undo-outline',
+      onConfirm: async () => {
+        try {
+          setUndoing(true);
+          await tripsApi.undoEdit(tripId, messageId);
+          const updatedTrip = await tripsApi.getTripDetail(tripId);
+          setTrip(updatedTrip);
+          if (conversationId) {
+            const fullConv = await aiApi.getConversation(conversationId);
+            setMessages(fullConv.messages || []);
+          }
+          toast.success('Đã khôi phục lại lịch trình trước đó!');
+        } catch (err: any) {
+          toast.error(err?.response?.data?.message || 'Không thể hoàn tác lịch trình.');
+        } finally {
+          setUndoing(false);
+        }
+      },
+    });
   };
 
   const remainingEdits = trip ? Math.max(0, trip.freeAIEditLimit - trip.usedAIEditCount) : 0;
@@ -1481,34 +1490,33 @@ export default function TripAiChatScreen() {
 
   const handleResetConversation = () => {
     if (!tripId || sending) return;
-    Alert.alert(
-      'Bắt đầu đoạn chat mới',
-      'Bạn có muốn xóa đoạn chat hiện tại và bắt đầu hội thoại mới với AI cho chuyến đi này?',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Bắt đầu mới',
-          onPress: async () => {
-            try {
-              setInitialLoading(true);
-              const tripData = await tripsApi.getTripDetail(tripId);
-              setTrip(tripData);
-              const conv = await aiApi.createConversation(
-                `Chỉnh sửa lịch trình: ${tripData.title}`,
-                tripId,
-                true,
-              );
-              setConversationId(conv.id);
-              setMessages([]);
-            } catch {
-              toast.error('Không thể khởi tạo đoạn chat mới.');
-            } finally {
-              setInitialLoading(false);
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Bắt đầu đoạn chat mới',
+      message: 'Bạn có muốn xóa đoạn chat hiện tại và bắt đầu hội thoại mới với AI cho chuyến đi này?',
+      confirmText: 'Bắt đầu mới',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'refresh-outline',
+      onConfirm: async () => {
+        try {
+          setInitialLoading(true);
+          const tripData = await tripsApi.getTripDetail(tripId);
+          setTrip(tripData);
+          const conv = await aiApi.createConversation(
+            `Chỉnh sửa lịch trình: ${tripData.title}`,
+            tripId,
+            true,
+          );
+          setConversationId(conv.id);
+          setMessages([]);
+        } catch {
+          toast.error('Không thể khởi tạo đoạn chat mới.');
+        } finally {
+          setInitialLoading(false);
+        }
+      },
+    });
   };
 
   const handleToggleSelectCard = (item: ParsedSuggestionCard) => {
@@ -1550,14 +1558,16 @@ export default function TripAiChatScreen() {
     if (!tripId || items.length === 0 || applyingBatch) return;
 
     if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
-      Alert.alert(
-        'Hết lượt chỉnh sửa miễn phí',
-        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt chỉnh sửa miễn phí',
+        message: 'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        confirmText: 'Đổi ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: handleConvertCredit,
+      });
       return;
     }
 
@@ -1609,139 +1619,141 @@ export default function TripAiChatScreen() {
     }
   };
 
-  const handleApplyDayPlan = async (option: DayPlanOption, messageId: number) => {
+  const handleApplyDayPlan = (option: DayPlanOption, messageId: number) => {
     if (!tripId || applyingDayPlan) return;
 
     if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
-      Alert.alert(
-        'Hết lượt chỉnh sửa miễn phí',
-        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt chỉnh sửa miễn phí',
+        message: 'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        confirmText: 'Đổi ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: handleConvertCredit,
+      });
       return;
     }
 
-    Alert.alert(
-      'Áp dụng phương án lịch trình',
-      `Bạn có chắc chắn muốn thay thế toàn bộ lịch trình Ngày ${option.dayNumber} bằng phương án "${option.title}"?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI.`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Áp dụng',
-          onPress: async () => {
-            try {
-              setApplyingDayPlan(true);
-              const requestId = generateUUID();
-              const res = await aiApi.applyDayPlan(tripId, {
-                requestId,
-                messageId,
-                optionId: option.optionId,
-              });
+    setConfirmModal({
+      visible: true,
+      title: 'Áp dụng phương án lịch trình',
+      message: `Bạn có chắc chắn muốn thay thế toàn bộ lịch trình Ngày ${option.dayNumber} bằng phương án "${option.title}"?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI.`,
+      confirmText: 'Áp dụng',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'checkmark-circle-outline',
+      onConfirm: async () => {
+        try {
+          setApplyingDayPlan(true);
+          const requestId = generateUUID();
+          const res = await aiApi.applyDayPlan(tripId, {
+            requestId,
+            messageId,
+            optionId: option.optionId,
+          });
 
-              if (res.trip) {
-                setTrip(res.trip);
-              }
-              if (res.message) {
-                setMessages((prev) => [...prev, res.message!]);
-              }
-              setAppliedDayPlans((prev) => ({
-                ...prev,
-                [messageId]: option.optionId || option.title,
-              }));
-              setViewingDayPlanOption(null);
-              toast.success(
-                `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`,
-              );
-              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
-            } catch (err: any) {
-              toast.error(
-                getFriendlyErrorMessage(err) ||
-                  err?.response?.data?.message ||
-                  err?.message ||
-                  'Có lỗi xảy ra khi áp dụng phương án.',
-                'Không thể áp dụng',
-              );
-            } finally {
-              setApplyingDayPlan(false);
-            }
-          },
-        },
-      ],
-    );
+          if (res.trip) {
+            setTrip(res.trip);
+          }
+          if (res.message) {
+            setMessages((prev) => [...prev, res.message!]);
+          }
+          setAppliedDayPlans((prev) => ({
+            ...prev,
+            [messageId]: option.optionId || option.title,
+          }));
+          setViewingDayPlanOption(null);
+          toast.success(
+            `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`,
+          );
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+        } catch (err: any) {
+          toast.error(
+            getFriendlyErrorMessage(err) ||
+              err?.response?.data?.message ||
+              err?.message ||
+              'Có lỗi xảy ra khi áp dụng phương án.',
+            'Không thể áp dụng',
+          );
+        } finally {
+          setApplyingDayPlan(false);
+        }
+      },
+    });
   };
 
-  const handleApplyItineraryProposal = async (messageId: number) => {
+  const handleApplyItineraryProposal = (messageId: number) => {
     if (!tripId || applyingProposalId !== null) return;
 
     if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
-      Alert.alert(
-        'Hết lượt chỉnh sửa miễn phí',
-        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt chỉnh sửa miễn phí',
+        message: 'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        confirmText: 'Đổi ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: handleConvertCredit,
+      });
       return;
     }
 
-    Alert.alert(
-      'Áp dụng đề xuất lịch trình',
-      'Bạn có chắc chắn muốn áp dụng đề xuất tối ưu này vào toàn bộ lịch trình chuyến đi?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI. Bạn có thể hoàn tác sau khi áp dụng.',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Áp dụng',
-          onPress: async () => {
-            try {
-              setApplyingProposalId(messageId);
-              const requestId = generateUUID();
-              const res = await aiApi.applyItineraryProposal(tripId, {
-                requestId,
-                messageId,
-              });
+    setConfirmModal({
+      visible: true,
+      title: 'Áp dụng đề xuất lịch trình',
+      message: 'Bạn có chắc chắn muốn áp dụng đề xuất tối ưu này vào toàn bộ lịch trình chuyến đi?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI. Bạn có thể hoàn tác sau khi áp dụng.',
+      confirmText: 'Áp dụng',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'sparkles-outline',
+      onConfirm: async () => {
+        try {
+          setApplyingProposalId(messageId);
+          const requestId = generateUUID();
+          const res = await aiApi.applyItineraryProposal(tripId, {
+            requestId,
+            messageId,
+          });
 
-              if (res.trip) {
-                setTrip(res.trip);
-              }
-              setAppliedProposalMessages((prev) => ({
-                ...prev,
-                [messageId]: true,
-              }));
-              setMessages((prev) => {
-                const updated = prev.map((m) =>
-                  m.id === messageId
-                    ? { ...m, itinerarySnapshot: res.trip ? {} : m.itinerarySnapshot }
-                    : m,
-                );
-                if (res.message && !updated.some((m) => m.id === res.message!.id)) {
-                  return [...updated, res.message];
-                }
-                return updated;
-              });
-
-              toast.success(
-                'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.',
-              );
-              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
-            } catch (err: any) {
-              toast.error(
-                getFriendlyErrorMessage(err) ||
-                  err?.response?.data?.message ||
-                  err?.message ||
-                  'Có lỗi xảy ra khi áp dụng đề xuất.',
-                'Không thể áp dụng',
-              );
-            } finally {
-              setApplyingProposalId(null);
+          if (res.trip) {
+            setTrip(res.trip);
+          }
+          setAppliedProposalMessages((prev) => ({
+            ...prev,
+            [messageId]: true,
+          }));
+          setMessages((prev) => {
+            const updated = prev.map((m) =>
+              m.id === messageId
+                ? { ...m, itinerarySnapshot: res.trip ? {} : m.itinerarySnapshot }
+                : m,
+            );
+            if (res.message && !updated.some((m) => m.id === res.message!.id)) {
+              return [...updated, res.message];
             }
-          },
-        },
-      ],
-    );
+            return updated;
+          });
+
+          toast.success(
+            'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.',
+          );
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+        } catch (err: any) {
+          toast.error(
+            getFriendlyErrorMessage(err) ||
+              err?.response?.data?.message ||
+              err?.message ||
+              'Có lỗi xảy ra khi áp dụng đề xuất.',
+            'Không thể áp dụng',
+          );
+        } finally {
+          setApplyingProposalId(null);
+        }
+      },
+    });
   };
 
   return (
@@ -2275,6 +2287,32 @@ export default function TripAiChatScreen() {
               pathname: '/place-detail',
               params: { googlePlaceId: place.googlePlaceId, name: place.placeName },
             });
+          }
+        }}
+      />
+
+      <ConfirmModal
+        visible={!!confirmModal?.visible}
+        title={confirmModal?.title || ''}
+        message={confirmModal?.message || ''}
+        confirmText={confirmModal?.confirmText}
+        cancelText={confirmModal?.cancelText}
+        variant={confirmModal?.variant || 'primary'}
+        icon={confirmModal?.icon}
+        loading={confirmModalLoading}
+        onConfirm={async () => {
+          if (!confirmModal) return;
+          try {
+            setConfirmModalLoading(true);
+            await confirmModal.onConfirm();
+            setConfirmModal(null);
+          } finally {
+            setConfirmModalLoading(false);
+          }
+        }}
+        onCancel={() => {
+          if (!confirmModalLoading) {
+            setConfirmModal(null);
           }
         }}
       />
