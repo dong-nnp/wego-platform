@@ -1,22 +1,228 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router } from '@/lib/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
+  Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { TOURS } from './data';
+import { communityApi } from '@/features/community/api/community.api';
+import { tripsApi } from '@/features/trips/api/trips.api';
+import type { CommunityPostSummary, TripSummaryItem } from '@/lib/types/api.types';
+import { useAuth } from '@/lib/auth-store';
+import { SmartImage } from '@/components/SmartImage';
+import { UserAvatar } from '@/components/UserAvatar';
+import { toast } from '@/components/ui/Toast';
+import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
+import {
+  PostMediaUploader,
+  type LocalMediaItem,
+} from '@/features/community/components/PostMediaUploader';
+import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
 
 export default function CommunityScreen() {
+  const { user } = useAuth();
   const [activeFilter, setActiveFilter] = useState('all');
+  const [posts, setPosts] = useState<CommunityPostSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Trip sharing state
+  const [loadingTrips, setLoadingTrips] = useState(false);
+  const [completedTrips, setCompletedTrips] = useState<TripSummaryItem[]>([]);
+  const [selectTripModalVisible, setSelectTripModalVisible] = useState(false);
+  const [selectedTripToShare, setSelectedTripToShare] = useState<TripSummaryItem | null>(null);
+
+  const [shareModalVisible, setShareModalVisible] = useState(false);
+  const [postTitle, setPostTitle] = useState('');
+  const [postContent, setPostContent] = useState('');
+  const [postRating, setPostRating] = useState<number | null>(null);
+  const [postMediaList, setPostMediaList] = useState<LocalMediaItem[]>([]);
+  const [isPublishing, setIsPublishing] = useState(false);
+
+  const fetchPosts = useCallback(async () => {
+    try {
+      const res = await communityApi.listPosts();
+      setPosts(res.data || []);
+    } catch {
+      // Keep existing
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPosts().finally(() => setLoading(false));
+  }, [fetchPosts]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchPosts();
+    setRefreshing(false);
+  }, [fetchPosts]);
+
+  const handleToggleLike = async (post: CommunityPostSummary) => {
+    const isCurrentlyLiked = post.isLiked;
+    const newLikeCount = isCurrentlyLiked ? Math.max(0, post.likeCount - 1) : post.likeCount + 1;
+
+    // Optimistic update
+    setPosts((prev) =>
+      prev.map((p) =>
+        p.id === post.id ? { ...p, isLiked: !isCurrentlyLiked, likeCount: newLikeCount } : p,
+      ),
+    );
+
+    try {
+      if (isCurrentlyLiked) {
+        await communityApi.unlikePost(post.id);
+      } else {
+        await communityApi.likePost(post.id);
+      }
+    } catch {
+      // Revert on error
+      fetchPosts();
+    }
+  };
+
+  const handleCloneTrip = (post: CommunityPostSummary) => {
+    if (!user) {
+      Alert.alert(
+        'Yêu cầu đăng nhập',
+        'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+        ],
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Sao chép kế hoạch',
+      `Bạn có muốn sao chép lịch trình "${post.title || 'Chuyến đi'}" thành một kế hoạch mới của bạn?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Sao chép ngay',
+          onPress: async () => {
+            try {
+              const res = await communityApi.cloneTrip(post.id);
+              toast.success('Đã sao chép lịch trình vào danh sách chuyến đi của bạn.');
+              router.push({
+                pathname: '/trip-plan-detail' as any,
+                params: { id: String(res.clonedTripId) },
+              });
+            } catch (err: any) {
+              toast.error(err?.message || 'Không thể sao chép lịch trình.');
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handlePressFab = async () => {
+    if (!user) {
+      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để chia sẻ chuyến đi lên cộng đồng.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+      ]);
+      return;
+    }
+
+    try {
+      setLoadingTrips(true);
+      const res = await tripsApi.getMyTrips({ status: 'COMPLETED', role: 'OWNER' });
+      const completed = res.data || [];
+      setCompletedTrips(completed);
+
+      if (completed.length === 0) {
+        Alert.alert(
+          'Chưa có chuyến đi hoàn thành',
+          'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Hãy vào mục "Chuyến đi" để hoàn thành lịch trình của bạn nhé!',
+          [
+            { text: 'Đóng', style: 'cancel' },
+            { text: 'Đến Chuyến đi', onPress: () => router.push('/(main)/trip' as never) },
+          ],
+        );
+      } else if (completed.length === 1) {
+        setSelectedTripToShare(completed[0]);
+        setPostTitle(completed[0].title);
+        setPostContent('');
+        setShareModalVisible(true);
+      } else {
+        setSelectTripModalVisible(true);
+      }
+    } catch {
+      toast.error('Không thể tải danh sách chuyến đi của bạn.');
+    } finally {
+      setLoadingTrips(false);
+    }
+  };
+
+  const handleSelectTrip = (trip: TripSummaryItem) => {
+    setSelectedTripToShare(trip);
+    setPostTitle(trip.title);
+    setPostContent('');
+    setPostRating(null);
+    setPostMediaList([]);
+    setSelectTripModalVisible(false);
+    setShareModalVisible(true);
+  };
+
+  const handleSubmitPost = async () => {
+    if (!selectedTripToShare) return;
+    if (!postContent.trim()) {
+      toast.warning('Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.', 'Lưu ý');
+      return;
+    }
+
+    if (postMediaList.some((m) => m.isUploading)) {
+      toast.info('Vui lòng đợi các hình ảnh/video tải lên hoàn tất trước khi đăng bài.');
+      return;
+    }
+
+    const successfulMedia = postMediaList
+      .filter((m) => Boolean(m.remoteUrl))
+      .map((m, idx) => ({
+        url: m.remoteUrl!,
+        mediaType: m.type,
+        publicId: m.publicId,
+        orderIndex: idx,
+        thumbnailUrl: m.thumbnailUrl,
+      }));
+
+    try {
+      setIsPublishing(true);
+      await communityApi.createPost({
+        tripId: selectedTripToShare.id,
+        title: postTitle.trim() || selectedTripToShare.title,
+        content: postContent.trim(),
+        experienceRating: postRating,
+        media: successfulMedia.length > 0 ? successfulMedia : undefined,
+        visibility: 'PUBLIC',
+      });
+      setShareModalVisible(false);
+      setSelectedTripToShare(null);
+      setPostMediaList([]);
+      setPostRating(null);
+      toast.success('Lịch trình của bạn đã được đăng lên Cộng đồng WEGO thành công.');
+      await fetchPosts();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Không thể đăng bài lên cộng đồng.');
+    } finally {
+      setIsPublishing(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -24,31 +230,62 @@ export default function CommunityScreen() {
       <View style={styles.header}>
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn}>
+          <Pressable
+            accessibilityLabel="Trò chuyện AI"
+            accessibilityRole="button"
+            onPress={() => router.push('/chat')}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Thông báo"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/notifications' as never)}
+            style={styles.iconBtn}
+          >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Image
-            source={{ uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' }}
-            style={styles.avatar}
-          />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
+          </Pressable>
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
         {/* Page Title */}
         <View style={styles.titleSection}>
           <Text style={styles.pageTitle}>Cộng đồng</Text>
         </View>
 
         {/* Filters */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterContainer}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterScroll}
+          contentContainerStyle={styles.filterContainer}
+        >
           <Pressable
             onPress={() => setActiveFilter('all')}
             style={[styles.filterChip, activeFilter === 'all' && styles.filterChipActive]}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Ionicons name="compass-outline" size={14} color={activeFilter === 'all' ? '#FFFFFF' : '#475569'} />
-              <Text style={[styles.filterText, activeFilter === 'all' && styles.filterTextActive]}>Tất cả</Text>
+              <Ionicons
+                name="compass-outline"
+                size={14}
+                color={activeFilter === 'all' ? '#FFFFFF' : '#475569'}
+              />
+              <Text style={[styles.filterText, activeFilter === 'all' && styles.filterTextActive]}>
+                Tất cả
+              </Text>
             </View>
           </Pressable>
           <Pressable
@@ -56,8 +293,16 @@ export default function CommunityScreen() {
             style={[styles.filterChip, activeFilter === 'nature' && styles.filterChipActive]}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Ionicons name="leaf-outline" size={14} color={activeFilter === 'nature' ? '#FFFFFF' : '#475569'} />
-              <Text style={[styles.filterText, activeFilter === 'nature' && styles.filterTextActive]}>Thiên nhiên</Text>
+              <Ionicons
+                name="leaf-outline"
+                size={14}
+                color={activeFilter === 'nature' ? '#FFFFFF' : '#475569'}
+              />
+              <Text
+                style={[styles.filterText, activeFilter === 'nature' && styles.filterTextActive]}
+              >
+                Thiên nhiên
+              </Text>
             </View>
           </Pressable>
           <Pressable
@@ -65,133 +310,400 @@ export default function CommunityScreen() {
             style={[styles.filterChip, activeFilter === 'food' && styles.filterChipActive]}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <Ionicons name="restaurant-outline" size={14} color={activeFilter === 'food' ? '#FFFFFF' : '#475569'} />
-              <Text style={[styles.filterText, activeFilter === 'food' && styles.filterTextActive]}>Ẩm thực</Text>
+              <Ionicons
+                name="restaurant-outline"
+                size={14}
+                color={activeFilter === 'food' ? '#FFFFFF' : '#475569'}
+              />
+              <Text style={[styles.filterText, activeFilter === 'food' && styles.filterTextActive]}>
+                Ẩm thực
+              </Text>
             </View>
           </Pressable>
         </ScrollView>
 
-        {/* Tour List */}
-        <View style={styles.tourList}>
-          {TOURS.map((tour) => (
-            <Pressable
-              key={tour.id}
-              style={styles.tourCard}
-              onPress={() =>
-                router.push({
-                  pathname: '/community-plan-detail' as any,
-                  params: {
-                    title: tour.title,
-                    author: tour.author.name,
-                    duration: tour.duration,
-                    budget: tour.price,
-                    likes: `${tour.likes} Likes`,
-                    image: tour.coverImage || tour.gridImages?.left,
-                  },
-                })
-              }
-            >
-              {/* Cover Image Area */}
-              {tour.isGridImage && tour.gridImages ? (
-                <View style={styles.gridImageContainer}>
-                  <View style={styles.gridLeft}>
-                    <Image source={{ uri: tour.gridImages.left }} style={styles.gridImg} />
-                  </View>
-                  <View style={styles.gridRight}>
-                    <Image source={{ uri: tour.gridImages.topRight }} style={styles.gridImgHalf} />
-                    <Image source={{ uri: tour.gridImages.bottomRight }} style={styles.gridImgHalf} />
-                  </View>
-                  {/* Floating Elements on Grid */}
-                  <View style={styles.cardHeaderOverlay}>
-                    <View style={styles.durationBadge}>
-                      <Ionicons name="time-outline" size={13} color="#1E293B" />
-                      <Text style={styles.durationText}>{tour.duration}</Text>
-                    </View>
-                    <Pressable style={styles.heartBtn}>
-                      <Ionicons name="heart" size={16} color="#EF4444" />
-                    </Pressable>
-                  </View>
-                </View>
-              ) : (
-                <View style={styles.coverContainer}>
-                  <Image source={{ uri: tour.coverImage }} style={styles.coverImage} />
-                  <View style={styles.cardHeaderOverlay}>
-                    <View style={styles.durationBadge}>
-                      <Ionicons name="time-outline" size={13} color="#1E293B" />
-                      <Text style={styles.durationText}>{tour.duration}</Text>
-                    </View>
-                    <Pressable style={styles.heartBtn}>
-                      <Ionicons name="heart" size={16} color="#EF4444" />
-                    </Pressable>
-                  </View>
-                </View>
-              )}
+        {loading && posts.length === 0 ? (
+          <View style={{ paddingVertical: Spacing.xxl }}>
+            <ActivityIndicator size="small" color={Colors.blue600} />
+          </View>
+        ) : posts.length > 0 ? (
+          /* Real posts from API */
+          <View style={styles.tourList}>
+            {posts.map((post) => {
+              const coverUri = post.coverImage || null;
 
-              {/* Card Body */}
-              <View style={styles.cardBody}>
-                <View style={styles.cardBodyTop}>
-                  <View style={styles.titleCol}>
-                    <Text style={styles.tourTitle}>{tour.title}</Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
-                      <Ionicons name="location-outline" size={13} color={Colors.textMuted} />
-                      <Text style={styles.tourLocation}>{tour.location}</Text>
-                    </View>
-                  </View>
-                  <View style={styles.priceCol}>
-                    <Text style={styles.tourPrice}>{tour.price}</Text>
-                    <Text style={styles.tourPriceType}>{tour.priceType}</Text>
-                  </View>
-                </View>
+              const daysCount = post.trip?._count?.days || 0;
+              const durationText =
+                daysCount > 0 ? `⏱ ${daysCount} Ngày ${Math.max(1, daysCount - 1)} Đêm` : null;
+              const costText = post.trip?.estimatedCost
+                ? `${(Number(post.trip.estimatedCost) / 1000000).toFixed(1).replace('.0', '')}tr đ`
+                : null;
+              const tripLocation =
+                post.title?.replace(/^Chuyến đi\s*/i, '').trim() ||
+                post.trip?.title?.replace(/^Chuyến đi\s*/i, '').trim() ||
+                'Việt Nam';
 
-                {/* Author row */}
-                <View style={styles.authorRow}>
-                  <View style={styles.authorLeft}>
-                    <Image source={{ uri: tour.author.avatar }} style={styles.authorAvatar} />
-                    <Text style={styles.authorName}>{tour.author.name}</Text>
-                  </View>
-                  <View style={styles.authorStats}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                      <Ionicons name="heart-outline" size={13} color={Colors.textMuted} />
-                      <Text style={styles.statText}>{tour.likes}</Text>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                      <Ionicons name="copy-outline" size={13} color={Colors.textMuted} />
-                      <Text style={styles.statText}>{tour.copies}</Text>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Action button */}
+              return (
                 <Pressable
-                  style={styles.copyBtn}
-                  onPress={() => {
-                    Alert.alert('Sao chép kế hoạch', `Đã sao chép kế hoạch "${tour.title}" vào danh sách của bạn!`);
-                  }}
+                  key={post.id}
+                  style={styles.tourCard}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/community-plan-detail' as any,
+                      params: {
+                        id: String(post.id),
+                        title: post.title || 'Hành trình khám phá',
+                        author: post.user.fullName,
+                        likes: `${post.likeCount} Likes`,
+                        image: coverUri || undefined,
+                      },
+                    })
+                  }
                 >
-                  <Ionicons name="copy-outline" size={16} color={Colors.blue500} />
-                  <Text style={styles.copyBtnText}>Sao chép kế hoạch</Text>
+                  <View style={styles.coverContainer}>
+                    <SmartImage
+                      source={coverUri ? { uri: coverUri } : null}
+                      isTripCover={true}
+                      destination={tripLocation}
+                      style={styles.coverImage}
+                      resizeMode="cover"
+                      badgeSize="small"
+                      badgePosition="bottom-left"
+                    />
+                    <View style={styles.cardHeaderOverlay}>
+                      <View style={styles.visibilityBadge}>
+                        <Ionicons
+                          name={durationText ? 'time-outline' : 'earth'}
+                          size={13}
+                          color="#0058A8"
+                        />
+                        <Text style={styles.visibilityText}>{durationText || 'Công khai'}</Text>
+                      </View>
+                      <Pressable style={styles.heartBtn} onPress={() => handleToggleLike(post)}>
+                        <Ionicons
+                          name={post.isLiked ? 'heart' : 'heart-outline'}
+                          size={16}
+                          color={post.isLiked ? '#EF4444' : '#1E293B'}
+                        />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <View style={styles.cardBody}>
+                    <View style={styles.cardBodyTop}>
+                      <View style={styles.titleCol}>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
+                        >
+                          <Text style={[styles.tourTitle, { flex: 1 }]}>
+                            {post.title || post.trip?.title || 'Hành trình trải nghiệm'}
+                          </Text>
+                          {costText ? (
+                            <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
+                              <Text style={{ fontSize: 14, fontWeight: '800', color: '#0058A8' }}>
+                                {costText}
+                              </Text>
+                              <Text style={{ fontSize: 9, fontWeight: '600', color: '#64748B' }}>
+                                TRỌN GÓI
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            marginTop: 4,
+                          }}
+                        >
+                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Text style={{ fontSize: 12, color: '#64748B' }} numberOfLines={1}>
+                            {tripLocation}
+                          </Text>
+                        </View>
+
+                        {/* Điểm trải nghiệm và Album ảnh / Video */}
+                        <PostMediaViewer
+                          media={post.media}
+                          coverImage={null}
+                          experienceRating={post.experienceRating}
+                        />
+
+                        {post.content ? (
+                          <Text style={styles.tourDesc} numberOfLines={2}>
+                            {post.content}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+
+                    <View style={styles.authorRow}>
+                      <View style={styles.authorLeft}>
+                        <UserAvatar
+                          url={post.user.avatarUrl}
+                          name={post.user.fullName}
+                          size={28}
+                          style={styles.authorAvatar}
+                        />
+                        <Text style={styles.authorName}>{post.user.fullName}</Text>
+                      </View>
+                      <View style={styles.authorStats}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                          <Ionicons
+                            name={post.isLiked ? 'heart' : 'heart-outline'}
+                            size={14}
+                            color={post.isLiked ? '#EF4444' : Colors.textMuted}
+                          />
+                          <Text style={styles.statText}>{post.likeCount}</Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
+                          <Ionicons name="chatbubble-outline" size={14} color={Colors.textMuted} />
+                          <Text style={styles.statText}>{post.commentCount}</Text>
+                        </View>
+                      </View>
+                    </View>
+
+                    {/* Nút Sao chép kế hoạch chuẩn WEGO */}
+                    <Pressable style={styles.cloneTripBtn} onPress={() => handleCloneTrip(post)}>
+                      <Ionicons name="copy-outline" size={15} color="#FFFFFF" />
+                      <Text style={styles.cloneTripBtnText}>Sao chép kế hoạch</Text>
+                    </Pressable>
+                  </View>
                 </Pressable>
-              </View>
+              );
+            })}
+          </View>
+        ) : (
+          /* Empty state when database has no posts */
+          <View style={styles.emptyStateContainer}>
+            <View style={styles.emptyIconWrap}>
+              <Ionicons name="chatbubbles-outline" size={48} color={Colors.blue400} />
+            </View>
+            <Text style={styles.emptyTitle}>Chưa có bài viết nào</Text>
+            <Text style={styles.emptySubtitle}>
+              Hiện chưa có bài đăng nào từ cộng đồng. Hãy là người đầu tiên chia sẻ chuyến đi của
+              bạn lên WEGO!
+            </Text>
+            <Pressable style={styles.refreshBtn} onPress={onRefresh}>
+              <Ionicons name="reload" size={15} color="#FFFFFF" />
+              <Text style={styles.refreshBtnText}>Làm mới danh sách</Text>
             </Pressable>
-          ))}
-        </View>
+          </View>
+        )}
 
         <View style={{ height: Spacing.xxl }} />
       </ScrollView>
 
       {/* FAB */}
-      <Pressable style={styles.fab}>
-        <Ionicons name="add" size={26} color="#FFFFFF" />
+      <Pressable style={styles.fab} onPress={handlePressFab} disabled={loadingTrips}>
+        {loadingTrips ? (
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        ) : (
+          <Ionicons name="add" size={26} color="#FFFFFF" />
+        )}
       </Pressable>
+
+      {/* --- SELECT COMPLETED TRIP MODAL --- */}
+      <Modal
+        visible={selectTripModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectTripModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={styles.modalHeaderIconCircle}>
+                  <Ionicons name="map" size={18} color="#0060A9" />
+                </View>
+                <Text style={styles.modalTitle}>Chọn chuyến đi để chia sẻ</Text>
+              </View>
+              <Pressable
+                style={styles.modalCloseBtn}
+                onPress={() => setSelectTripModalVisible(false)}
+                hitSlop={10}
+              >
+                <Ionicons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <Text style={styles.modalSubtitle}>
+              Chỉ các chuyến đi đã hoàn thành mới được hiển thị dưới đây.
+            </Text>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              style={{ maxHeight: 380, marginTop: Spacing.xs }}
+            >
+              <View style={{ gap: Spacing.sm }}>
+                {completedTrips.map((t) => (
+                  <Pressable
+                    key={t.id}
+                    style={styles.tripPickerCard}
+                    onPress={() => handleSelectTrip(t)}
+                  >
+                    <Image
+                      source={{
+                        uri:
+                          t.coverPhoto ||
+                          'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop',
+                      }}
+                      style={styles.tripPickerThumb}
+                    />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.tripPickerTitle} numberOfLines={1}>
+                        {t.title}
+                      </Text>
+                      <Text style={styles.tripPickerMeta}>
+                        {t.totalDays || 1} ngày • {t.totalPlaces || 0} địa điểm
+                      </Text>
+                      <View style={styles.tripPickerBadgeRow}>
+                        <View style={styles.completedBadgePill}>
+                          <Ionicons name="checkmark-circle" size={11} color="#16A34A" />
+                          <Text style={styles.completedBadgeText}>Đã hoàn thành</Text>
+                        </View>
+                      </View>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* --- SHARE POST MODAL --- */}
+      <Modal
+        visible={shareModalVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShareModalVisible(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={styles.modalHeaderIconCircle}>
+                  <Ionicons name="earth" size={18} color="#0060A9" />
+                </View>
+                <Text style={styles.modalTitle}>Chia sẻ lên Cộng đồng</Text>
+              </View>
+              <Pressable
+                style={styles.modalCloseBtn}
+                onPress={() => setShareModalVisible(false)}
+                hitSlop={10}
+              >
+                <Ionicons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
+              {selectedTripToShare && (
+                <View style={styles.tripPreviewCard}>
+                  <Image
+                    source={{
+                      uri:
+                        selectedTripToShare.coverPhoto ||
+                        'https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=500&auto=format&fit=crop',
+                    }}
+                    style={styles.tripPreviewThumb}
+                  />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.tripPreviewTitle} numberOfLines={1}>
+                      {selectedTripToShare.title}
+                    </Text>
+                    <Text style={styles.tripPreviewMeta}>
+                      {selectedTripToShare.totalDays || 1} ngày •{' '}
+                      {selectedTripToShare.totalPlaces || 0} địa điểm
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Tiêu đề bài viết</Text>
+                <TextInput
+                  style={styles.textInput}
+                  value={postTitle}
+                  onChangeText={setPostTitle}
+                  placeholder="Tiêu đề bài viết chia sẻ..."
+                  placeholderTextColor="#94A3B8"
+                  maxLength={150}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>
+                  Cảm nhận & Kinh nghiệm chuyến đi <Text style={{ color: '#EF4444' }}>*</Text>
+                </Text>
+                <TextInput
+                  style={[styles.textInput, styles.textArea]}
+                  value={postContent}
+                  onChangeText={setPostContent}
+                  placeholder="Chia sẻ cảm nhận, lịch trình nổi bật, mẹo du lịch, lưu ý chi phí cho cộng đồng..."
+                  placeholderTextColor="#94A3B8"
+                  multiline
+                  numberOfLines={4}
+                  textAlignVertical="top"
+                />
+              </View>
+
+              {/* Chấm điểm trải nghiệm */}
+              <PostRatingPicker value={postRating} onChange={setPostRating} />
+
+              {/* Đính kèm hình ảnh và video */}
+              <PostMediaUploader mediaItems={postMediaList} onChangeMedia={setPostMediaList} />
+
+              <View style={styles.visibilityNote}>
+                <Ionicons name="globe-outline" size={14} color="#0284C7" />
+                <Text style={styles.visibilityNoteText}>
+                  Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi
+                  lịch trình.
+                </Text>
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalActionsRow}>
+              <Pressable
+                style={styles.cancelBtn}
+                onPress={() => setShareModalVisible(false)}
+                disabled={isPublishing}
+              >
+                <Text style={styles.cancelBtnText}>Hủy</Text>
+              </Pressable>
+
+              <Pressable
+                style={[styles.submitBtn, isPublishing && styles.submitBtnDisabled]}
+                onPress={handleSubmitPost}
+                disabled={isPublishing}
+              >
+                {isPublishing ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Ionicons name="paper-plane" size={16} color="#FFFFFF" />
+                    <Text style={styles.submitBtnText}>Đăng ngay</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
-  scrollContent: {
-    paddingBottom: Spacing.lg,
-  },
+  scrollContent: { paddingBottom: Spacing.lg },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -205,235 +717,148 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.md,
     paddingBottom: Spacing.xs,
   },
-  pageTitle: {
-    fontSize: FontSize.xl,
-    fontWeight: '800',
-    color: Colors.textPrimary,
-  },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
+  pageTitle: { fontSize: FontSize.xl, fontWeight: '800', color: Colors.textPrimary },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   iconBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: Colors.inputBg,
+    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.separator,
   },
-  headerIcon: {
-    fontSize: 16,
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: Colors.blue400,
-  },
-  filterScroll: {
-    maxHeight: 50,
-    marginVertical: Spacing.sm,
-  },
-  filterContainer: {
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-    alignItems: 'center',
-  },
+  avatar: { width: 36, height: 36, borderRadius: 18 },
+  filterScroll: { marginTop: Spacing.sm },
+  filterContainer: { paddingHorizontal: Spacing.lg, gap: Spacing.sm },
   filterChip: {
-    backgroundColor: Colors.white,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: Colors.blue100,
-    justifyContent: 'center',
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9',
   },
-  filterChipActive: {
-    backgroundColor: Colors.blue50,
-    borderColor: Colors.blue200,
-  },
-  filterText: {
-    fontSize: FontSize.sm,
-    color: Colors.textPrimary,
-    fontWeight: '600',
-  },
-  filterTextActive: {
-    color: Colors.blue500,
-    fontWeight: '700',
-  },
-  tourList: {
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.lg,
-    marginTop: Spacing.sm,
-  },
+  filterChipActive: { backgroundColor: Colors.blue500 },
+  filterText: { fontSize: FontSize.xs, fontWeight: '600', color: '#475569' },
+  filterTextActive: { color: '#FFFFFF' },
+  tourList: { paddingHorizontal: Spacing.lg, paddingTop: Spacing.lg, gap: Spacing.lg },
   tourCard: {
     backgroundColor: Colors.white,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.xl,
     overflow: 'hidden',
     ...Shadow.card,
-    borderWidth: 1,
-    borderColor: Colors.separator,
   },
-  coverContainer: {
-    height: 180,
-    position: 'relative',
-  },
-  coverImage: {
-    width: '100%',
-    height: '100%',
-  },
-  gridImageContainer: {
-    height: 180,
-    flexDirection: 'row',
-    gap: 2,
-    position: 'relative',
-  },
-  gridLeft: {
-    flex: 1.2,
-  },
-  gridRight: {
-    flex: 1,
-    gap: 2,
-  },
-  gridImg: {
-    width: '100%',
-    height: '100%',
-  },
-  gridImgHalf: {
-    width: '100%',
-    height: 89, // roughly half of 180 minus gap
-    flex: 1,
-  },
+  coverContainer: { height: 180, position: 'relative' },
+  coverImage: { width: '100%', height: '100%' },
   cardHeaderOverlay: {
     position: 'absolute',
-    top: Spacing.md,
-    left: Spacing.md,
-    right: Spacing.md,
+    top: Spacing.sm,
+    left: Spacing.sm,
+    right: Spacing.sm,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  durationBadge: {
+  visibilityBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
-    gap: 5,
+    gap: 4,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
   },
-  durationText: {
-    fontSize: FontSize.xs,
-    fontWeight: '700',
-    color: '#1E293B',
-  },
+  visibilityText: { fontSize: FontSize.xs, fontWeight: '700', color: '#1E293B' },
   heartBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.white,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.92)',
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadow.card,
   },
-  heartIcon: {
-    fontSize: 16,
-  },
-  cardBody: {
-    padding: Spacing.md,
-    gap: Spacing.sm,
-  },
-  cardBodyTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  titleCol: {
-    flex: 1.5,
-    gap: 2,
-  },
-  tourTitle: {
-    fontSize: FontSize.md,
-    fontWeight: '700',
-    color: Colors.textPrimary,
-  },
-  tourLocation: {
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-  },
-  priceCol: {
-    flex: 1,
-    alignItems: 'flex-end',
-    gap: 2,
-  },
-  tourPrice: {
-    fontSize: FontSize.md,
-    fontWeight: '800',
-    color: Colors.blue500,
-  },
-  tourPriceType: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: Colors.textMuted,
-  },
+  cardBody: { padding: Spacing.md, gap: Spacing.sm },
+  cardBodyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  titleCol: { flex: 1 },
+  tourTitle: { fontSize: FontSize.base, fontWeight: '800', color: Colors.textPrimary },
+  tourDesc: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 4, lineHeight: 18 },
   authorRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: Spacing.xs,
+    paddingTop: Spacing.xs,
     borderTopWidth: 1,
-    borderTopColor: Colors.separator,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.separator,
+    borderTopColor: '#F1F5F9',
   },
-  authorLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  authorAvatar: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-  },
-  authorName: {
-    fontSize: FontSize.xs,
-    fontWeight: '600',
-    color: Colors.textPrimary,
-  },
-  authorStats: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  statText: {
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
-    fontWeight: '600',
-  },
-  copyBtn: {
-    height: 42,
-    borderRadius: BorderRadius.md,
-    borderWidth: 1.5,
-    borderColor: Colors.blue500,
+  authorLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  authorAvatar: { width: 24, height: 24, borderRadius: 12 },
+  authorName: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textPrimary },
+  authorStats: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  statText: { fontSize: FontSize.xs, color: Colors.textMuted },
+  cloneTripBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    backgroundColor: '#0058A8',
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
     marginTop: 4,
+    shadowColor: '#0058A8',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 2,
   },
-  copyBtnText: {
-    color: Colors.blue500,
+  cloneTripBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs + 1,
     fontWeight: '700',
+  },
+  emptyStateContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.xxl * 1.5,
+    gap: Spacing.sm,
+  },
+  emptyIconWrap: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    backgroundColor: Colors.blue50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.sm,
+  },
+  emptyTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+    textAlign: 'center',
+  },
+  emptySubtitle: {
     fontSize: FontSize.sm,
+    color: Colors.textMuted,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.blue500,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.md,
+    marginTop: Spacing.md,
+  },
+  refreshBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
   },
   fab: {
     position: 'absolute',
-    bottom: Spacing.lg,
+    bottom: Spacing.xl,
     right: Spacing.lg,
     width: 56,
     height: 56,
@@ -441,12 +866,214 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.blue500,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadow.button,
+    shadowColor: Colors.blue500,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    elevation: 8,
   },
-  fabIcon: {
-    color: Colors.white,
-    fontSize: 28,
-    fontWeight: '300',
-    marginTop: -2,
+
+  // Modal Backdrop & Sheet
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalSheet: {
+    width: '92%',
+    maxHeight: '85%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: Spacing.lg,
+    gap: Spacing.sm,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: Spacing.xs,
+  },
+  modalHeaderIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#E0F2FE',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  modalCloseBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginBottom: Spacing.xs,
+  },
+
+  // Trip Picker Card
+  tripPickerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 16,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  tripPickerThumb: {
+    width: 52,
+    height: 52,
+    borderRadius: 12,
+    backgroundColor: '#E2E8F0',
+  },
+  tripPickerTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  tripPickerMeta: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  tripPickerBadgeRow: {
+    flexDirection: 'row',
+    marginTop: 2,
+  },
+  completedBadgePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  completedBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+
+  // Share Form Preview Card
+  tripPreviewCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginBottom: Spacing.sm,
+  },
+  tripPreviewThumb: {
+    width: 50,
+    height: 50,
+    borderRadius: 10,
+    backgroundColor: '#E2E8F0',
+  },
+  tripPreviewTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  tripPreviewMeta: {
+    fontSize: 11,
+    color: '#0284C7',
+    fontWeight: '600',
+  },
+
+  // Inputs
+  inputGroup: {
+    gap: 6,
+    marginBottom: Spacing.sm,
+  },
+  inputLabel: {
+    fontSize: FontSize.xs + 0.5,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  textInput: {
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+  },
+  textArea: {
+    minHeight: 88,
+  },
+  visibilityNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#F0F9FF',
+    borderRadius: 10,
+    padding: 10,
+    marginVertical: 4,
+  },
+  visibilityNoteText: {
+    fontSize: 11,
+    color: '#0369A1',
+    flex: 1,
+    lineHeight: 16,
+  },
+
+  // Modal Actions
+  modalActionsRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: Spacing.sm,
+  },
+  cancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F1F5F9',
+  },
+  cancelBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  submitBtn: {
+    flex: 2,
+    flexDirection: 'row',
+    gap: 6,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0060A9',
+  },
+  submitBtnDisabled: {
+    opacity: 0.6,
+  },
+  submitBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });

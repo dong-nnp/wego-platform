@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { PostStatus, PostVisibility } from '@prisma/client';
+import { PostStatus, PostVisibility, Prisma } from '@prisma/client';
 
 export class CommunityAuthorResponseDto {
   @ApiProperty({ example: 1 })
@@ -31,6 +31,22 @@ export class CommunityPostResponseDto {
   @ApiPropertyOptional({ nullable: true })
   coverImage: string | null;
 
+  @ApiPropertyOptional({ nullable: true, example: 5 })
+  experienceRating?: number | null;
+
+  @ApiPropertyOptional({
+    description: 'Danh sách ảnh và video đính kèm bài viết',
+    type: 'array',
+  })
+  media?: Array<{
+    id: number;
+    url: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+    publicId?: string | null;
+    orderIndex: number;
+    thumbnailUrl?: string | null;
+  }>;
+
   @ApiProperty({ enum: PostVisibility })
   visibility: PostVisibility;
 
@@ -56,6 +72,16 @@ export class CommunityPostSummaryResponseDto extends CommunityPostResponseDto {
 
   @ApiProperty({ example: false })
   isLiked: boolean;
+
+  @ApiPropertyOptional({ nullable: true })
+  trip?: {
+    id: number;
+    title: string;
+    startDate: Date | null;
+    endDate: Date | null;
+    estimatedCost: Prisma.Decimal | null;
+    _count?: { days: number };
+  } | null;
 }
 
 export class CommunityTripResponseDto {
@@ -71,13 +97,19 @@ export class CommunityTripResponseDto {
   @ApiPropertyOptional({ nullable: true })
   endDate: Date | null;
 
+  @ApiPropertyOptional({ nullable: true })
+  estimatedCost: Prisma.Decimal | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  _count?: { days: number };
+
   @ApiProperty({ type: 'array', items: { type: 'object' } })
   days: unknown[];
 }
 
 export class CommunityPostDetailResponseDto extends CommunityPostSummaryResponseDto {
   @ApiPropertyOptional({ type: CommunityTripResponseDto, nullable: true })
-  trip: CommunityTripResponseDto | null;
+  declare trip?: CommunityTripResponseDto | null;
 }
 
 export class CommunityPostListResponseDto {

@@ -1,5 +1,12 @@
 import { env } from './env';
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
+export function createRequestSignal(signal?: AbortSignal | null): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+}
+
 /** Hình dạng JSON lỗi mà `AllExceptionsFilter` bên api luôn trả về. */
 export interface ApiErrorBody {
   statusCode: number;
@@ -30,6 +37,7 @@ export class ApiError extends Error {
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${env.apiUrl}${path}`, {
     ...init,
+    signal: createRequestSignal(init?.signal),
     headers: {
       'Content-Type': 'application/json',
       ...init?.headers,

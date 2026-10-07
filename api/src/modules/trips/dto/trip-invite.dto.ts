@@ -23,7 +23,10 @@ export class TripInviteResponseDto {
   @ApiProperty({ description: 'ID chuyến đi', example: 10 })
   tripId: number;
 
-  @ApiProperty({ description: 'Mã token bí mật của lời mời', example: 'd83c21a4-921d-4034-a212-f4705a6bb9a2' })
+  @ApiProperty({
+    description: 'Mã token bí mật của lời mời',
+    example: 'd83c21a4-921d-4034-a212-f4705a6bb9a2',
+  })
   token: string;
 
   @ApiProperty({
@@ -38,7 +41,10 @@ export class TripInviteResponseDto {
   })
   qrCodeDataUrl: string;
 
-  @ApiProperty({ description: 'Thời điểm hết hạn của link mời', example: '2026-09-26T18:00:00.000Z' })
+  @ApiProperty({
+    description: 'Thời điểm hết hạn của link mời',
+    example: '2026-09-26T18:00:00.000Z',
+  })
   expiredAt: Date | null;
 
   @ApiProperty({ description: 'Trạng thái lời mời', example: 'PENDING' })

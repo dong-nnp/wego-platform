@@ -6,6 +6,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   Max,
   MaxLength,
   Min,
@@ -82,10 +83,15 @@ export class EnvironmentVariables {
   @IsOptional()
   GROQ_API_KEY: string = '';
 
-  /** Groq model name — default: openai/gpt-oss-120b */
+  /** Serper API — Web Search cho discovery/trending */
   @IsString()
   @IsOptional()
-  GROQ_MODEL: string = 'openai/gpt-oss-120b';
+  SERPER_API_KEY: string = '';
+
+  /** Groq model name — default: llama-3.3-70b-versatile */
+  @IsString()
+  @IsOptional()
+  GROQ_MODEL: string = 'llama-3.3-70b-versatile';
 
   /** Secret used to sign access tokens. Must be a long random string, never a literal in code. */
   @IsString()
@@ -184,6 +190,46 @@ export class EnvironmentVariables {
   @IsString()
   @IsOptional()
   APP_WEB_URL: string = 'http://localhost:5173';
+
+  /** Minimum account age that allows a user to submit a place closure report without prior interaction. */
+  @IsInt()
+  @Min(1)
+  @IsOptional()
+  CLOSURE_REPORT_MIN_ACCOUNT_AGE_DAYS: number = 30;
+
+  @IsString()
+  @IsNotEmpty()
+  PAYOS_CLIENT_ID: string;
+
+  @IsString()
+  @IsNotEmpty()
+  PAYOS_API_KEY: string;
+
+  @IsString()
+  @IsNotEmpty()
+  PAYOS_CHECKSUM_KEY: string;
+
+  @IsUrl({ require_tld: false })
+  PAYOS_RETURN_URL: string;
+
+  @IsUrl({ require_tld: false })
+  PAYOS_CANCEL_URL: string;
+
+  @IsUrl({ require_tld: false })
+  @IsOptional()
+  PAYOS_BASE_URL: string = 'https://api-merchant.payos.vn';
+
+  @IsInt()
+  @Min(5)
+  @Max(60)
+  @IsOptional()
+  PAYOS_PAYMENT_TTL_MINUTES: number = 15;
+
+  @IsInt()
+  @Min(1000)
+  @Max(60000)
+  @IsOptional()
+  PAYOS_TIMEOUT_MS: number = 10000;
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

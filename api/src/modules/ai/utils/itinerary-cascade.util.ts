@@ -6,7 +6,7 @@
  * - Kiểm tra tràn ngày (Overflow Check) kết hợp returnDepartureTime ngày cuối hoặc sau 22:30.
  */
 export async function cascadePlacesInDay(
-  tx: any,
+  tx: Prisma.TransactionClient,
   dayId: number,
   fromOrderIndex: number = 0,
 ): Promise<{ overflowWarning?: string }> {
@@ -30,22 +30,26 @@ export async function cascadePlacesInDay(
   const places = day.places;
   let cursor: Date;
 
-  if (fromOrderIndex <= 0) {
-    cursor = day.dayStartTime
+  const validDayStart =
+    day.dayStartTime && !isNaN(new Date(day.dayStartTime).getTime())
       ? new Date(day.dayStartTime)
       : new Date('2027-01-01T08:00:00+07:00');
+
+  if (fromOrderIndex <= 0) {
+    cursor = new Date(validDayStart);
   } else {
     const prevPlace =
-      places.find((p: any) => p.orderIndex === fromOrderIndex - 1) ||
-      places[fromOrderIndex - 1];
-    if (prevPlace && prevPlace.arrivalTime) {
+      places.find((p) => p.orderIndex === fromOrderIndex - 1) || places[fromOrderIndex - 1];
+    if (prevPlace && prevPlace.arrivalTime && !isNaN(new Date(prevPlace.arrivalTime).getTime())) {
       const prevDuration = prevPlace.duration ?? 60;
       cursor = new Date(new Date(prevPlace.arrivalTime).getTime() + (prevDuration + 20) * 60000);
     } else {
-      cursor = day.dayStartTime
-        ? new Date(day.dayStartTime)
-        : new Date('2027-01-01T08:00:00+07:00');
+      cursor = new Date(validDayStart);
     }
+  }
+
+  if (isNaN(cursor.getTime())) {
+    cursor = new Date(validDayStart);
   }
 
   for (let i = 0; i < places.length; i++) {
@@ -54,13 +58,18 @@ export async function cascadePlacesInDay(
       continue;
     }
 
-    await tx.tripPlace.update({
-      where: { id: place.id },
-      data: { arrivalTime: new Date(cursor) },
-    });
+    const newArrival = new Date(cursor);
+    const currTime = place.arrivalTime ? new Date(place.arrivalTime).getTime() : NaN;
+    if (isNaN(currTime) || Math.abs(currTime - newArrival.getTime()) > 1000) {
+      await tx.tripPlace.update({
+        where: { id: place.id },
+        data: { arrivalTime: newArrival },
+      });
+    }
 
-    place.arrivalTime = new Date(cursor);
-    const duration = place.duration ?? 60;
+    place.arrivalTime = newArrival;
+    const duration =
+      typeof place.duration === 'number' && !isNaN(place.duration) ? place.duration : 60;
     cursor = new Date(cursor.getTime() + (duration + 20) * 60000);
   }
 
@@ -90,5 +99,13 @@ export async function cascadePlacesInDay(
     }
   }
 
+  // Luôn tăng version của ngày khi có thay đổi nội dung/thứ tự/thời gian các điểm
+  await tx.tripDay.update({
+    where: { id: dayId },
+    data: { version: { increment: 1 } },
+  });
+
   return { overflowWarning };
 }
+import { Prisma } from '@prisma/client';
+

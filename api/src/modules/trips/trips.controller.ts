@@ -30,12 +30,9 @@ import {
   TripPreviewDto,
   TripMemberResponseDto,
 } from './dto/trip-invite.dto';
-import {
-  GetMyTripsQueryDto,
-  UpdateTripDto,
-  TripSummaryResponseDto,
-} from './dto/trip-crud.dto';
+import { GetMyTripsQueryDto, UpdateTripDto, TripSummaryResponseDto } from './dto/trip-crud.dto';
 import { CreateTripDayDto } from './dto/trip-day.dto';
+import { CreateExpenseDto, UpdateExpenseDto } from './dto/trip-expense.dto';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
@@ -84,10 +81,7 @@ export class TripsController {
   @ApiBadRequestResponse({
     description: 'Link mời đã hết hạn, chuyến đi bị hủy hoặc người dùng là chủ sở hữu',
   })
-  acceptInvite(
-    @Param('token') token: string,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
+  acceptInvite(@Param('token') token: string, @CurrentUser() user: AuthenticatedUser) {
     return this.tripsService.acceptInvite(token, user.id);
   }
 
@@ -181,7 +175,8 @@ export class TripsController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Xóa thành viên khỏi chuyến đi (Chỉ chủ chuyến đi)',
-    description: 'Xóa một thành viên (memberId có thể là TripMember ID hoặc User ID). Không thể tự xóa chủ trip.',
+    description:
+      'Xóa một thành viên (memberId có thể là TripMember ID hoặc User ID). Không thể tự xóa chủ trip.',
   })
   @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
   @ApiParam({ name: 'memberId', description: 'ID bản ghi thành viên hoặc User ID', example: 5 })
@@ -209,10 +204,7 @@ export class TripsController {
   @ApiOkResponse({ description: 'Đã rời khỏi chuyến đi thành công' })
   @ApiForbiddenResponse({ description: 'Chủ chuyến đi không thể tự rời' })
   @ApiNotFoundResponse({ description: 'Bạn không phải thành viên hoạt động của chuyến đi này' })
-  leaveTrip(
-    @Param('tripId', ParseIntPipe) tripId: number,
-    @CurrentUser() user: AuthenticatedUser,
-  ) {
+  leaveTrip(@Param('tripId', ParseIntPipe) tripId: number, @CurrentUser() user: AuthenticatedUser) {
     return this.tripsService.leaveTrip(tripId, user.id);
   }
 
@@ -227,13 +219,11 @@ export class TripsController {
       'Hỗ trợ lọc theo trạng thái (DRAFT/PLANNING/CONFIRMED/COMPLETED/CANCELLED), vai trò (ALL/OWNER/MEMBER) và phân trang. Tối ưu N+1 query với _count.',
   })
   @ApiOkResponse({
-    description: 'Danh sách các chuyến đi kèm thông tin tổng quan, số lượng thành viên, địa điểm và ảnh bìa',
+    description:
+      'Danh sách các chuyến đi kèm thông tin tổng quan, số lượng thành viên, địa điểm và ảnh bìa',
     type: TripSummaryResponseDto,
   })
-  getMyTrips(
-    @CurrentUser() user: AuthenticatedUser,
-    @Query() query: GetMyTripsQueryDto,
-  ) {
+  getMyTrips(@CurrentUser() user: AuthenticatedUser, @Query() query: GetMyTripsQueryDto) {
     return this.tripsService.getMyTrips(user.id, query);
   }
 
@@ -248,7 +238,9 @@ export class TripsController {
   @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
   @ApiOkResponse({ description: 'Cập nhật thông tin chuyến đi thành công' })
   @ApiForbiddenResponse({ description: 'Chỉ chủ chuyến đi mới có quyền cập nhật' })
-  @ApiBadRequestResponse({ description: 'Dữ liệu không hợp lệ hoặc ngày kết thúc trước ngày bắt đầu' })
+  @ApiBadRequestResponse({
+    description: 'Dữ liệu không hợp lệ hoặc ngày kết thúc trước ngày bắt đầu',
+  })
   @ApiNotFoundResponse({ description: 'Chuyến đi không tồn tại' })
   updateTrip(
     @Param('tripId', ParseIntPipe) tripId: number,
@@ -256,6 +248,25 @@ export class TripsController {
     @Body() dto: UpdateTripDto,
   ) {
     return this.tripsService.updateTrip(tripId, user.id, dto);
+  }
+
+  @Patch(':tripId/complete')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Đánh dấu chuyến đi đã hoàn thành (Chỉ chủ chuyến đi)',
+    description: 'Chuyển trạng thái chuyến đi sang COMPLETED để sẵn sàng chia sẻ lên cộng đồng.',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  @ApiOkResponse({ description: 'Đã hoàn thành chuyến đi thành công' })
+  @ApiForbiddenResponse({ description: 'Chỉ chủ chuyến đi mới có quyền hoàn thành chuyến đi' })
+  @ApiBadRequestResponse({ description: 'Không thể hoàn thành chuyến đi đã bị hủy' })
+  @ApiNotFoundResponse({ description: 'Chuyến đi không tồn tại' })
+  completeTrip(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.tripsService.completeTrip(tripId, user.id);
   }
 
   @Delete(':tripId')
@@ -301,7 +312,8 @@ export class TripsController {
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({
-    summary: 'Xóa một ngày khỏi lịch trình và tự động dồn các ngày phía sau lên (Chỉ chủ chuyến đi)',
+    summary:
+      'Xóa một ngày khỏi lịch trình và tự động dồn các ngày phía sau lên (Chỉ chủ chuyến đi)',
   })
   @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
   @ApiParam({ name: 'dayId', description: 'ID ngày cần xóa', example: 2 })
@@ -316,6 +328,68 @@ export class TripsController {
   ) {
     return this.tripsService.deleteDay(tripId, dayId, user.id);
   }
+
+  // ─── EXPENSE ENDPOINTS (Chi tiêu thực tế) ──────────────────────────────────
+
+  @Get(':tripId/expenses')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Lấy danh sách các khoản chi thực tế và thống kê chi tiêu của chuyến đi',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  getExpenses(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.tripsService.getExpenses(tripId, user.id);
+  }
+
+  @Post(':tripId/expenses')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Ghi nhận một khoản chi tiêu thực tế mới cho chuyến đi',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  createExpense(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CreateExpenseDto,
+  ) {
+    return this.tripsService.createExpense(tripId, user.id, dto);
+  }
+
+  @Patch(':tripId/expenses/:expenseId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Cập nhật một khoản chi tiêu thực tế',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  @ApiParam({ name: 'expenseId', description: 'ID khoản chi', example: 1 })
+  updateExpense(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('expenseId', ParseIntPipe) expenseId: number,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: UpdateExpenseDto,
+  ) {
+    return this.tripsService.updateExpense(tripId, expenseId, user.id, dto);
+  }
+
+  @Delete(':tripId/expenses/:expenseId')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Xóa một khoản chi tiêu thực tế',
+  })
+  @ApiParam({ name: 'tripId', description: 'ID chuyến đi', example: 10 })
+  @ApiParam({ name: 'expenseId', description: 'ID khoản chi', example: 1 })
+  deleteExpense(
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('expenseId', ParseIntPipe) expenseId: number,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.tripsService.deleteExpense(tripId, expenseId, user.id);
+  }
 }
-
-

@@ -102,6 +102,14 @@ export class CommunityController {
     return this.communityService.deletePost(id, user.id);
   }
 
+  @Post(':id/clone')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Clone/copy a community trip into current user personal trips' })
+  clonePostTrip(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthenticatedUser) {
+    return this.communityService.clonePostTrip(id, user.id);
+  }
+
   @Post(':id/likes')
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard)

@@ -18,11 +18,7 @@ describe('AiConversationService - deleteConversation', () => {
       $transaction: jest.fn((callback) => callback(prisma)),
     };
 
-    service = new AiConversationService(
-      prisma as unknown as PrismaService,
-      {} as any,
-      {} as any,
-    );
+    service = new AiConversationService(prisma as unknown as PrismaService, {} as any, {} as any);
   });
 
   it('throws NotFoundException when conversation does not exist', async () => {

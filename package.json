@@ -31,6 +31,8 @@
     "node": ">=20"
   },
   "scripts": {
+    "start": "npm run start -w mobile",
+    "start:clean": "npm run start:clean -w mobile",
     "dev:api": "npm run start:dev -w api",
     "dev:web": "npm run dev -w web",
     "dev:mobile": "npm run start -w mobile",

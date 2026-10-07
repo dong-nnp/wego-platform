@@ -1,17 +1,64 @@
-import {
-  Injectable,
-  Logger,
-  NotFoundException,
-  ConflictException,
-} from '@nestjs/common';
-import { BusinessStatus, CacheStatus, PhotoSource, Prisma, Role } from '@prisma/client';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BusinessStatus, CacheStatus, PhotoSource, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GooglePlacesService, GooglePlace } from './google-places.service';
 import { WikipediaImageService } from './wikipedia-image.service';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { stripDiacritics } from './utils/text.util';
+import { SearchPlacesDto } from './dto/places.dto';
+
+/** Tính khoảng cách theo công thức Haversine giữa 2 tọa độ (đơn vị: mét) */
+function haversineDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371e3; // bán kính Trái Đất theo mét
+  const phi1 = (lat1 * Math.PI) / 180;
+  const phi2 = (lat2 * Math.PI) / 180;
+  const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
+  const deltaLambda = ((lng2 - lng1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
+    Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c;
+}
 
 /** Cache hợp lệ trong 30 ngày kể từ lần cuối đồng bộ với Google. */
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+type SearchPlaceRecord = Prisma.PlaceCacheGetPayload<{
+  include: { photos: true };
+}>;
+
+export interface PlaceSearchResponse {
+  success: true;
+  total: number;
+  data: Array<{
+    id: number;
+    googlePlaceId: string;
+    name: string;
+    formattedAddress: string | null;
+    latitude: Prisma.Decimal | null;
+    longitude: Prisma.Decimal | null;
+    location: { lat: number | null; lng: number | null };
+    distance: number | null;
+    rating: number | null;
+    types: string[];
+    googleMapsUri: string | null;
+    businessStatus: BusinessStatus | null;
+    photos: Array<{
+      url: string;
+      photoUrl: string;
+      source: PhotoSource;
+      isIllustrative: boolean;
+    }>;
+    primaryPhoto: {
+      url: string;
+      source: PhotoSource;
+      isIllustrative: boolean;
+    } | null;
+  }>;
+}
 
 @Injectable()
 export class PlacesService {
@@ -32,7 +79,7 @@ export class PlacesService {
    * Nhiều request cùng 1 place mới → chỉ gọi Google 1 lần, các request
    * còn lại chờ chung promise.
    */
-  private readonly fetchPromises = new Map<string, Promise<any>>();
+  private readonly fetchPromises = new Map<string, Promise<unknown>>();
 
   /**
    * In-memory set ngăn nhiều search cùng query trigger background refresh
@@ -43,28 +90,85 @@ export class PlacesService {
   /**
    * Promise cache ngăn thundering herd cho search cache-miss.
    */
-  private readonly searchPromises = new Map<string, Promise<any>>();
+  private readonly searchPromises = new Map<string, Promise<PlaceSearchResponse>>();
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly googlePlaces: GooglePlacesService,
     private readonly wikipediaImage: WikipediaImageService,
+    private readonly cloudinaryService: CloudinaryService,
   ) {}
 
   // ─── SEARCH ─────────────────────────────────────────────────────────────────
 
-  async search(q: string, limit = 10) {
+  async search(queryOrDto: string | SearchPlacesDto, limitParam = 10) {
+    const dto: SearchPlacesDto =
+      typeof queryOrDto === 'string' ? { q: queryOrDto, limit: limitParam } : queryOrDto;
+
+    const { q, limit = 10, category, minRating, radius, lat, lng, tags, sort = 'relevant' } = dto;
+
     // Cap limit to 20 max to match Google Places API limit and DTO validation
     const maxLimit = Math.min(Math.max(limit, 1), 20);
 
-    // 1. Check cache DB — SWR: trả cả record stale, không filter theo lastUpdated
+    const userCoords =
+      lat !== undefined && lng !== undefined && !isNaN(Number(lat)) && !isNaN(Number(lng))
+        ? { lat: Number(lat), lng: Number(lng) }
+        : undefined;
+
+    // 1. Build Prisma where condition
+    const where: Prisma.PlaceCacheWhereInput = {
+      cacheStatus: CacheStatus.VALID,
+      businessStatus: { not: BusinessStatus.CLOSED_PERMANENTLY },
+    };
+
+    if (q && q.trim()) {
+      where.searchText = { contains: stripDiacritics(q.trim()) };
+    }
+
+    if (minRating !== undefined && minRating !== null && !isNaN(Number(minRating))) {
+      where.googleRating = { gte: Number(minRating) };
+    }
+
+    if (category) {
+      const catList = category
+        .split(',')
+        .map((c) => c.trim().toLowerCase())
+        .filter(Boolean);
+      if (catList.length === 1) {
+        where.types = { contains: catList[0] };
+      } else if (catList.length > 1) {
+        where.OR = catList.map((cat) => ({
+          types: { contains: cat },
+        }));
+      }
+    }
+
+    if (tags) {
+      const tagList = tags
+        .split(',')
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean);
+      if (tagList.length > 0) {
+        where.placeTags = {
+          some: {
+            tag: {
+              name: { in: tagList },
+            },
+          },
+        };
+      }
+    }
+
+    const orderBy: Prisma.PlaceCacheOrderByWithRelationInput | undefined =
+      sort === 'high_rating' || !q ? { googleRating: 'desc' } : undefined;
+
+    // Lấy dư nếu cần filter khoảng cách trên bộ nhớ
+    const dbTake = radius && userCoords ? Math.max(maxLimit * 10, 200) : maxLimit;
+
     const cached = await this.prisma.placeCache.findMany({
-      where: {
-        searchText: { contains: stripDiacritics(q) },
-        cacheStatus: CacheStatus.VALID,
-        businessStatus: { not: BusinessStatus.CLOSED_PERMANENTLY },
-      },
-      take: maxLimit,
+      where,
+      take: dbTake,
+      orderBy,
       include: {
         photos: {
           where: { isPrimary: true },
@@ -73,34 +177,86 @@ export class PlacesService {
       },
     });
 
-    if (cached.length >= maxLimit) {
-      // Đủ kết quả — trả ngay (SWR), nhưng trigger refresh ngầm nếu có record stale
-      const hasStale = cached.some(p =>
+    let filteredCached = cached;
+    if (radius && userCoords) {
+      filteredCached = filteredCached.filter((p) => {
+        if (!p.latitude || !p.longitude) return false;
+        const dist = haversineDistanceMeters(
+          userCoords.lat,
+          userCoords.lng,
+          Number(p.latitude),
+          Number(p.longitude),
+        );
+        return dist <= radius;
+      });
+    }
+
+    if (sort === 'near_me' && userCoords) {
+      filteredCached.sort((a, b) => {
+        const distA =
+          a.latitude && a.longitude
+            ? haversineDistanceMeters(
+                userCoords.lat,
+                userCoords.lng,
+                Number(a.latitude),
+                Number(a.longitude),
+              )
+            : Infinity;
+        const distB =
+          b.latitude && b.longitude
+            ? haversineDistanceMeters(
+                userCoords.lat,
+                userCoords.lng,
+                Number(b.latitude),
+                Number(b.longitude),
+              )
+            : Infinity;
+        return distA - distB;
+      });
+    }
+
+    if (filteredCached.length >= maxLimit || (!q?.trim() && !category)) {
+      // Đủ kết quả hoặc tìm kiếm rỗng — trả ngay (SWR), nhưng trigger refresh ngầm nếu có record stale
+      const hasStale = filteredCached.some((p) =>
         p.lastUpdated ? Date.now() - p.lastUpdated.getTime() > CACHE_TTL_MS : true,
       );
-      if (hasStale) {
-        const key = this.normalizeSearchKey(q, maxLimit);
+      if (hasStale && (q?.trim() || category)) {
+        const key = this.normalizeSearchKey(dto, maxLimit);
         if (!this.refreshingQueries.has(key)) {
-          this.refreshSearchInBackground(q, key, maxLimit);
+          this.refreshSearchInBackground(dto, key, maxLimit);
         }
       }
-      return this.formatSearchResults(cached);
+      return this.formatSearchResults(filteredCached.slice(0, maxLimit), userCoords);
     }
 
     // 2. Cache miss → gọi Google Places API (có dedup)
-    const key = this.normalizeSearchKey(q, maxLimit);
-    return this.performSearchCacheMissWithDedup(q, key, maxLimit, cached);
+    const key = this.normalizeSearchKey(dto, maxLimit);
+    return this.performSearchCacheMissWithDedup(
+      dto,
+      key,
+      maxLimit,
+      filteredCached,
+      where,
+      userCoords,
+    );
   }
 
   /**
    * Thực hiện search cache-miss có dedup để chống bão request.
    */
-  private async performSearchCacheMissWithDedup(q: string, key: string, maxLimit: number, cached: any[]) {
+  private async performSearchCacheMissWithDedup(
+    dto: SearchPlacesDto,
+    key: string,
+    maxLimit: number,
+    cached: SearchPlaceRecord[],
+    where: Prisma.PlaceCacheWhereInput,
+    userCoords?: { lat: number; lng: number },
+  ) {
     if (this.searchPromises.has(key)) {
       return this.searchPromises.get(key)!;
     }
 
-    const searchPromise = this.executeSearchCacheMiss(q, maxLimit, cached);
+    const searchPromise = this.executeSearchCacheMiss(dto, maxLimit, cached, where, userCoords);
     this.searchPromises.set(key, searchPromise);
 
     try {
@@ -113,16 +269,38 @@ export class PlacesService {
   /**
    * Xử lý gọi Google API, upsert DB, lấy ảnh Wiki và trả kết quả.
    */
-  private async executeSearchCacheMiss(q: string, maxLimit: number, cached: any[]) {
+  private async executeSearchCacheMiss(
+    dto: SearchPlacesDto,
+    maxLimit: number,
+    cached: SearchPlaceRecord[],
+    where: Prisma.PlaceCacheWhereInput,
+    userCoords?: { lat: number; lng: number },
+  ) {
+    const { q, category, radius, sort } = dto;
+    let googleQuery = q?.trim() || '';
+    if (category && (!googleQuery || !googleQuery.toLowerCase().includes(category.toLowerCase()))) {
+      googleQuery = googleQuery ? `${googleQuery} ${category}` : category;
+    }
+
+    if (!googleQuery) {
+      return this.formatSearchResults(cached.slice(0, maxLimit), userCoords);
+    }
+
     let googleResults: GooglePlace[] = [];
-    
+
     let timeoutId: NodeJS.Timeout;
-    const searchWorker = this.googlePlaces.searchText(q, maxLimit);
-    searchWorker.catch(err => this.logger.debug(`Background search fetch failed (after timeout) for "${q}":`, err));
+    const searchWorker = this.googlePlaces.searchText(googleQuery, maxLimit, userCoords, radius);
+    searchWorker.catch((err) =>
+      this.logger.debug(
+        `Background search fetch failed (after timeout) for "${googleQuery}":`,
+        err,
+      ),
+    );
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(
-        () => reject(new Error(`Timeout ${PlacesService.FETCH_TIMEOUT_MS}ms searching ${q}`)),
+        () =>
+          reject(new Error(`Timeout ${PlacesService.FETCH_TIMEOUT_MS}ms searching ${googleQuery}`)),
         PlacesService.FETCH_TIMEOUT_MS,
       );
     });
@@ -130,14 +308,14 @@ export class PlacesService {
     try {
       googleResults = await Promise.race([searchWorker, timeoutPromise]);
     } catch (err) {
-      this.logger.debug(`Search fetch failed/timeout for "${q}":`, err);
-      return this.formatSearchResults(cached);
+      this.logger.debug(`Search fetch failed/timeout for "${googleQuery}":`, err);
+      return this.formatSearchResults(cached.slice(0, maxLimit), userCoords);
     } finally {
       clearTimeout(timeoutId!);
     }
 
     if (googleResults.length === 0) {
-      return this.formatSearchResults(cached);
+      return this.formatSearchResults(cached.slice(0, maxLimit), userCoords);
     }
 
     // 3. Upsert vào PlaceCache
@@ -151,8 +329,9 @@ export class PlacesService {
       ),
     );
 
-    // 3.5. Thử lấy ảnh Wikipedia cho place chưa có ảnh (chạy song song)
-    await Promise.all(
+    // 3.5. Thử lấy ảnh Wikipedia & tải lên Cloudinary trong nền (fire-and-forget)
+    // KHÔNG await để kết quả tìm kiếm trả về ngay lập tức (< 200ms) cho người dùng
+    Promise.all(
       googleResults.map(async (gPlace) => {
         const dbPlace = await this.prisma.placeCache.findUnique({
           where: { googlePlaceId: gPlace.id },
@@ -162,12 +341,18 @@ export class PlacesService {
           await this.tryFetchWikipediaPhoto(dbPlace.id, dbPlace.name);
         }
       }),
-    );
+    ).catch((err) => this.logger.debug('Background wikipedia photo fetch error in search:', err));
 
-    // 4. Lấy lại từ DB theo googlePlaceId (đảm bảo lấy đúng kết quả Google trả về)
+    // 4. Lấy lại từ DB theo googlePlaceId (kết hợp các filter tiêu chuẩn)
     const googleIds = googleResults.map((p) => p.id);
+    const freshWhere: Prisma.PlaceCacheWhereInput = {
+      ...where,
+      googlePlaceId: { in: googleIds },
+    };
+    delete freshWhere.searchText;
+
     const fresh = await this.prisma.placeCache.findMany({
-      where: { googlePlaceId: { in: googleIds } },
+      where: freshWhere,
       include: {
         photos: {
           where: { isPrimary: true },
@@ -176,12 +361,51 @@ export class PlacesService {
       },
     });
 
-    // Merge cached and fresh, deduplicate by ID, and slice to maxLimit
+    // Merge cached and fresh, deduplicate by ID
     const mergedMap = new Map();
     [...cached, ...fresh].forEach((p) => mergedMap.set(p.id, p));
-    const merged = Array.from(mergedMap.values()).slice(0, maxLimit);
+    let merged = Array.from(mergedMap.values());
 
-    return this.formatSearchResults(merged);
+    if (radius && userCoords) {
+      merged = merged.filter((p) => {
+        if (!p.latitude || !p.longitude) return false;
+        const dist = haversineDistanceMeters(
+          userCoords.lat,
+          userCoords.lng,
+          Number(p.latitude),
+          Number(p.longitude),
+        );
+        return dist <= radius;
+      });
+    }
+
+    if (sort === 'near_me' && userCoords) {
+      merged.sort((a, b) => {
+        const distA =
+          a.latitude && a.longitude
+            ? haversineDistanceMeters(
+                userCoords.lat,
+                userCoords.lng,
+                Number(a.latitude),
+                Number(a.longitude),
+              )
+            : Infinity;
+        const distB =
+          b.latitude && b.longitude
+            ? haversineDistanceMeters(
+                userCoords.lat,
+                userCoords.lng,
+                Number(b.latitude),
+                Number(b.longitude),
+              )
+            : Infinity;
+        return distA - distB;
+      });
+    } else if (sort === 'high_rating') {
+      merged.sort((a, b) => (Number(b.googleRating) || 0) - (Number(a.googleRating) || 0));
+    }
+
+    return this.formatSearchResults(merged.slice(0, maxLimit), userCoords);
   }
 
   // ─── GET DETAIL ─────────────────────────────────────────────────────────────
@@ -195,10 +419,22 @@ export class PlacesService {
       },
     };
 
-    let place = await this.prisma.placeCache.findUnique({
-      where: { googlePlaceId },
-      include: includeClause,
-    });
+    const numericId = Number(googlePlaceId);
+    const isNumeric =
+      !isNaN(numericId) &&
+      Number.isInteger(numericId) &&
+      numericId > 0 &&
+      String(numericId) === String(googlePlaceId).trim();
+
+    const place = isNumeric
+      ? await this.prisma.placeCache.findFirst({
+          where: { OR: [{ id: numericId }, { googlePlaceId }] },
+          include: includeClause,
+        })
+      : await this.prisma.placeCache.findUnique({
+          where: { googlePlaceId },
+          include: includeClause,
+        });
 
     // DB miss → fetch từ Google (có dedup + timeout để chống thundering herd)
     if (!place) {
@@ -258,35 +494,6 @@ export class PlacesService {
         },
       });
     });
-  }
-
-  async deletePhoto(googlePlaceId: string, photoId: number, userId: number, userRole?: Role) {
-    const place = await this.findCacheOrThrow(googlePlaceId);
-
-    const photo = await this.prisma.placePhoto.findFirst({
-      where: { id: photoId, placeCacheId: place.id },
-    });
-
-    if (!photo) throw new NotFoundException('Ảnh không tồn tại');
-    if (photo.uploadedById !== userId && userRole !== Role.ADMIN) {
-      throw new ConflictException('Bạn không có quyền xóa ảnh này');
-    }
-
-    await this.prisma.placePhoto.delete({ where: { id: photoId } });
-
-    // Nếu ảnh bị xóa là primary → promote ảnh tiếp theo
-    if (photo.isPrimary) {
-      const next = await this.prisma.placePhoto.findFirst({
-        where: { placeCacheId: place.id },
-        orderBy: { createdAt: 'asc' },
-      });
-      if (next) {
-        await this.prisma.placePhoto.update({
-          where: { id: next.id },
-          data: { isPrimary: true },
-        });
-      }
-    }
   }
 
   // ─── CACHE INVALIDATION ────────────────────────────────────────────────────
@@ -514,11 +721,21 @@ export class PlacesService {
     const wikiImage = await this.wikipediaImage.findImage(placeName);
     if (!wikiImage) return;
 
+    let finalUrl = wikiImage.url;
+    try {
+      // Tải ảnh Wikipedia lên Cloudinary để tối ưu CDN và không bị lỗi 403 Forbidden trên ứng dụng di động
+      finalUrl = await this.cloudinaryService.uploadFromUrl(wikiImage.url, 'wego_places');
+    } catch {
+      this.logger.warn(
+        `Could not upload Wikipedia photo to Cloudinary for place #${placeCacheId}, using direct URL fallback`,
+      );
+    }
+
     try {
       await this.prisma.placePhoto.create({
         data: {
           placeCacheId,
-          url: wikiImage.url,
+          url: finalUrl,
           source: PhotoSource.SEED_WIKIMEDIA,
           isPrimary: true,
           isIllustrative: true, // ảnh Wikipedia = minh họa, không phải ảnh user chụp
@@ -526,7 +743,9 @@ export class PlacesService {
           height: wikiImage.height,
         },
       });
-      this.logger.log(`Wikipedia photo saved for place #${placeCacheId} ("${placeName}")`);
+      this.logger.log(
+        `Wikipedia photo saved for place #${placeCacheId} ("${placeName}"): ${finalUrl}`,
+      );
     } catch {
       // Duplicate hoặc lỗi DB → bỏ qua
     }
@@ -539,21 +758,31 @@ export class PlacesService {
    * Nếu đã có request đang chạy cho cùng googlePlaceId → chờ chung promise đó.
    * Nếu Google chậm > 10s → reject, xóa khỏi Map để request sau thử lại.
    */
-  private async fetchPlaceWithDedup(googlePlaceId: string, includeClause: Prisma.PlaceCacheInclude) {
+  private async fetchPlaceWithDedup(
+    googlePlaceId: string,
+    includeClause: Prisma.PlaceCacheInclude,
+  ) {
     // Nếu đã có promise đang chạy cho ID này → chờ chung
     if (this.fetchPromises.has(googlePlaceId)) {
-      return this.fetchPromises.get(googlePlaceId)!;
+      return (await this.fetchPromises.get(googlePlaceId)!) as Awaited<
+        ReturnType<PlacesService['fetchPlaceFromGoogleAndSave']>
+      >;
     }
 
     let timeoutId: NodeJS.Timeout;
     const fetchWorker = this.fetchPlaceFromGoogleAndSave(googlePlaceId, includeClause);
-    
+
     // Gắn .catch() dọn lỗi ngầm để tránh UnhandledPromiseRejection nếu API chết sau khi đã timeout
-    fetchWorker.catch(err => this.logger.debug(`Background fetch failed (after timeout) cho ${googlePlaceId}:`, err));
+    fetchWorker.catch((err) =>
+      this.logger.debug(`Background fetch failed (after timeout) cho ${googlePlaceId}:`, err),
+    );
 
     const timeoutPromise = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(
-        () => reject(new Error(`Timeout ${PlacesService.FETCH_TIMEOUT_MS}ms fetching ${googlePlaceId}`)),
+        () =>
+          reject(
+            new Error(`Timeout ${PlacesService.FETCH_TIMEOUT_MS}ms fetching ${googlePlaceId}`),
+          ),
         PlacesService.FETCH_TIMEOUT_MS,
       );
     });
@@ -574,7 +803,10 @@ export class PlacesService {
   /**
    * Fetch một place từ Google → lưu DB → lấy ảnh Wikipedia → trả data đầy đủ.
    */
-  private async fetchPlaceFromGoogleAndSave(googlePlaceId: string, includeClause: Prisma.PlaceCacheInclude) {
+  private async fetchPlaceFromGoogleAndSave(
+    googlePlaceId: string,
+    includeClause: Prisma.PlaceCacheInclude,
+  ) {
     const googleData = await this.googlePlaces.getPlaceById(googlePlaceId);
     if (!googleData) {
       throw new NotFoundException('Địa điểm không tồn tại trên Google');
@@ -589,10 +821,12 @@ export class PlacesService {
 
     await this.tryFetchWikipediaPhoto(created.id, created.name);
 
-    const place = await this.prisma.placeCache.findUnique({
+    const place = (await this.prisma.placeCache.findUnique({
       where: { googlePlaceId },
       include: includeClause,
-    }) as Prisma.PlaceCacheGetPayload<{ include: { photos: true; reviews: { select: { rating: true } } } }> | null;
+    })) as Prisma.PlaceCacheGetPayload<{
+      include: { photos: true; reviews: { select: { rating: true } } };
+    }> | null;
 
     if (!place) throw new NotFoundException('Địa điểm không tồn tại');
 
@@ -614,7 +848,8 @@ export class PlacesService {
     const ratings = place.reviews.map((r: { rating: Prisma.Decimal }) => Number(r.rating));
     const userRating =
       ratings.length > 0
-        ? Math.round((ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length) * 10) / 10
+        ? Math.round((ratings.reduce((a: number, b: number) => a + b, 0) / ratings.length) * 10) /
+          10
         : null;
 
     const distribution: Record<number, number> = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
@@ -646,6 +881,7 @@ export class PlacesService {
       photos: place.photos.map((p) => ({
         id: p.id,
         url: p.url,
+        photoUrl: p.url,
         source: p.source,
         isPrimary: p.isPrimary,
         isIllustrative: p.isIllustrative,
@@ -662,19 +898,49 @@ export class PlacesService {
 
   // ─── SEARCH BACKGROUND REFRESH (SWR) ──────────────────────────────────────
 
-  /** Normalize key cho search dedup: stripDiacritics + limit */
-  private normalizeSearchKey(q: string, limit: number): string {
-    return `${stripDiacritics(q).trim().toLowerCase().replace(/\s+/g, ' ')}::${limit}`;
+  /** Normalize key cho search dedup: stripDiacritics + limit + filter params */
+  private normalizeSearchKey(dto: SearchPlacesDto, limit: number): string {
+    return [
+      dto.q ? stripDiacritics(dto.q).trim().toLowerCase().replace(/\s+/g, ' ') : '',
+      dto.category || '',
+      dto.minRating ?? '',
+      dto.radius ?? '',
+      dto.tags || '',
+      dto.sort || 'relevant',
+      dto.lat ? Number(dto.lat).toFixed(2) : '',
+      dto.lng ? Number(dto.lng).toFixed(2) : '',
+      limit,
+    ].join('::');
   }
 
   /**
    * Background refresh cho search — fire-and-forget.
    * Gọi Google searchText và upsert kết quả vào DB.
    */
-  private refreshSearchInBackground(q: string, key: string, limit: number): void {
+  private refreshSearchInBackground(dto: SearchPlacesDto, key: string, limit: number): void {
     this.refreshingQueries.add(key);
+    let googleQuery = dto.q?.trim() || '';
+    if (
+      dto.category &&
+      (!googleQuery || !googleQuery.toLowerCase().includes(dto.category.toLowerCase()))
+    ) {
+      googleQuery = googleQuery ? `${googleQuery} ${dto.category}` : dto.category;
+    }
+    if (!googleQuery) {
+      this.refreshingQueries.delete(key);
+      return;
+    }
+
+    const userCoords =
+      dto.lat !== undefined &&
+      dto.lng !== undefined &&
+      !isNaN(Number(dto.lat)) &&
+      !isNaN(Number(dto.lng))
+        ? { lat: Number(dto.lat), lng: Number(dto.lng) }
+        : undefined;
+
     this.googlePlaces
-      .searchText(q, limit)
+      .searchText(googleQuery, limit, userCoords, dto.radius)
       .then((results) =>
         Promise.all(
           results.map((place) =>
@@ -686,9 +952,11 @@ export class PlacesService {
           ),
         ),
       )
-      .then(() => this.logger.log(`Background search refresh completed for "${q}"`))
+      .then(() => this.logger.log(`Background search refresh completed for "${googleQuery}"`))
       .catch((err) =>
-        this.logger.warn(`Background search refresh failed for "${q}": ${err instanceof Error ? err.message : err}`),
+        this.logger.warn(
+          `Background search refresh failed for "${googleQuery}": ${err instanceof Error ? err.message : err}`,
+        ),
       )
       .finally(() => this.refreshingQueries.delete(key));
   }
@@ -727,31 +995,57 @@ export class PlacesService {
     return { dryRun: false, deleted: deleted.count };
   }
 
-  private formatSearchResults(places: any[]) {
+  private formatSearchResults(
+    places: SearchPlaceRecord[],
+    userCoords?: { lat: number; lng: number },
+  ): PlaceSearchResponse {
     return {
       success: true,
       total: places.length,
-      data: places.map((p: any) => ({
-        id: p.id,
-        googlePlaceId: p.googlePlaceId,
-        name: p.name,
-        formattedAddress: p.formattedAddress,
-        location: {
-          lat: p.latitude ? Number(p.latitude) : null,
-          lng: p.longitude ? Number(p.longitude) : null,
-        },
-        rating: p.googleRating ? Number(p.googleRating) : null,
-        types: p.types ? p.types.split(',').map((t: string) => t.trim()) : [],
-        googleMapsUri: p.googleMapsUri,
-        businessStatus: p.businessStatus,
-        primaryPhoto: p.photos?.[0]
-          ? {
-              url: p.photos[0].url,
-              source: p.photos[0].source,
-              isIllustrative: p.photos[0].isIllustrative,
-            }
-          : null,
-      })),
+      data: places.map((p) => {
+        let distance: number | null = null;
+        if (userCoords && p.latitude && p.longitude) {
+          distance = Math.round(
+            haversineDistanceMeters(
+              userCoords.lat,
+              userCoords.lng,
+              Number(p.latitude),
+              Number(p.longitude),
+            ),
+          );
+        }
+
+        return {
+          id: p.id,
+          googlePlaceId: p.googlePlaceId,
+          name: p.name,
+          formattedAddress: p.formattedAddress,
+          latitude: p.latitude,
+          longitude: p.longitude,
+          location: {
+            lat: p.latitude ? Number(p.latitude) : null,
+            lng: p.longitude ? Number(p.longitude) : null,
+          },
+          distance,
+          rating: p.googleRating ? Number(p.googleRating) : null,
+          types: p.types ? p.types.split(',').map((t: string) => t.trim()) : [],
+          googleMapsUri: p.googleMapsUri,
+          businessStatus: p.businessStatus,
+          photos: p.photos.map((photo) => ({
+            url: photo.url,
+            photoUrl: photo.url,
+            source: photo.source,
+            isIllustrative: photo.isIllustrative,
+          })),
+          primaryPhoto: p.photos?.[0]
+            ? {
+                url: p.photos[0].url,
+                source: p.photos[0].source,
+                isIllustrative: p.photos[0].isIllustrative,
+              }
+            : null,
+        };
+      }),
     };
   }
 
@@ -762,7 +1056,12 @@ export class PlacesService {
   async toggleFavorite(placeIdentifier: string | number, userId: number) {
     let placeCache = null;
     const numericId = Number(placeIdentifier);
-    if (!isNaN(numericId) && Number.isInteger(numericId) && numericId > 0 && String(numericId) === String(placeIdentifier).trim()) {
+    if (
+      !isNaN(numericId) &&
+      Number.isInteger(numericId) &&
+      numericId > 0 &&
+      String(numericId) === String(placeIdentifier).trim()
+    ) {
       placeCache = await this.prisma.placeCache.findUnique({ where: { id: numericId } });
     } else {
       const googlePlaceId = String(placeIdentifier).trim();

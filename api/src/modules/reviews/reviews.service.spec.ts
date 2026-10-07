@@ -140,7 +140,10 @@ describe('ReviewsService', () => {
         photos: [],
       });
 
-      const result = await service.createReview('ChIJmock123', 2, { rating: 5, comment: 'Mới tạo' });
+      const result = await service.createReview('ChIJmock123', 2, {
+        rating: 5,
+        comment: 'Mới tạo',
+      });
       expect(result.id).toBe(1);
       expect(result.rating).toBe(5);
     });
@@ -165,7 +168,10 @@ describe('ReviewsService', () => {
         photos: [],
       });
 
-      const result = await service.createReview('ChIJmock123', 2, { rating: 4, comment: 'Đã viết lại' });
+      const result = await service.createReview('ChIJmock123', 2, {
+        rating: 4,
+        comment: 'Đã viết lại',
+      });
       expect(prisma.placeReviewPhoto.deleteMany).toHaveBeenCalledWith({ where: { reviewId: 1 } });
       expect(result.rating).toBe(4);
     });
@@ -176,9 +182,9 @@ describe('ReviewsService', () => {
       prisma.placeCache.findUnique.mockResolvedValue(mockPlace);
       prisma.placeReview.findUnique.mockResolvedValue(null);
 
-      await expect(
-        service.updateReview('ChIJmock123', 2, { rating: 3 }),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.updateReview('ChIJmock123', 2, { rating: 3 })).rejects.toThrow(
+        NotFoundException,
+      );
     });
 
     it('updates existing review', async () => {
@@ -199,7 +205,10 @@ describe('ReviewsService', () => {
         photos: [],
       });
 
-      const result = await service.updateReview('ChIJmock123', 2, { rating: 3, comment: 'Cập nhật' });
+      const result = await service.updateReview('ChIJmock123', 2, {
+        rating: 3,
+        comment: 'Cập nhật',
+      });
       expect(result.rating).toBe(3);
     });
   });

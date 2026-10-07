@@ -21,7 +21,9 @@ export class HealthController {
   }
 
   @Get('ready')
-  @ApiOperation({ summary: 'Readiness — whether the app is ready to receive traffic (checks database)' })
+  @ApiOperation({
+    summary: 'Readiness — whether the app is ready to receive traffic (checks database)',
+  })
   @ApiResponse({ status: 200, description: 'All dependencies are up' })
   @ApiResponse({ status: 503, description: 'A dependency is down, e.g. database' })
   async getReadiness(@Res({ passthrough: true }) res: Response): Promise<ReadinessResult> {

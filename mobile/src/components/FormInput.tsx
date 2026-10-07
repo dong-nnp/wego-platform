@@ -70,9 +70,7 @@ export function FormInput({
         ]}
       >
         {/* Left icon */}
-        <View style={styles.iconContainer}>
-          {renderIcon()}
-        </View>
+        <View style={styles.iconContainer}>{renderIcon()}</View>
 
         <TextInput
           style={[styles.input, isOtp && styles.otpInput]}
@@ -92,11 +90,7 @@ export function FormInput({
         {/* Password toggle */}
         {isPassword && (
           <Pressable onPress={() => setSecure((v) => !v)} style={styles.toggleBtn}>
-            <Ionicons
-              name={secure ? 'eye-outline' : 'eye-off-outline'}
-              size={18}
-              color="#64748B"
-            />
+            <Ionicons name={secure ? 'eye-outline' : 'eye-off-outline'} size={18} color="#64748B" />
           </Pressable>
         )}
       </View>

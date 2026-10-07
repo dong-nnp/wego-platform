@@ -7,16 +7,14 @@
  * Lưu ý: `localhost` chỉ đúng khi chạy trên simulator/web. Khi test bằng Expo Go
  * trên điện thoại thật, đổi sang IP LAN của máy dev (vd http://192.168.1.10:3000).
  */
-const apiUrl = process.env.EXPO_PUBLIC_API_URL;
+const rawApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
 
-if (!apiUrl) {
+if (!rawApiUrl) {
   console.warn(
-    '[ENV] Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env! Đang dùng fallback: http://localhost:3000',
+    '[ENV] Chưa cấu hình EXPO_PUBLIC_API_URL trong file .env! Đang dùng fallback: https://wego-platform-deploy.onrender.com',
   );
-} else {
-  console.log(`[ENV] Đã tải API_URL từ .env: ${apiUrl}`);
 }
 
 export const env = {
-  apiUrl: apiUrl || 'http://localhost:3000',
+  apiUrl: (rawApiUrl || 'https://wego-platform-deploy.onrender.com').replace(/\/+$/, ''),
 } as const;

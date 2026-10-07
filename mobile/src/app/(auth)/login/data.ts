@@ -3,4 +3,6 @@ export const LOGIN_PLACEHOLDER = {
   password: '••••••••',
 };
 
-export default function RouteIgnore() { return null; }
+export default function RouteIgnore() {
+  return null;
+}

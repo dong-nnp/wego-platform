@@ -7,7 +7,9 @@ export class GoogleCallbackQueryDto {
   @IsNotEmpty()
   code: string;
 
-  @ApiPropertyOptional({ description: 'Opaque value echoed back unchanged, ignored by login/register' })
+  @ApiPropertyOptional({
+    description: 'Opaque value echoed back unchanged, ignored by login/register',
+  })
   @IsOptional()
   @IsString()
   state?: string;

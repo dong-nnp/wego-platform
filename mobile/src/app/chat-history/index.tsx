@@ -1,8 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Image,
+  ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,66 +12,119 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import BottomNavBar from '@/components/BottomNavBar';
 import { WegoLogo } from '@/components/WegoLogo';
-import {
-  CHAT_HISTORY_ITEMS,
-  ChatHistoryItem,
-  FILTER_CATEGORIES,
-} from './data';
+import { UserAvatar } from '@/components/UserAvatar';
+import { aiApi } from '@/features/ai/api/ai.api';
+import { router } from '@/lib/navigation';
+import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+import type { ConversationSummaryItem } from '@/lib/types/api.types';
+import { toast } from '@/components/ui/Toast';
 
 export default function ChatHistoryScreen() {
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [conversations, setConversations] = useState<ConversationSummaryItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
 
+  const fetchConversations = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await aiApi.listConversations();
+      setConversations(data || []);
+    } catch (err: any) {
+      setError(err?.response?.data?.message || err?.message || 'Không thể tải lịch sử trò chuyện.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchConversations();
+  }, [fetchConversations]);
+
   const filteredItems = useMemo(() => {
-    return CHAT_HISTORY_ITEMS.filter((item) => {
-      const matchCat =
-        selectedCategory === 'all' || item.category === selectedCategory;
+    return conversations.filter((item) => {
       const matchSearch =
         !searchQuery.trim() ||
-        item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.lastMessage.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchCat && matchSearch;
+        (item.title && item.title.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        (item.lastMessage && item.lastMessage.toLowerCase().includes(searchQuery.toLowerCase()));
+      return matchSearch;
     });
-  }, [selectedCategory, searchQuery]);
+  }, [conversations, searchQuery]);
 
-  const handleOpenChat = (_item?: ChatHistoryItem) => {
-    router.push('/chat');
+  const handleOpenChat = (item?: ConversationSummaryItem) => {
+    if (item) {
+      router.push({
+        pathname: '/chat' as any,
+        params: { conversationId: String(item.id) },
+      });
+    } else {
+      router.push('/chat' as any);
+    }
+  };
+
+  const handleBackToChat = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.push('/chat' as any);
+    }
+  };
+
+  const handleDeleteConversation = (id: number, title?: string | null) => {
+    Alert.alert(
+      'Xóa cuộc trò chuyện',
+      `Bạn có chắc muốn xóa cuộc trò chuyện "${title || 'này'}"?`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xóa',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await aiApi.deleteConversation(id);
+              setConversations((prev) => prev.filter((c) => c.id !== id));
+              toast.success('Đã xóa cuộc trò chuyện.');
+            } catch (err: any) {
+              toast.error(err?.response?.data?.message || 'Không thể xóa cuộc trò chuyện.');
+            }
+          },
+        },
+      ],
+    );
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-      {/* Top Header */}
+      {/* Top Header giống hệt trang Home */}
       <View style={styles.header}>
-        <View style={styles.headerLeft}>
-          <Pressable
-            style={styles.backBtn}
-            onPress={() => router.back()}
-            hitSlop={8}
-          >
-            <Ionicons name="arrow-back" size={22} color="#0F172A" />
-          </Pressable>
-          <WegoLogo variant="blue" size="md" />
-        </View>
-
+        <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
           <Pressable
-            style={styles.headerIconBtn}
-            onPress={() => router.push('/chat')}
+            accessibilityLabel="Tạo cuộc trò chuyện mới"
+            accessibilityRole="button"
+            onPress={() => router.push('/chat' as any)}
+            style={styles.iconBtn}
           >
-            <Ionicons name="chatbubble-outline" size={20} color="#0066CC" />
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
           </Pressable>
-
-          <Pressable style={styles.headerIconBtn}>
-            <Ionicons name="notifications-outline" size={20} color="#0066CC" />
+          <Pressable
+            accessibilityLabel="Thông báo"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/notifications' as never)}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-
-          <Image
-            source={{
-              uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop',
-            }}
-            style={styles.headerAvatar}
-          />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
+          </Pressable>
         </View>
       </View>
 
@@ -82,12 +136,7 @@ export default function ChatHistoryScreen() {
       >
         {/* Search Bar */}
         <View style={styles.searchBar}>
-          <Ionicons
-            name="search-outline"
-            size={18}
-            color="#94A3B8"
-            style={styles.searchIcon}
-          />
+          <Ionicons name="search-outline" size={18} color="#94A3B8" style={styles.searchIcon} />
           <TextInput
             style={styles.searchInput}
             placeholder="Tìm kiếm cuộc trò chuyện..."
@@ -98,145 +147,107 @@ export default function ChatHistoryScreen() {
           />
         </View>
 
-        {/* Filter Categories Chips */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.filterScroll}
-          contentContainerStyle={styles.filterContainer}
-        >
-          {FILTER_CATEGORIES.map((cat) => {
-            const active = selectedCategory === cat.value;
-            return (
-              <Pressable
-                key={cat.id}
-                style={[
-                  styles.filterChip,
-                  active && styles.filterChipActive,
-                ]}
-                onPress={() => setSelectedCategory(cat.value)}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    active && styles.filterChipTextActive,
-                  ]}
-                >
-                  {cat.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
         {/* History List */}
         <View style={styles.historyList}>
-          {filteredItems.map((item) => (
-            <Pressable
-              key={item.id}
-              style={styles.historyCard}
-              onPress={() => handleOpenChat(item)}
-            >
-              {/* Icon avatar */}
-              <View
-                style={[
-                  styles.cardIconBox,
-                  { backgroundColor: item.iconBg },
-                ]}
-              >
-                <Ionicons
-                  name={item.icon}
-                  size={20}
-                  color={item.iconColor}
-                />
-              </View>
-
-              {/* Text content */}
-              <View style={styles.cardContent}>
-                <View style={styles.cardHeaderRow}>
-                  <Text style={styles.cardTitle} numberOfLines={1}>
-                    {item.title}
-                  </Text>
-                  <Text style={styles.cardTime}>{item.time}</Text>
-                </View>
-                <Text style={styles.cardSubtitle} numberOfLines={2}>
-                  {item.lastMessage}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-
-          {filteredItems.length === 0 && (
-            <View style={styles.emptyContainer}>
-              <Ionicons
-                name="chatbox-ellipses-outline"
-                size={48}
-                color="#CBD5E1"
-              />
-              <Text style={styles.emptyText}>
-                Không tìm thấy cuộc trò chuyện nào
-              </Text>
+          {loading ? (
+            <View style={styles.stateContainer}>
+              <ActivityIndicator size="small" color="#0060A9" />
+              <Text style={styles.stateText}>Đang tải lịch sử...</Text>
             </View>
+          ) : error ? (
+            <View style={styles.stateContainer}>
+              <Ionicons name="alert-circle-outline" size={32} color="#EF4444" />
+              <Text style={styles.errorText}>{error}</Text>
+              <Pressable style={styles.retryBtn} onPress={fetchConversations}>
+                <Text style={styles.retryBtnText}>Thử lại</Text>
+              </Pressable>
+            </View>
+          ) : filteredItems.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <Ionicons name="chatbox-ellipses-outline" size={48} color="#CBD5E1" />
+              <Text style={styles.emptyText}>
+                {searchQuery ? 'Không tìm thấy cuộc trò chuyện nào' : 'Chưa có cuộc trò chuyện nào'}
+              </Text>
+              <Pressable style={styles.startChatBtn} onPress={() => router.push('/chat' as any)}>
+                <Text style={styles.startChatBtnText}>Bắt đầu chat với AI</Text>
+              </Pressable>
+            </View>
+          ) : (
+            filteredItems.map((item) => (
+              <Pressable
+                key={item.id}
+                style={styles.historyCard}
+                onPress={() => handleOpenChat(item)}
+              >
+                {/* Icon avatar */}
+                <View
+                  style={[
+                    styles.cardIconBox,
+                    { backgroundColor: item.tripId ? '#EFF6FF' : '#F0FDF4' },
+                  ]}
+                >
+                  <Ionicons
+                    name={item.tripId ? 'map-outline' : 'sparkles-outline'}
+                    size={20}
+                    color={item.tripId ? '#2563EB' : '#16A34A'}
+                  />
+                </View>
+
+                {/* Text content */}
+                <View style={styles.cardContent}>
+                  <View style={styles.cardHeaderRow}>
+                    <Text style={styles.cardTitle} numberOfLines={1}>
+                      {item.title || 'Cuộc trò chuyện với AI'}
+                    </Text>
+                    <Text style={styles.cardTime}>
+                      {new Date(item.updatedAt).toLocaleDateString('vi-VN')}
+                    </Text>
+                  </View>
+                  <Text style={styles.cardSubtitle} numberOfLines={2}>
+                    {item.lastMessage || 'Bắt đầu lên lịch trình và khám phá cùng WeGo AI.'}
+                  </Text>
+                </View>
+
+                <Pressable
+                  style={styles.deleteBtn}
+                  onPress={() => handleDeleteConversation(item.id, item.title)}
+                  hitSlop={8}
+                >
+                  <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                </Pressable>
+              </Pressable>
+            ))
           )}
         </View>
 
         {/* AI Promo Banner */}
         <View style={styles.promoBanner}>
           <Text style={styles.promoSubtitle}>TRẢI NGHIỆM AI MỚI</Text>
-          <Text style={styles.promoTitle}>
-            Lên kế hoạch với{'\n'}AI thế hệ mới
-          </Text>
-          <Pressable
-            style={styles.promoBtn}
-            onPress={() => router.push('/chat')}
-          >
+          <Text style={styles.promoTitle}>Lên kế hoạch với{'\n'}AI thế hệ mới</Text>
+          <Pressable style={styles.promoBtn} onPress={() => router.push('/chat' as any)}>
             <Text style={styles.promoBtnText}>Thử ngay</Text>
           </Pressable>
         </View>
       </ScrollView>
 
-      {/* Bottom Navigation Bar */}
-      <View style={styles.bottomNav}>
-        <Pressable
-          style={styles.navItem}
-          onPress={() => router.push('/(main)/home')}
-        >
-          <Ionicons name="compass-outline" size={22} color="#64748B" />
-          <Text style={styles.navLabel}>Khám phá</Text>
-        </Pressable>
-
-        <Pressable
-          style={styles.navItem}
-          onPress={() => router.push('/(main)/search')}
-        >
-          <Ionicons name="search-outline" size={22} color="#64748B" />
-          <Text style={styles.navLabel}>Tìm kiếm</Text>
-        </Pressable>
-
-        <Pressable
-          style={styles.navItem}
-          onPress={() => router.push('/(main)/trip')}
-        >
-          <Ionicons name="map-outline" size={22} color="#64748B" />
-          <Text style={styles.navLabel}>Chuyến đi</Text>
-        </Pressable>
-
-        <Pressable
-          style={styles.navItem}
-          onPress={() => router.push('/(main)/community')}
-        >
-          <Ionicons name="people-outline" size={22} color="#64748B" />
-          <Text style={styles.navLabel}>Cộng đồng</Text>
-        </Pressable>
-
-        <Pressable
-          style={styles.navItem}
-          onPress={() => router.push('/(main)/profile')}
-        >
-          <Ionicons name="person-outline" size={22} color="#64748B" />
-          <Text style={styles.navLabel}>Cá nhân</Text>
+      {/* Nút quay lại trang chat trước đó ở dưới cùng */}
+      <View style={styles.bottomBarContainer}>
+        <Pressable style={styles.backToChatBtn} onPress={handleBackToChat}>
+          <LinearGradient
+            colors={['#004481', '#0060A9', '#0284C7']}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.backToChatGradient}
+          >
+            <Ionicons name="arrow-back" size={18} color="#FFFFFF" />
+            <Text style={styles.backToChatText}>Quay lại đoạn chat trước đó</Text>
+            <Ionicons name="chatbubbles" size={18} color="#FFFFFF" />
+          </LinearGradient>
         </Pressable>
       </View>
+
+      {/* Bottom Navigation Bar */}
+      <BottomNavBar />
     </SafeAreaView>
   );
 }
@@ -244,71 +255,59 @@ export default function ChatHistoryScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F5F9FF',
   },
-  // Top Header
   header: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#FFFFFF',
-  },
-  headerLeft: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-  },
-  backBtn: {
-    padding: 4,
-    marginRight: 2,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    backgroundColor: Colors.white,
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: Spacing.sm,
   },
-  headerIconBtn: {
+  iconBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: Colors.inputBg,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.separator,
   },
-  headerAvatar: {
+  avatar: {
     width: 36,
     height: 36,
     borderRadius: 18,
     borderWidth: 1.5,
-    borderColor: '#0066CC',
+    borderColor: Colors.blue400,
   },
-
-  // Main Scroll
   scrollContainer: {
     flex: 1,
   },
   scrollContent: {
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 24,
-    gap: 16,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.xl,
   },
-
-  // Search Bar
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    height: 46,
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    shadowColor: '#000000',
+    marginBottom: Spacing.md,
+    shadowColor: '#0060A9',
     shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
+    shadowOpacity: 0.04,
     shadowRadius: 4,
     elevation: 1,
   },
@@ -317,163 +316,164 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
-    fontSize: 14,
+    fontSize: FontSize.sm,
     color: '#0F172A',
-    padding: 0,
   },
-
-  // Filter Chips
-  filterScroll: {
-    marginHorizontal: -16,
+  historyList: {
+    gap: 10,
+    marginBottom: Spacing.lg,
   },
-  filterContainer: {
-    paddingHorizontal: 16,
+  stateContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: Spacing.xxl,
     gap: 8,
   },
-  filterChip: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  filterChipActive: {
-    backgroundColor: '#60A5FA',
-    borderColor: '#60A5FA',
-  },
-  filterChipText: {
-    fontSize: 13,
-    fontWeight: '500',
+  stateText: {
+    fontSize: FontSize.sm,
     color: '#64748B',
   },
-  filterChipTextActive: {
-    color: '#FFFFFF',
-    fontWeight: '600',
+  errorText: {
+    fontSize: FontSize.sm,
+    color: '#EF4444',
+    textAlign: 'center',
   },
-
-  // History List
-  historyList: {
-    gap: 12,
+  retryBtn: {
+    backgroundColor: '#0066CC',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: BorderRadius.sm,
+    marginTop: 4,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: Spacing.xxl,
+    gap: 10,
+  },
+  emptyText: {
+    fontSize: FontSize.sm,
+    color: '#94A3B8',
+  },
+  startChatBtn: {
+    backgroundColor: '#0066CC',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: BorderRadius.md,
+  },
+  startChatBtnText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.xs,
+    fontWeight: '700',
   },
   historyCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
-    gap: 12,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm + 2,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: '#E2E8F0',
+    gap: 10,
   },
   cardIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
   cardContent: {
     flex: 1,
-    gap: 4,
+    gap: 2,
   },
   cardHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
   cardTitle: {
-    fontSize: 15,
+    fontSize: FontSize.sm,
     fontWeight: '700',
     color: '#0F172A',
     flex: 1,
-    marginRight: 8,
+    marginRight: 6,
   },
   cardTime: {
-    fontSize: 11.5,
+    fontSize: 10,
     color: '#94A3B8',
-    fontWeight: '400',
   },
   cardSubtitle: {
-    fontSize: 12.5,
+    fontSize: FontSize.xs,
     color: '#64748B',
-    lineHeight: 18,
+    lineHeight: 16,
   },
-
-  emptyContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 40,
-    gap: 10,
+  deleteBtn: {
+    padding: 6,
   },
-  emptyText: {
-    fontSize: 14,
-    color: '#94A3B8',
-  },
-
-  // Promo Banner
   promoBanner: {
     backgroundColor: '#0060A9',
-    borderRadius: 20,
-    padding: 20,
-    marginTop: 6,
-    shadowColor: '#0060A9',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 6,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.lg,
+    gap: 6,
   },
   promoSubtitle: {
+    fontSize: 10,
+    fontWeight: '800',
     color: '#93C5FD',
-    fontSize: 11.5,
-    fontWeight: '700',
     letterSpacing: 1,
   },
   promoTitle: {
-    color: '#FFFFFF',
-    fontSize: 22,
+    fontSize: FontSize.lg,
     fontWeight: '800',
-    lineHeight: 28,
-    marginVertical: 10,
+    color: '#FFFFFF',
+    lineHeight: 24,
   },
   promoBtn: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
     alignSelf: 'flex-start',
-    marginTop: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    marginTop: 6,
   },
   promoBtnText: {
-    color: '#0060A9',
-    fontSize: 14,
+    fontSize: FontSize.xs,
     fontWeight: '700',
+    color: '#0060A9',
   },
-
-  // Bottom Nav
-  bottomNav: {
+  bottomBarContainer: {
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  backToChatBtn: {
+    borderRadius: BorderRadius.full,
+    overflow: 'hidden',
+    shadowColor: '#0060A9',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  backToChatGradient: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: '#FFFFFF',
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-    paddingVertical: 10,
-  },
-  navItem: {
-    alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
-    width: 64,
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.lg,
   },
-  navLabel: {
-    fontSize: 11,
-    color: '#64748B',
-    fontWeight: '500',
+  backToChatText: {
+    color: '#FFFFFF',
+    fontSize: FontSize.sm,
+    fontWeight: '700',
   },
 });

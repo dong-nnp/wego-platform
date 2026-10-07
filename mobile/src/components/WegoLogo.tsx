@@ -15,12 +15,7 @@ const SIZES = {
   xl: { height: 54, width: 159 },
 };
 
-export function WegoLogo({
-  variant = 'blue',
-  size = 'md',
-  style,
-  imageStyle,
-}: WegoLogoProps) {
+export function WegoLogo({ variant = 'blue', size = 'md', style, imageStyle }: WegoLogoProps) {
   const dimensions = SIZES[size] || SIZES.md;
   const source =
     variant === 'white'
@@ -50,4 +45,3 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 });
-

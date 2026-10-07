@@ -47,23 +47,40 @@ export function estimateCostForType(
     const range = PLACE_COST_BY_TYPE.seafood_restaurant;
     return Math.round(((range.min + range.max) / 2) * people);
   }
-  if (lowerName.includes('vinwonders') || lowerName.includes('bà nà') || lowerName.includes('safari') || lowerName.includes('cáp treo')) {
+  if (
+    lowerName.includes('vinwonders') ||
+    lowerName.includes('bà nà') ||
+    lowerName.includes('safari') ||
+    lowerName.includes('cáp treo')
+  ) {
     const range = PLACE_COST_BY_TYPE.amusement_park;
     return Math.round(((range.min + range.max) / 2) * people);
   }
-  if (lowerName.includes('resort') || lowerName.includes('khách sạn') || lowerName.includes('hotel') || lowerName.includes('homestay')) {
+  if (
+    lowerName.includes('resort') ||
+    lowerName.includes('khách sạn') ||
+    lowerName.includes('hotel') ||
+    lowerName.includes('homestay')
+  ) {
     return 0; // Check-in/nghỉ ngơi không tính vé
   }
-  if (lowerName.includes('bãi') || lowerName.includes('biển') || lowerName.includes('hoàng hôn') || lowerName.includes('công viên') || lowerName.includes('chùa') || lowerName.includes('nhà thờ')) {
+  if (
+    lowerName.includes('bãi') ||
+    lowerName.includes('biển') ||
+    lowerName.includes('hoàng hôn') ||
+    lowerName.includes('công viên') ||
+    lowerName.includes('chùa') ||
+    lowerName.includes('nhà thờ')
+  ) {
     return 0; // Điểm tham quan tự nhiên/tâm linh miễn phí
   }
 
   // 2. Tra cứu theo types của Google Places
   let typeList: string[] = [];
   if (Array.isArray(typesInput)) {
-    typeList = typesInput.map(t => t.trim().toLowerCase());
+    typeList = typesInput.map((t) => t.trim().toLowerCase());
   } else if (typeof typesInput === 'string') {
-    typeList = typesInput.split(',').map(t => t.trim().toLowerCase());
+    typeList = typesInput.split(',').map((t) => t.trim().toLowerCase());
   }
 
   for (const t of typeList) {

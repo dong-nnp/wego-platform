@@ -9,9 +9,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: PORT
-        value: "10000"
+        value: '10000'
       - key: DATABASE_URL
-        sync: false  # Set trên Render dashboard
+        sync: false # Set trên Render dashboard
       - key: DIRECT_URL
         sync: false
       - key: GOOGLE_PLACES_API_KEY
@@ -25,4 +25,4 @@ services:
       - key: CLOUDINARY_UPLOAD_PRESET
         value: wego_photos
       - key: CORS_ORIGIN
-        value: "*"
+        value: '*'

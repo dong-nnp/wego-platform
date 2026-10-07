@@ -1,5 +1,11 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { PostStatus, PostVisibility, UploadAssetStatus, UploadPurpose } from '@prisma/client';
+import {
+  PostStatus,
+  PostVisibility,
+  TripStatus,
+  UploadAssetStatus,
+  UploadPurpose,
+} from '@prisma/client';
 
 import { PrismaService } from '../../prisma/prisma.service';
 import { CommunityService } from './community.service';
@@ -141,7 +147,7 @@ describe('CommunityService', () => {
 
   it('creates a post only from an owned trip and attaches an owned POST_COVER asset', async () => {
     const coverImage = 'https://res.cloudinary.com/test/post.jpg';
-    prisma.trip.findFirst.mockResolvedValue({ id: 5 });
+    prisma.trip.findFirst.mockResolvedValue({ id: 5, status: TripStatus.COMPLETED });
     prisma.uploadAsset.findFirst.mockResolvedValue({ id: 44 });
     prisma.communityPost.create.mockResolvedValue({ ...postRecord(), coverImage });
 

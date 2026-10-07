@@ -1,4 +1,15 @@
-import { IsOptional, IsArray, IsString, ArrayMaxSize, IsNumber, IsInt, Min, Max, IsDateString, IsIn } from 'class-validator';
+import {
+  IsOptional,
+  IsArray,
+  IsString,
+  ArrayMaxSize,
+  IsNumber,
+  IsInt,
+  Min,
+  Max,
+  IsDateString,
+  IsIn,
+} from 'class-validator';
 
 const TRAVEL_COMPANIONS = ['SOLO', 'COUPLE', 'FRIENDS', 'FAMILY_WITH_KIDS', 'FAMILY_WITH_ELDERLY'];
 const TRANSPORTATIONS = ['PLANE', 'CAR', 'TRAIN', 'MOTORBIKE', 'BUS', 'WALK'];

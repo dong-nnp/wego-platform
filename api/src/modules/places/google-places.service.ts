@@ -65,30 +65,54 @@ export class GooglePlacesService {
     this.apiKey = this.config.get('googlePlacesApiKey', { infer: true }) ?? '';
   }
 
-  async searchText(query: string, maxResults = 10): Promise<GooglePlace[]> {
+  async searchText(
+    query: string,
+    maxResults = 10,
+    userCoords?: { lat: number; lng: number },
+    radiusMeters?: number,
+  ): Promise<GooglePlace[]> {
     if (!this.apiKey) return [];
 
-    const res = await axios.post<{ places: GooglePlace[] }>(
-      PLACES_API_URL,
-      {
-        textQuery: query,
-        languageCode: 'vi',
-        maxResultCount: Math.min(maxResults, 20),
-        locationBias: {
-          rectangle: {
-            low: { latitude: 8.18, longitude: 102.14 },
-            high: { latitude: 23.39, longitude: 109.46 },
-          },
+    const requestBody: Record<string, unknown> = {
+      textQuery: query,
+      languageCode: 'vi',
+      maxResultCount: Math.min(maxResults, 20),
+    };
+
+    if (userCoords && radiusMeters) {
+      // Giới hạn trong bán kính quanh vị trí người dùng
+      requestBody.locationRestriction = {
+        circle: {
+          center: { latitude: userCoords.lat, longitude: userCoords.lng },
+          radius: Math.min(Math.max(radiusMeters, 100), 50000),
         },
-      },
-      {
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': this.apiKey,
-          'X-Goog-FieldMask': FIELD_MASK,
+      };
+    } else if (userCoords) {
+      // Ưu tiên khu vực gần người dùng
+      requestBody.locationBias = {
+        circle: {
+          center: { latitude: userCoords.lat, longitude: userCoords.lng },
+          radius: 10000,
         },
+      };
+    } else {
+      // Không có tọa độ người dùng → ưu tiên mềm khu vực Việt Nam,
+      // nhưng KHÔNG chặn cứng để vẫn tìm được địa điểm quốc tế
+      requestBody.locationBias = {
+        rectangle: {
+          low: { latitude: 8.18, longitude: 102.14 },
+          high: { latitude: 23.39, longitude: 109.46 },
+        },
+      };
+    }
+
+    const res = await axios.post<{ places: GooglePlace[] }>(PLACES_API_URL, requestBody, {
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': this.apiKey,
+        'X-Goog-FieldMask': FIELD_MASK,
       },
-    );
+    });
 
     return res.data.places ?? [];
   }
@@ -97,15 +121,12 @@ export class GooglePlacesService {
     if (!this.apiKey) return null;
 
     try {
-      const res = await axios.get<GooglePlace>(
-        `${PLACE_DETAIL_URL}/${googlePlaceId}`,
-        {
-          headers: {
-            'X-Goog-Api-Key': this.apiKey,
-            'X-Goog-FieldMask': DETAIL_FIELD_MASK,
-          },
+      const res = await axios.get<GooglePlace>(`${PLACE_DETAIL_URL}/${googlePlaceId}`, {
+        headers: {
+          'X-Goog-Api-Key': this.apiKey,
+          'X-Goog-FieldMask': DETAIL_FIELD_MASK,
         },
-      );
+      });
       return res.data ?? null;
     } catch (error) {
       if (axios.isAxiosError(error) && error.response?.status === 404) {

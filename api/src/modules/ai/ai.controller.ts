@@ -7,6 +7,7 @@ import {
   UseGuards,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
   Patch,
   NotFoundException,
   Get,
@@ -15,21 +16,34 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
+  Req,
+  Res,
 } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiTripPlannerService } from './ai-trip-planner.service';
 import { AiConversationService } from './ai-conversation.service';
 import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-suggestion.dto';
 import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
+import { SendMessageDto } from './dto/send-message.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
-import { AddTripPlaceDto, UpdateTripPlaceDto, ReorderTripPlaceDto, DismissMealWarningDto } from './dto/trip-place-crud.dto';
+import { AiRateLimiterService } from './ai-rate-limiter.service';
+import {
+  AddTripPlaceDto,
+  UpdateTripPlaceDto,
+  ReorderTripPlaceDto,
+  DismissMealWarningDto,
+} from './dto/trip-place-crud.dto';
+import { ApplyBatchSuggestionsDto } from './dto/apply-batch-suggestions.dto';
+import { ApplyDayPlanDto } from './dto/apply-day-plan.dto';
+import { ApplyItineraryProposalDto } from './dto/apply-itinerary-proposal.dto';
 import { cascadePlacesInDay } from './utils/itinerary-cascade.util';
+import { SseStreamEmitter } from './types/ai-stream.types';
 
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import type { AuthenticatedUser } from '../auth/types/jwt-payload.type';
-
 
 // ============================================================
 // TRIPS CONTROLLER  — prefix: /ai/trips
@@ -44,6 +58,45 @@ export class AiTripsController {
     private readonly aiConversationService: AiConversationService,
   ) {}
 
+  // ─── Photo Transform Helper ────────────────────────────────────────────────
+
+  private static readonly PHOTO_SOURCE_PRIORITY: Record<string, number> = {
+    USER_UPLOAD: 0,
+    OWNER_UPLOAD: 1,
+    SEED_WIKIMEDIA: 2,
+    SEED_UNSPLASH: 3,
+  };
+
+  /**
+   * Map raw Prisma PlacePhoto → mobile-friendly format (url → photoUrl).
+   * Ưu tiên: USER_UPLOAD > OWNER_UPLOAD > SEED_WIKIMEDIA > SEED_UNSPLASH.
+   */
+  private static mapPhotos(
+    photos: {
+      id: number;
+      url: string;
+      source: string;
+      isPrimary: boolean;
+      isIllustrative: boolean;
+    }[],
+    limit = 3,
+  ) {
+    return [...photos]
+      .sort(
+        (a, b) =>
+          (AiTripsController.PHOTO_SOURCE_PRIORITY[a.source] ?? 99) -
+          (AiTripsController.PHOTO_SOURCE_PRIORITY[b.source] ?? 99),
+      )
+      .slice(0, limit)
+      .map((p) => ({
+        id: p.id,
+        photoUrl: p.url,
+        source: p.source,
+        isPrimary: p.isPrimary,
+        isIllustrative: p.isIllustrative,
+      }));
+  }
+
   // ─── generate-trip ──────────────────────────────────────────────────────────
 
   /**
@@ -55,12 +108,25 @@ export class AiTripsController {
    */
   @Post('generate-trip')
   @HttpCode(HttpStatus.ACCEPTED)
-  async generateTrip(
-    @CurrentUser() user: AuthenticatedUser,
-    @Body() dto: GenerateTripDto,
-  ) {
+  async generateTrip(@CurrentUser() user: AuthenticatedUser, @Body() dto: GenerateTripDto) {
     const userId = user.id;
     const logger = new Logger('GenerateTrip');
+
+    // 0. In-flight concurrency check: Chống bấm dồn trừ trùng credit
+    const existingGeneratingTrip = await this.prisma.trip.findFirst({
+      where: {
+        userId,
+        status: 'GENERATING',
+        createdAt: { gte: new Date(Date.now() - 45_000) },
+      },
+    });
+    if (existingGeneratingTrip) {
+      throw new ConflictException({
+        statusCode: HttpStatus.CONFLICT,
+        code: 'TRIP_GENERATION_IN_PROGRESS',
+        message: 'Bạn đang có một lịch trình đang được tạo. Vui lòng chờ hoàn tất trong giây lát!',
+      });
+    }
 
     // 1. Trừ credit
     const hasCredit = await this.aiTripPlannerService.holdCredit(userId, 'GENERATE_TRIP');
@@ -99,7 +165,8 @@ export class AiTripsController {
     });
 
     // 4. Fire-and-forget: Gọi AI sinh lịch trình (Prompt B)
-    this.aiTripPlannerService.generateTripItinerary(trip.id, dto)
+    this.aiTripPlannerService
+      .generateTripItinerary(trip.id, dto)
       .then(() => logger.log(`Trip #${trip.id} → DRAFT (AI pipeline)`))
       .catch((err) => logger.error(`Trip #${trip.id} pipeline error`, err));
 
@@ -141,8 +208,8 @@ export class AiTripsController {
                 placeCache: {
                   include: {
                     photos: {
-                      take: 3,
-                      orderBy: { isPrimary: 'desc' },
+                      take: 5,
+                      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
                     },
                   },
                 },
@@ -163,10 +230,42 @@ export class AiTripsController {
       },
     });
 
-    return {
+    // Transform photos: map url → photoUrl cho mobile, ưu tiên USER_UPLOAD
+    const transformedTrip = {
       ...trip,
       isOwner: trip.userId === userId,
+      days: trip.days.map((day) => {
+        const placesCostSum = day.places.reduce(
+          (sum, p) => sum + (p.estimatedCost ? Number(p.estimatedCost) : 0),
+          0,
+        );
+        const dayCost =
+          day.estimatedCost != null && Number(day.estimatedCost) > 0
+            ? Number(day.estimatedCost)
+            : placesCostSum;
+
+        return {
+          ...day,
+          estimatedCost: dayCost,
+          places: day.places.map((place) => ({
+            ...place,
+            estimatedCost: place.estimatedCost ? Number(place.estimatedCost) : 0,
+            placeCache: place.placeCache
+              ? {
+                  ...place.placeCache,
+                  latitude:
+                    place.placeCache.latitude != null ? Number(place.placeCache.latitude) : null,
+                  longitude:
+                    place.placeCache.longitude != null ? Number(place.placeCache.longitude) : null,
+                  photos: AiTripsController.mapPhotos(place.placeCache.photos),
+                }
+              : null,
+          })),
+        };
+      }),
     };
+
+    return transformedTrip;
   }
 
   // ─── Helper ─────────────────────────────────────────────────────────────────
@@ -178,10 +277,22 @@ export class AiTripsController {
   private async verifyTripOwnership(
     tripId: number,
     userId: number,
-  ): Promise<{ id: number; userId: number; status: string; freeAIEditLimit: number; usedAIEditCount: number }> {
+  ): Promise<{
+    id: number;
+    userId: number;
+    status: string;
+    freeAIEditLimit: number;
+    usedAIEditCount: number;
+  }> {
     const trip = await this.prisma.trip.findUnique({
       where: { id: tripId },
-      select: { id: true, userId: true, status: true, freeAIEditLimit: true, usedAIEditCount: true },
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        freeAIEditLimit: true,
+        usedAIEditCount: true,
+      },
     });
 
     if (!trip) throw new NotFoundException('Trip không tồn tại');
@@ -435,6 +546,49 @@ export class AiTripsController {
     });
   }
 
+  /**
+   * Deterministic Batch Suggestion Application:
+   * Áp dụng trực tiếp 1 hoặc nhiều gợi ý vào lịch trình (0 token, 0 latency, 1 edit quota).
+   */
+  @Post(':tripId/apply-batch-suggestions')
+  async applyBatchSuggestions(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: ApplyBatchSuggestionsDto,
+  ) {
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
+    return this.aiConversationService.applyBatchSuggestions(tripId, userId, dto);
+  }
+
+  /**
+   * Áp dụng toàn bộ phương án ngày (Day Plan Option) vào 1 ngày cụ thể của lịch trình.
+   */
+  @Post(':tripId/apply-day-plan')
+  async applyDayPlan(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: ApplyDayPlanDto,
+  ) {
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
+    return this.aiConversationService.applyDayPlan(tripId, userId, dto);
+  }
+
+  /**
+   * Áp dụng đề xuất tối ưu toàn bộ lịch trình (Itinerary Proposal) sau khi user xem trước và duyệt.
+   */
+  @Post(':tripId/apply-itinerary-proposal')
+  async applyItineraryProposal(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Body() dto: ApplyItineraryProposalDto,
+  ) {
+    const userId = user.id;
+    await this.verifyTripOwnership(tripId, userId);
+    return this.aiConversationService.applyItineraryProposal(tripId, userId, dto);
+  }
+
   // ─── Manual Itinerary Editing (CRUD) with Deterministic Cascade ─────────────
 
   /**
@@ -508,6 +662,7 @@ export class AiTripsController {
         data: {
           tripDayId: dayId,
           tripId,
+          itemType: dto.itemType ?? 'PLACE',
           orderIndex: targetIndex,
           placeCacheId: dto.placeCacheId ?? null,
           aiPlaceName: dto.aiPlaceName ?? null,
@@ -521,7 +676,12 @@ export class AiTripsController {
         },
         include: {
           placeCache: {
-            include: { photos: { take: 1 } },
+            include: {
+              photos: {
+                take: 5,
+                orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }],
+              },
+            },
           },
         },
       });
@@ -529,7 +689,18 @@ export class AiTripsController {
       // Dồn giờ tự động cho các điểm từ vị trí chèn trở đi
       const cascadeRes = await cascadePlacesInDay(tx, dayId, targetIndex);
 
-      return { ...created, ...cascadeRes };
+      // Transform photos cho mobile
+      const transformedCreated = {
+        ...created,
+        placeCache: created.placeCache
+          ? {
+              ...created.placeCache,
+              photos: AiTripsController.mapPhotos(created.placeCache.photos, 1),
+            }
+          : null,
+      };
+
+      return { ...transformedCreated, ...cascadeRes };
     });
   }
 
@@ -685,6 +856,7 @@ export class AiTripsController {
     }
 
     const dataToUpdate: any = {};
+    if (dto.itemType !== undefined) dataToUpdate.itemType = dto.itemType;
     if (dto.aiPlaceName !== undefined) dataToUpdate.aiPlaceName = dto.aiPlaceName;
     if (dto.aiDescription !== undefined) dataToUpdate.aiDescription = dto.aiDescription;
     if (dto.duration !== undefined) dataToUpdate.duration = dto.duration;
@@ -695,6 +867,9 @@ export class AiTripsController {
       dataToUpdate.placeCacheId = dto.placeCacheId;
       if (dto.placeCacheId) {
         dataToUpdate.isVerified = true;
+        dataToUpdate.itemType = 'PLACE';
+      } else {
+        dataToUpdate.isVerified = false;
       }
     }
     if (dto.arrivalTime !== undefined) {
@@ -704,6 +879,17 @@ export class AiTripsController {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      // Khi liên kết placeCacheId mới: đồng bộ tên từ PlaceCache (tránh ID một đằng tên một nẻo)
+      if (dataToUpdate.placeCacheId) {
+        const linkedPlace = await tx.placeCache.findUnique({
+          where: { id: dataToUpdate.placeCacheId },
+          select: { name: true },
+        });
+        if (linkedPlace) {
+          dataToUpdate.aiPlaceName = linkedPlace.name;
+        }
+      }
+
       // Nếu user chủ động sửa giờ của điểm ở vị trí 0 -> cập nhật luôn dayStartTime cho ngày đó
       if (place.orderIndex === 0 && dataToUpdate.arrivalTime) {
         await tx.tripDay.update({
@@ -717,7 +903,12 @@ export class AiTripsController {
         data: dataToUpdate,
         include: {
           placeCache: {
-            include: { photos: { take: 1 } },
+            include: {
+              photos: {
+                take: 5,
+                orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }],
+              },
+            },
           },
         },
       });
@@ -726,9 +917,25 @@ export class AiTripsController {
       let overflowInfo: { overflowWarning?: string } = {};
       if (dto.arrivalTime !== undefined || dto.duration !== undefined) {
         overflowInfo = await cascadePlacesInDay(tx, place.tripDayId, place.orderIndex + 1);
+      } else {
+        await tx.tripDay.update({
+          where: { id: place.tripDayId },
+          data: { version: { increment: 1 } },
+        });
       }
 
-      return { ...updated, ...overflowInfo };
+      // Transform photos cho mobile
+      const transformedUpdated = {
+        ...updated,
+        placeCache: updated.placeCache
+          ? {
+              ...updated.placeCache,
+              photos: AiTripsController.mapPhotos(updated.placeCache.photos, 1),
+            }
+          : null,
+      };
+
+      return { ...transformedUpdated, ...overflowInfo };
     });
   }
 
@@ -849,7 +1056,9 @@ export class AiTripsController {
   ) {
     const trip = await this.verifyTripOwnership(tripId, user.id);
     if (trip.status !== 'DRAFT' && trip.status !== 'PLANNING') {
-      throw new BadRequestException('Chỉ có thể quy đổi lượt chỉnh sửa khi chuyến đi ở trạng thái DRAFT hoặc PLANNING');
+      throw new BadRequestException(
+        'Chỉ có thể quy đổi lượt chỉnh sửa khi chuyến đi ở trạng thái DRAFT hoặc PLANNING',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -899,6 +1108,7 @@ export class AiConversationsController {
     private readonly prisma: PrismaService,
     private readonly aiTripPlannerService: AiTripPlannerService,
     private readonly aiConversationService: AiConversationService,
+    private readonly aiRateLimiterService: AiRateLimiterService,
   ) {}
 
   // ─── create conversation ───────────────────────────────────────────────────
@@ -909,12 +1119,26 @@ export class AiConversationsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body('title') title?: string,
     @Body('tripId') tripId?: number,
+    @Body('forceNew') forceNew?: boolean,
   ) {
     const userId = user.id;
     if (tripId) {
       const trip = await this.prisma.trip.findUniqueOrThrow({ where: { id: tripId } });
       if (trip.userId !== userId) {
-        throw new ForbiddenException('Chỉ chủ kế hoạch mới có thể tạo cuộc trò chuyện cho chuyến đi này');
+        throw new ForbiddenException(
+          'Chỉ chủ kế hoạch mới có thể tạo cuộc trò chuyện cho chuyến đi này',
+        );
+      }
+
+      if (!forceNew) {
+        // Tái sử dụng cuộc hội thoại ACTIVE hiện tại của chuyến đi để giữ trọn vẹn lịch sử chat
+        const existingConv = await this.prisma.conversation.findFirst({
+          where: { tripId, userId, status: 'ACTIVE' },
+          orderBy: { updatedAt: 'desc' },
+        });
+        if (existingConv) {
+          return existingConv;
+        }
       }
     }
     return this.prisma.conversation.create({
@@ -988,7 +1212,9 @@ export class AiConversationsController {
       throw new ForbiddenException('Không có quyền truy cập hội thoại này');
     }
 
-    return this.aiTripPlannerService.buildTripDraft(conversationId, dto);
+    return this.aiRateLimiterService.executeWithRateLimitAndLock(userId, conversationId, () =>
+      this.aiTripPlannerService.buildTripDraft(conversationId, dto),
+    );
   }
 
   // ─── send message ───────────────────────────────────────────────────────────
@@ -1002,10 +1228,76 @@ export class AiConversationsController {
   async sendMessage(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id', ParseIntPipe) conversationId: number,
-    @Body('content') content: string,
+    @Body() dto: SendMessageDto,
   ) {
     const userId = user.id;
-    return this.aiConversationService.sendMessage(conversationId, userId, content);
+    return this.aiRateLimiterService.executeWithRateLimitAndLock(userId, conversationId, () =>
+      this.aiConversationService.sendMessage(conversationId, userId, dto.content),
+    );
+  }
+
+  /**
+   * Gửi message vào conversation qua Server-Sent Events (SSE Streaming).
+   * Stream text_delta mượt mà, sau đó gửi thẻ lịch trình / địa điểm hợp lệ, và phát done kèm messageId.
+   */
+  @Post(':id/messages/stream')
+  async sendMessageStream(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id', ParseIntPipe) conversationId: number,
+    @Body() dto: SendMessageDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const userId = user.id;
+
+    // Headers cho SSE
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendSse = (event: string, data: any) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      (res as any).flush?.();
+    };
+
+    const abortController = new AbortController();
+    req.on('close', () => {
+      abortController.abort();
+    });
+
+    const emitter: SseStreamEmitter = {
+      emitStatus: (stage, message) => sendSse('status', { stage, message }),
+      emitTextDelta: (delta) => sendSse('text_delta', { delta }),
+      emitItineraryCard: (proposal) => sendSse('itinerary_card', { proposal }),
+      emitDayPlanOptions: (options) => sendSse('day_plan_options', { options }),
+      emitSuggestedPlaces: (places) => sendSse('suggested_places', { places }),
+      emitDone: (messageId) => sendSse('done', { messageId, success: true }),
+      emitError: (errorMessage) => sendSse('error', { message: errorMessage }),
+    };
+
+    try {
+      await this.aiRateLimiterService.executeWithRateLimitAndLock(userId, conversationId, () =>
+        this.aiConversationService.sendMessageStream(
+          conversationId,
+          userId,
+          dto.content,
+          emitter,
+          dto.clientMessageId,
+          abortController.signal,
+        ),
+      );
+    } catch (err: any) {
+      if (!abortController.signal.aborted) {
+        emitter.emitError(err?.message || 'Có lỗi xảy ra khi xử lý phản hồi AI');
+      }
+    } finally {
+      if (!res.writableEnded) {
+        res.end();
+      }
+    }
   }
 
   // ─── delete conversation ───────────────────────────────────────────────────
@@ -1022,4 +1314,3 @@ export class AiConversationsController {
     return this.aiConversationService.deleteConversation(conversationId, user.id);
   }
 }
-

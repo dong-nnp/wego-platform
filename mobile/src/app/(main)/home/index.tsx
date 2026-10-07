@@ -1,9 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
+import { router } from '@/lib/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
+  Linking,
+  Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,17 +17,201 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { UserAvatar } from '@/components/UserAvatar';
+import { placesApi } from '@/features/places/api/places.api';
+import { SmartImage } from '@/components/SmartImage';
+import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
 import {
-  FILTER_CATEGORIES,
-  AI_SUGGESTIONS,
-  POPULAR_PLACES,
-  COMMUNITY_PLANS,
+  DISCOVERY_CATEGORIES,
+  EXPERIENCE_CITIES,
+  EXPERIENCE_TABS,
+  PLAY_CATEGORIES,
+  FOOD_CATEGORIES,
 } from './data';
 
 export default function HomeScreen() {
-  const goToPlace = (id: string) => router.push('/place-detail');
-  const goToSearch = () => router.push('/search');
+  const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
+  const [isDiscoveryStale, setIsDiscoveryStale] = useState(false);
+  const [activeCategory, setActiveCategory] = useState('all');
+
+  // Trải nghiệm địa phương ("Ăn gì, chơi đâu?")
+  const [experiences, setExperiences] = useState<ExperienceActivityItem[]>([]);
+  const [loadingExp, setLoadingExp] = useState(true);
+  const [isExperiencesStale, setIsExperiencesStale] = useState(false);
+  const [activeExpCity, setActiveExpCity] = useState('all');
+  const [activeExpTab, setActiveExpTab] = useState<'food' | 'play'>('food');
+  const [activeExpPlayCategory, setActiveExpPlayCategory] = useState('all');
+  const [activeExpFoodCategory, setActiveExpFoodCategory] = useState('all');
+  const [showAllExp, setShowAllExp] = useState(false);
+  const [selectedEvidenceExp, setSelectedEvidenceExp] = useState<ExperienceActivityItem | null>(
+    null,
+  );
+
+  const [selectedEvidencePlace, setSelectedEvidencePlace] = useState<DiscoveryPlaceItem | null>(
+    null,
+  );
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const fetchData = useCallback(async () => {
+    setError('');
+    try {
+      const [discoveryRes, expRes] = await Promise.all([
+        placesApi
+          .getDiscoveryPlaces({ limit: 20 })
+          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
+        placesApi
+          .getExperiences({ limit: 30 })
+          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
+      ]);
+
+      setDiscoveryPlaces(discoveryRes?.data || []);
+      setIsDiscoveryStale(discoveryRes?.isStale || false);
+
+      setExperiences(expRes?.data || []);
+      setIsExperiencesStale(expRes?.isStale || false);
+    } catch {
+      setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
+    } finally {
+      setLoadingExp(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchData().finally(() => setLoading(false));
+  }, [fetchData]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await fetchData();
+    setRefreshing(false);
+  }, [fetchData]);
+
+  const handleDiscoveryPress = (place: DiscoveryPlaceItem) => {
+    if (place.placeType === 'REGION') {
+      // Vùng du lịch -> Mở màn hình tìm kiếm theo tên vùng
+      router.push({
+        pathname: '/(main)/search',
+        params: { q: place.name },
+      } as never);
+    } else {
+      // Địa điểm cụ thể -> Mở chi tiết địa điểm
+      router.push({
+        pathname: '/place-detail',
+        params: { id: place.googlePlaceId },
+      });
+    }
+  };
+
+  const handleExperiencePress = (exp: ExperienceActivityItem) => {
+    router.push({
+      pathname: '/place-detail',
+      params: {
+        id: exp.googlePlaceId,
+        expActivityTitle: exp.activityTitle,
+        expCategory: exp.category,
+        expVenueName: exp.venueName,
+        expCity: exp.city,
+        expDistrict: exp.district || undefined,
+        expPriceRange: exp.priceRange || undefined,
+        expDuration: exp.duration || undefined,
+        expBadge: exp.badge || undefined,
+        expReason: exp.reason || undefined,
+        expPhotoUrl: exp.primaryPhoto?.url || undefined,
+        expSources: exp.sources ? JSON.stringify(exp.sources) : undefined,
+      },
+    });
+  };
+
   const goToChat = () => router.push('/chat');
+
+  const currentCityLabel =
+    EXPERIENCE_CITIES.find((c) => c.id === activeExpCity)?.label || 'Toàn quốc';
+
+  const filteredPlaces =
+    activeCategory === 'all'
+      ? discoveryPlaces
+      : discoveryPlaces.filter((p) => p.category === activeCategory);
+
+  const filteredExperiences = experiences.filter((exp) => {
+    const matchCity =
+      activeExpCity === 'all' || exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
+    const isFood = ['food', 'drink', 'dessert'].includes(exp.category?.toLowerCase());
+    const matchTab = activeExpTab === 'food' ? isFood : !isFood;
+    if (!matchCity || !matchTab) return false;
+
+    if (activeExpTab === 'play') {
+      if (activeExpPlayCategory !== 'all') {
+        if (activeExpPlayCategory === 'workshop') {
+          return (
+            exp.category?.toLowerCase() === 'workshop' ||
+            exp.activityTitle?.toLowerCase().includes('workshop')
+          );
+        }
+        return exp.category?.toLowerCase() === activeExpPlayCategory.toLowerCase();
+      }
+    } else {
+      if (activeExpFoodCategory !== 'all') {
+        const title = (exp.activityTitle || '').toLowerCase();
+        const badge = (exp.badge || '').toLowerCase();
+        const reason = (exp.reason || '').toLowerCase();
+        const cat = (exp.category || '').toLowerCase();
+
+        if (activeExpFoodCategory === 'trending') {
+          // Món mới & Xu hướng: Chỉ chọn món thực sự có xu hướng/viral (Đang được quan tâm, Hot trend, Sốt, Mới nổi)
+          // Không dùng từ 'mới' chung chung để tránh bắt trúng các món ăn hằng ngày có badge 'Món mới đáng thử'
+          return (
+            badge.includes('quan tâm') ||
+            badge.includes('trend') ||
+            badge.includes('mới nổi') ||
+            badge.includes('hot') ||
+            reason.includes('trend') ||
+            reason.includes('mới nổi') ||
+            reason.includes('sốt') ||
+            reason.includes('xếp hàng') ||
+            reason.includes('hot') ||
+            reason.includes('“hot”')
+          );
+        }
+
+        if (activeExpFoodCategory === 'specialty') {
+          // Đặc sản & Ăn vặt: Món đặc sản vùng miền, ăn vặt đường phố, cà phê/trà đặc sắc, tráng miệng
+          return (
+            badge.includes('đặc sản') ||
+            title.includes('đặc sản') ||
+            reason.includes('đặc sản') ||
+            cat === 'dessert' ||
+            cat === 'drink' ||
+            title.includes('ăn vặt') ||
+            reason.includes('ăn vặt') ||
+            title.includes('chè') ||
+            title.includes('bánh tráng') ||
+            badge.includes('ăn vặt') ||
+            reason.includes('đà lạt') ||
+            reason.includes('xứ quảng') ||
+            reason.includes('miền trung')
+          );
+        }
+
+        if (activeExpFoodCategory === 'daily') {
+          // Bữa ăn hằng ngày: Món chính ăn no (phở, bún, mì, cơm, lẩu... phục vụ bữa chính)
+          const isSnack =
+            cat === 'dessert' ||
+            cat === 'drink' ||
+            title.includes('chè') ||
+            title.includes('ăn vặt') ||
+            title.includes('bánh tráng');
+          return cat === 'food' && !isSnack;
+        }
+
+        return true;
+      }
+    }
+    return true;
+  });
+
+  const displayedExperiences = showAllExp ? filteredExperiences : filteredExperiences.slice(0, 4);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -30,162 +219,683 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <WegoLogo variant="blue" size="md" />
         <View style={styles.headerRight}>
-          <Pressable style={styles.iconBtn}>
+          <Pressable
+            accessibilityLabel="Trò chuyện AI"
+            accessibilityRole="button"
+            onPress={goToChat}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <Pressable
+            accessibilityLabel="Thông báo"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/notifications' as never)}
+            style={styles.iconBtn}
+          >
             <Ionicons name="notifications-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Image
-            source={{ uri: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=100&auto=format&fit=crop' }}
-            style={styles.avatar}
-          />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
+          </Pressable>
         </View>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
         {/* Search Bar */}
         <View style={styles.searchSection}>
-          <Pressable style={styles.searchBar} onPress={goToSearch}>
-            <Ionicons name="search-outline" size={18} color="#94A3B8" style={{ marginRight: Spacing.xs }} />
+          <Pressable style={styles.searchBar} onPress={goToChat}>
+            <Ionicons
+              name="search-outline"
+              size={18}
+              color="#94A3B8"
+              style={{ marginRight: Spacing.xs }}
+            />
             <Text style={styles.searchPlaceholder}>Bạn muốn đi đâu hôm nay?</Text>
-            <Pressable style={styles.aiSparklesBtn} onPress={goToChat}>
+            <View style={styles.aiSparklesBtn}>
               <Ionicons name="sparkles" size={16} color="#FFFFFF" />
-            </Pressable>
+            </View>
           </Pressable>
         </View>
 
-        {/* Filter Categories */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterContainer}>
-          {FILTER_CATEGORIES.map((cat) => (
-            <Pressable
-              key={cat.label}
-              style={[styles.filterChip, cat.active && styles.filterChipActive]}
-            >
-              <View style={styles.filterChipContent}>
-                {cat.icon && (
-                  <Ionicons
-                    name={cat.icon as any}
-                    size={14}
-                    color={cat.active ? '#FFFFFF' : '#475569'}
-                    style={{ marginRight: 5 }}
-                  />
-                )}
-                <Text style={[styles.filterText, cat.active && styles.filterTextActive]}>
-                  {cat.label}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-        </ScrollView>
-
-        {/* AI Recommendations Section */}
-        <View style={styles.section}>
-          <View style={styles.aiHeader}>
-            <View>
-              <Text style={styles.aiSubTitle}>DÀNH RIÊNG CHO BẠN</Text>
-              <Text style={styles.sectionTitle}>Gợi ý từ AI</Text>
-            </View>
-            <Pressable>
-              <Text style={styles.seeAll}>Xem tất cả</Text>
-            </Pressable>
+        {error ? (
+          <View style={styles.errorBox}>
+            <Text style={styles.errorText}>{error}</Text>
           </View>
+        ) : null}
 
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
-            {AI_SUGGESTIONS.map((tour) => (
-              <Pressable key={tour.id} style={styles.aiCard} onPress={goToChat}>
-                <Image source={{ uri: tour.image }} style={styles.aiImage} />
-                <View style={styles.aiBadgeContainer}>
-                  <Ionicons name="flash" size={10} color="#1E293B" style={{ marginRight: 2 }} />
-                  <Text style={styles.aiBadgeText}>{tour.badge}</Text>
-                </View>
-                <View style={styles.aiInfo}>
-                  <Text style={styles.aiTitle}>{tour.title}</Text>
-                  <Text style={styles.aiDesc} numberOfLines={2}>{tour.desc}</Text>
-                  <View style={styles.aiFooter}>
-                    <Text style={styles.aiPrice}>{tour.price}</Text>
-                    <View style={styles.ratingRow}>
-                      <Ionicons name="star" size={12} color="#F59E0B" />
-                      <Text style={styles.aiRating}>{tour.rating}</Text>
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={Colors.blue600} />
+            <Text style={styles.loadingText}>Đang tải khám phá...</Text>
+          </View>
+        ) : (
+          <>
+            {/* Điểm đến đang được quan tâm (Gộp AI Suggestions + Popular Places) */}
+            {discoveryPlaces.length > 0 && (
+              <View style={styles.section}>
+                <View style={styles.discoveryHeader}>
+                  <View>
+                    <View style={styles.subTitleRow}>
+                      <Text style={styles.discoverySubTitle}>XU HƯỚNG DU LỊCH</Text>
+                      {isDiscoveryStale && (
+                        <View style={styles.staleBadge}>
+                          <Text style={styles.staleText}>Cập nhật gần đây</Text>
+                        </View>
+                      )}
                     </View>
+                    <Text style={styles.sectionTitle}>Điểm đến đang được quan tâm</Text>
                   </View>
                 </View>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
 
-        {/* Popular Destinations */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
-          <View style={styles.popularContainer}>
-            {/* Halong bay */}
-            {POPULAR_PLACES.filter(p => p.isLarge).map((place) => (
-              <Pressable key={place.id} style={styles.largeDestCard} onPress={() => goToPlace(place.id)}>
-                <Image source={{ uri: place.image }} style={styles.largeDestImage} />
-                <View style={styles.overlay} />
-                <View style={styles.largeDestInfo}>
-                  <View style={styles.destTag}>
-                    <Text style={styles.destTagText}>{place.tag}</Text>
+                {/* Category Filter Pills */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.categoryScroll}
+                >
+                  {DISCOVERY_CATEGORIES.map((cat) => {
+                    const isActive = activeCategory === cat.id;
+                    return (
+                      <Pressable
+                        key={cat.id}
+                        onPress={() => setActiveCategory(cat.id)}
+                        style={[styles.catChip, isActive && styles.catChipActive]}
+                      >
+                        <Ionicons
+                          name={cat.icon as any}
+                          size={14}
+                          color={isActive ? Colors.white : Colors.textPrimary}
+                          style={{ marginRight: 4 }}
+                        />
+                        <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                          {cat.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Cards List */}
+                {filteredPlaces.length === 0 ? (
+                  <View style={styles.emptyCategoryWrap}>
+                    <Text style={styles.emptyText}>
+                      Chưa có điểm đến phù hợp trong danh mục này.
+                    </Text>
                   </View>
-                  <Text style={styles.destNameLarge}>{place.name}</Text>
-                </View>
-              </Pressable>
-            ))}
+                ) : (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.horizontalScroll}
+                  >
+                    {filteredPlaces.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        style={styles.discoveryCard}
+                        onPress={() => handleDiscoveryPress(item)}
+                      >
+                        <SmartImage
+                          source={item.primaryPhoto?.url ? { uri: item.primaryPhoto.url } : null}
+                          categoryInfo={{
+                            name: item.name,
+                            primaryType: item.category,
+                          }}
+                          style={styles.cardImage}
+                          resizeMode="cover"
+                          showIllustrationBadge={true}
+                          badgePosition="bottom-left"
+                        />
 
-            {/* Row of 2 smaller cards */}
-            <View style={styles.smallDestRow}>
-              {POPULAR_PLACES.filter(p => !p.isLarge).map((place) => (
-                <Pressable key={place.id} style={styles.smallDestCard} onPress={() => goToPlace(place.id)}>
-                  <Image source={{ uri: place.image }} style={styles.smallDestImage} />
-                  <View style={styles.overlay} />
-                  <View style={styles.smallDestInfo}>
-                    <Text style={styles.destNameSmall}>{place.name}</Text>
+                        {/* Top Badges */}
+                        <View style={styles.cardTopRow}>
+                          <View style={styles.badgeWrap}>
+                            <Ionicons
+                              name="flame"
+                              size={11}
+                              color="#EF4444"
+                              style={{ marginRight: 2 }}
+                            />
+                            <Text style={styles.badgeText}>{item.badge}</Text>
+                          </View>
+
+                          <View style={styles.topRightActions}>
+                            <View style={styles.typeBadge}>
+                              <Text style={styles.typeBadgeText}>
+                                {item.placeType === 'REGION' ? 'Khu vực' : 'Địa điểm'}
+                              </Text>
+                            </View>
+                            {item.sources && item.sources.length > 0 && (
+                              <Pressable
+                                accessibilityLabel="Xem nguồn xu hướng"
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedEvidencePlace(item);
+                                }}
+                                style={styles.infoBtn}
+                              >
+                                <Ionicons name="information-circle" size={16} color="#FFFFFF" />
+                              </Pressable>
+                            )}
+                          </View>
+                        </View>
+
+                        {/* Card Content */}
+                        <View style={styles.cardInfo}>
+                          <Text style={styles.cardTitle} numberOfLines={1}>
+                            {item.name}
+                          </Text>
+                          <Text style={styles.cardAddress} numberOfLines={1}>
+                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} />{' '}
+                            {item.formattedAddress}
+                          </Text>
+                          <Text style={styles.cardReason} numberOfLines={2}>
+                            {item.reason}
+                          </Text>
+
+                          {/* Footer with WEGO only rating */}
+                          <View style={styles.cardFooter}>
+                            <View style={styles.ratingRow}>
+                              {item.wegoRating ? (
+                                <>
+                                  <Ionicons name="star" size={12} color="#F59E0B" />
+                                  <Text style={styles.ratingValue}>{item.wegoRating}</Text>
+                                  <Text style={styles.reviewCount}>
+                                    ({item.wegoReviewCount} đánh giá WEGO)
+                                  </Text>
+                                </>
+                              ) : (
+                                <Text style={styles.noReviewText}>Chưa có đánh giá WEGO</Text>
+                              )}
+                            </View>
+
+                            <View style={styles.actionBtn}>
+                              <Text style={styles.actionBtnText}>
+                                {item.placeType === 'REGION' ? 'Khám phá' : 'Chi tiết'}
+                              </Text>
+                              <Ionicons name="chevron-forward" size={12} color={Colors.blue600} />
+                            </View>
+                          </View>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+            )}
+
+            {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops (Danh sách dọc, thẻ ngang) */}
+            <View style={styles.section}>
+              <View style={styles.discoveryHeader}>
+                <View>
+                  <View style={styles.subTitleRow}>
+                    <Text style={styles.expSubTitle}>TRẢI NGHIỆM ĐỊA PHƯƠNG</Text>
+                    {isExperiencesStale && (
+                      <View style={styles.staleBadge}>
+                        <Text style={styles.staleText}>Cập nhật gần đây</Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.sectionTitle}>Ăn gì, chơi đâu? · {currentCityLabel}</Text>
+                </View>
+              </View>
+
+              {/* City Filter Chips */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.cityScroll}
+              >
+                {EXPERIENCE_CITIES.map((city) => {
+                  const isActive = activeExpCity === city.id;
+                  return (
+                    <Pressable
+                      key={city.id}
+                      onPress={() => setActiveExpCity(city.id)}
+                      style={[styles.cityChip, isActive && styles.cityChipActive]}
+                    >
+                      <Ionicons
+                        name="location-sharp"
+                        size={12}
+                        color={isActive ? Colors.white : Colors.blue600}
+                        style={{ marginRight: 3 }}
+                      />
+                      <Text style={[styles.cityChipText, isActive && styles.cityChipTextActive]}>
+                        {city.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Segmented Switch: "Ăn gì?" / "Chơi đâu?" */}
+              <View style={styles.expTabContainer}>
+                {EXPERIENCE_TABS.map((tab) => {
+                  const isActive = activeExpTab === tab.id;
+                  return (
+                    <Pressable
+                      key={tab.id}
+                      onPress={() => setActiveExpTab(tab.id)}
+                      style={[styles.expTabBtn, isActive && styles.expTabBtnActive]}
+                    >
+                      <Ionicons
+                        name={tab.id === 'food' ? 'restaurant' : 'sparkles'}
+                        size={14}
+                        color={isActive ? Colors.blue600 : Colors.textMuted}
+                        style={{ marginRight: 6 }}
+                      />
+                      <Text style={[styles.expTabText, isActive && styles.expTabTextActive]}>
+                        {tab.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Category Filter Pills for "Ăn gì?" or "Chơi đâu?" */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.expCategoryScroll}
+              >
+                {(activeExpTab === 'play' ? PLAY_CATEGORIES : FOOD_CATEGORIES).map((cat) => {
+                  const currentActive =
+                    activeExpTab === 'play' ? activeExpPlayCategory : activeExpFoodCategory;
+                  const isActive = currentActive === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => {
+                        if (activeExpTab === 'play') {
+                          setActiveExpPlayCategory(cat.id);
+                        } else {
+                          setActiveExpFoodCategory(cat.id);
+                        }
+                      }}
+                      style={[styles.catChip, isActive && styles.catChipActive]}
+                    >
+                      <Ionicons
+                        name={cat.icon as any}
+                        size={13}
+                        color={isActive ? Colors.white : Colors.textPrimary}
+                        style={{ marginRight: 4 }}
+                      />
+                      <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Vertical List of Experience Horizontal Cards */}
+              {loadingExp ? (
+                <View style={styles.expVerticalList}>
+                  {[1, 2, 3].map((k) => (
+                    <View key={k} style={styles.skeletonCard}>
+                      <View style={styles.skeletonThumb} />
+                      <View style={styles.skeletonContent}>
+                        <View style={styles.skeletonLineTitle} />
+                        <View style={styles.skeletonLineSub} />
+                        <View style={styles.skeletonLineMeta} />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : filteredExperiences.length === 0 ? (
+                <View style={styles.emptyCategoryWrap}>
+                  <Text style={styles.emptyText}>
+                    Chưa có {activeExpTab === 'food' ? 'món ngon' : 'hoạt động trải nghiệm'} phù hợp
+                    tại khu vực này.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.expVerticalList}>
+                  {displayedExperiences.map((exp) => {
+                    const isFoodItem = ['food', 'drink', 'dessert'].includes(
+                      exp.category?.toLowerCase(),
+                    );
+                    const isTrending =
+                      exp.badge?.toLowerCase().includes('đang được quan tâm') ||
+                      exp.badge?.toLowerCase().includes('hot trend');
+
+                    return (
+                      <Pressable
+                        key={exp.id}
+                        style={styles.expVerticalItem}
+                        onPress={() => handleExperiencePress(exp)}
+                      >
+                        {/* Ảnh bên trái */}
+                        <View style={styles.expThumbWrap}>
+                          <SmartImage
+                            source={exp.primaryPhoto?.url ? { uri: exp.primaryPhoto.url } : null}
+                            categoryInfo={{
+                              name: exp.activityTitle || exp.venueName,
+                              primaryType: exp.category,
+                            }}
+                            style={styles.expThumbImage}
+                            resizeMode="cover"
+                            showIllustrationBadge={false}
+                          />
+                          {exp.badge ? (
+                            <View
+                              style={[styles.expThumbBadge, isTrending && styles.expThumbBadgeHot]}
+                            >
+                              {isTrending && (
+                                <Ionicons
+                                  name="flame"
+                                  size={9}
+                                  color="#FFFFFF"
+                                  style={{ marginRight: 2 }}
+                                />
+                              )}
+                              <Text style={styles.expThumbBadgeText} numberOfLines={1}>
+                                {exp.badge}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {/* Nội dung bên phải */}
+                        <View style={styles.expItemRight}>
+                          {/* 1. Tên món ăn / Tên hoạt động làm tiêu đề chính */}
+                          <View style={styles.expItemHeaderRow}>
+                            <Text style={styles.expItemTitle} numberOfLines={2}>
+                              {exp.activityTitle}
+                            </Text>
+                            {exp.sources && exp.sources.length > 0 && (
+                              <Pressable
+                                accessibilityLabel="Xem nguồn xác minh"
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedEvidenceExp(exp);
+                                }}
+                                style={styles.expSmallInfoBtn}
+                              >
+                                <Ionicons
+                                  name="information-circle-outline"
+                                  size={17}
+                                  color="#94A3B8"
+                                />
+                              </Pressable>
+                            )}
+                          </View>
+
+                          {/* 2. Tên cơ sở/quán xuống dòng phụ */}
+                          <View style={styles.expItemSubRow}>
+                            <Ionicons
+                              name={isFoodItem ? 'storefront-outline' : 'business-outline'}
+                              size={12}
+                              color={isFoodItem ? '#EA580C' : Colors.blue600}
+                            />
+                            <Text
+                              style={[styles.expItemVenue, isFoodItem && { color: '#EA580C' }]}
+                              numberOfLines={1}
+                            >
+                              {exp.venueName}
+                            </Text>
+                            <Text style={styles.expItemDot}>•</Text>
+                            <Text style={styles.expItemCategory}>
+                              {isFoodItem
+                                ? exp.district
+                                  ? `${exp.district}, ${exp.city}`
+                                  : exp.city
+                                : exp.category === 'cooking'
+                                  ? 'Nấu ăn / Làm bánh'
+                                  : exp.category === 'craft'
+                                    ? 'Thủ công'
+                                    : exp.category === 'art'
+                                      ? 'Nghệ thuật'
+                                      : exp.category === 'sport'
+                                        ? 'Vận động'
+                                        : exp.category === 'photobooth'
+                                          ? 'Photobooth'
+                                          : exp.category === 'outdoor'
+                                            ? 'Dã ngoại'
+                                            : 'Workshop'}
+                            </Text>
+                          </View>
+
+                          {/* 3. Dòng thông tin: Khu vực · Giá · Thời lượng */}
+                          <View style={styles.expItemMetaRow}>
+                            <View style={styles.expMetaItem}>
+                              <Ionicons
+                                name="location-outline"
+                                size={11}
+                                color={Colors.textMuted}
+                              />
+                              <Text style={styles.expItemMetaText} numberOfLines={1}>
+                                {exp.district || exp.city}
+                              </Text>
+                            </View>
+
+                            {exp.duration ? (
+                              <View style={styles.expMetaItem}>
+                                <Ionicons name="time-outline" size={11} color="#4338CA" />
+                                <Text style={[styles.expItemMetaText, { color: '#4338CA' }]}>
+                                  {exp.duration}
+                                </Text>
+                              </View>
+                            ) : null}
+
+                            {exp.priceRange ? (
+                              <View style={styles.expPricePill}>
+                                <Text style={styles.expPriceText}>{exp.priceRange}</Text>
+                              </View>
+                            ) : null}
+                          </View>
+
+                          {/* 4. Dòng lý do / điểm đặc sắc (Bấm để xem toàn văn) */}
+                          {exp.reason ? (
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                setSelectedEvidenceExp(exp);
+                              }}
+                              style={styles.expReasonPressWrap}
+                            >
+                              <Text style={styles.expItemReason} numberOfLines={2}>
+                                {exp.reason}
+                              </Text>
+                              <Text style={styles.expReadMoreText}>Xem trọn vẹn ›</Text>
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+
+                  {/* Nút Xem tất cả / Thu gọn */}
+                  {filteredExperiences.length > 4 && (
+                    <Pressable
+                      style={styles.seeMoreExpBtn}
+                      onPress={() => setShowAllExp(!showAllExp)}
+                    >
+                      <Text style={styles.seeMoreExpText}>
+                        {showAllExp
+                          ? 'Thu gọn bớt'
+                          : `Xem tất cả ${filteredExperiences.length} ${activeExpTab === 'food' ? 'món ngon' : 'trải nghiệm'}`}
+                      </Text>
+                      <Ionicons
+                        name={showAllExp ? 'chevron-up' : 'chevron-down'}
+                        size={14}
+                        color={Colors.textPrimary}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+              )}
+            </View>
+
+            <View style={{ height: Spacing.xxl }} />
+          </>
+        )}
+      </ScrollView>
+
+      {/* Evidence Modal: Nguồn xu hướng */}
+      <Modal
+        visible={Boolean(selectedEvidencePlace)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setSelectedEvidencePlace(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalSubTitle}>VÌ SAO ĐƯỢC GỢI Ý?</Text>
+                <Text style={styles.modalTitle}>{selectedEvidencePlace?.name}</Text>
+              </View>
+              <Pressable
+                onPress={() => setSelectedEvidencePlace(null)}
+                style={styles.modalCloseBtn}
+              >
+                <Ionicons name="close" size={20} color={Colors.textPrimary} />
+              </Pressable>
+            </View>
+
+            <Text style={styles.modalReason}>{selectedEvidencePlace?.reason}</Text>
+
+            <Text style={styles.sourcesHeader}>Các nguồn bài viết đã được đối chiếu:</Text>
+
+            <ScrollView style={styles.sourcesList} showsVerticalScrollIndicator={false}>
+              {selectedEvidencePlace?.sources?.map((src, idx) => (
+                <Pressable
+                  key={idx}
+                  onPress={() => {
+                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                  }}
+                  style={styles.sourceItem}
+                >
+                  <View style={styles.sourceItemTop}>
+                    <Text style={styles.sourceTitle} numberOfLines={2}>
+                      {src.title || 'Bài viết du lịch'}
+                    </Text>
+                    {src.isRecent && (
+                      <View style={styles.recentSourceBadge}>
+                        <Text style={styles.recentSourceText}>≤ 30 ngày</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.sourceItemBottom}>
+                    <Text style={styles.sourceDate}>
+                      {src.publishedDate
+                        ? new Date(src.publishedDate).toLocaleDateString('vi-VN')
+                        : 'Gần đây'}
+                    </Text>
+                    <View style={styles.sourceLinkWrap}>
+                      <Text style={styles.sourceLinkText}>Xem nguồn</Text>
+                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                    </View>
                   </View>
                 </Pressable>
               ))}
+            </ScrollView>
+
+            <Pressable style={styles.closeFullBtn} onPress={() => setSelectedEvidencePlace(null)}>
+              <Text style={styles.closeFullBtnText}>Đóng</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Evidence Modal: Nguồn xác minh trải nghiệm ("Ăn gì, chơi đâu?") */}
+      <Modal
+        visible={Boolean(selectedEvidenceExp)}
+        animationType="fade"
+        transparent
+        onRequestClose={() => setSelectedEvidenceExp(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.modalSubTitle}>XÁC MINH TRẢI NGHIỆM THỰC TẾ</Text>
+                <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
+              </View>
+              <Pressable onPress={() => setSelectedEvidenceExp(null)} style={styles.modalCloseBtn}>
+                <Ionicons name="close" size={20} color={Colors.textPrimary} />
+              </Pressable>
+            </View>
+
+            <View style={styles.modalVenueBadgeWrap}>
+              <Ionicons name="business" size={13} color={Colors.blue600} />
+              <Text style={styles.modalVenueText}>{selectedEvidenceExp?.venueName}</Text>
+              <Text style={styles.modalVenueCity}>• {selectedEvidenceExp?.city}</Text>
+            </View>
+
+            <Text style={styles.modalReason}>{selectedEvidenceExp?.reason}</Text>
+
+            <Text style={styles.sourcesHeader}>
+              Nguồn bài viết/thông báo chứng minh cơ sở có hoạt động này:
+            </Text>
+
+            <ScrollView style={styles.sourcesList} showsVerticalScrollIndicator={false}>
+              {selectedEvidenceExp?.sources?.map((src, idx) => (
+                <Pressable
+                  key={idx}
+                  onPress={() => {
+                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                  }}
+                  style={styles.sourceItem}
+                >
+                  <View style={styles.sourceItemTop}>
+                    <Text style={styles.sourceTitle} numberOfLines={2}>
+                      {src.title || 'Thông tin workshop / hoạt động'}
+                    </Text>
+                    {src.isRecent && (
+                      <View style={styles.recentSourceBadge}>
+                        <Text style={styles.recentSourceText}>Mới</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.sourceItemBottom}>
+                    <Text style={styles.sourceDate}>
+                      {src.publishedDate
+                        ? new Date(src.publishedDate).toLocaleDateString('vi-VN')
+                        : 'Bài viết/bài đăng cơ sở'}
+                    </Text>
+                    <View style={styles.sourceLinkWrap}>
+                      <Text style={styles.sourceLinkText}>Mở liên kết</Text>
+                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                    </View>
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <View style={styles.modalActionButtonsRow}>
+              <Pressable
+                style={styles.modalGoDetailBtn}
+                onPress={() => {
+                  const targetExp = selectedEvidenceExp;
+                  setSelectedEvidenceExp(null);
+                  if (targetExp) {
+                    handleExperiencePress(targetExp);
+                  }
+                }}
+              >
+                <Text style={styles.modalGoDetailText}>Xem chi tiết địa điểm này</Text>
+                <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
+              </Pressable>
+              <Pressable
+                style={styles.modalCloseSimpleBtn}
+                onPress={() => setSelectedEvidenceExp(null)}
+              >
+                <Text style={styles.modalCloseSimpleText}>Đóng</Text>
+              </Pressable>
             </View>
           </View>
         </View>
-
-        {/* Community Plans */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Kế hoạch cộng đồng</Text>
-          <View style={styles.communityList}>
-            {COMMUNITY_PLANS.map((plan) => (
-              <Pressable
-                key={plan.id}
-                style={styles.communityItem}
-                onPress={() =>
-                  router.push({
-                    pathname: '/community-plan-detail' as any,
-                    params: {
-                      title: plan.title,
-                      author: 'Minh Anh',
-                      duration: plan.info.split('•')[0]?.trim() || '4 Ngày 3 Đêm',
-                      budget: plan.info.split('•')[1]?.trim() || '4.5M VND',
-                      likes: '1.2k Likes',
-                      image: plan.image,
-                    },
-                  })
-                }
-              >
-                <Image source={{ uri: plan.image }} style={styles.communityThumb} />
-                <View style={styles.communityInfo}>
-                  <View style={styles.communityHeader}>
-                    <View style={[styles.communityTag, { backgroundColor: plan.tagColor }]}>
-                      <Text style={[styles.communityTagText, { color: plan.tagTextColor }]}>{plan.tag}</Text>
-                    </View>
-                    <Text style={styles.communityMeta}>{plan.info}</Text>
-                  </View>
-                  <Text style={styles.communityTitle}>{plan.title}</Text>
-                  <Text style={styles.communityJoined}>{plan.joinedText}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        <View style={{ height: Spacing.xxl }} />
-      </ScrollView>
+      </Modal>
 
       {/* Extended FAB: Trợ lý Wego */}
       <Pressable style={styles.fab} onPress={goToChat}>
@@ -231,9 +941,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.separator,
   },
-  headerIcon: {
-    fontSize: 16,
-  },
   avatar: {
     width: 36,
     height: 36,
@@ -258,7 +965,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.inputBorder,
   },
-  searchIcon: { fontSize: 16, marginRight: Spacing.xs, opacity: 0.6 },
   searchPlaceholder: {
     flex: 1,
     color: Colors.blue200,
@@ -274,59 +980,59 @@ const styles = StyleSheet.create({
     marginRight: 4,
     ...Shadow.button,
   },
-  aiSparklesIcon: {
-    fontSize: 16,
-    color: Colors.white,
-  },
-  filterScroll: {
-    maxHeight: 50,
-    marginVertical: Spacing.sm,
-  },
-  filterContainer: {
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-    alignItems: 'center',
-  },
-  filterChip: {
-    backgroundColor: Colors.white,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: BorderRadius.full,
+  errorBox: {
+    marginHorizontal: Spacing.md,
+    marginBottom: Spacing.sm,
+    padding: Spacing.sm,
+    backgroundColor: '#FEF2F2',
+    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    justifyContent: 'center',
+    borderColor: '#FCA5A5',
   },
-  filterChipActive: {
-    backgroundColor: '#1E293B',
-    borderColor: '#1E293B',
+  errorText: {
+    fontSize: 12,
+    color: '#B91C1C',
+    textAlign: 'center',
   },
-  filterChipContent: {
-    flexDirection: 'row',
+  loadingContainer: {
+    paddingVertical: Spacing.xxl * 2,
     alignItems: 'center',
   },
-  filterText: {
-    fontSize: FontSize.sm,
-    color: Colors.textPrimary,
-    fontWeight: '600',
-  },
-  filterTextActive: {
-    color: Colors.white,
+  loadingText: {
+    marginTop: Spacing.md,
+    color: Colors.textMuted,
   },
   section: {
     paddingHorizontal: Spacing.lg,
     marginTop: Spacing.md,
     gap: Spacing.md,
   },
-  aiHeader: {
+  discoveryHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
   },
-  aiSubTitle: {
+  subTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  discoverySubTitle: {
     fontSize: 10,
     fontWeight: '800',
     color: Colors.blue500,
     letterSpacing: 1,
+  },
+  staleBadge: {
+    backgroundColor: '#FEF3C7',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.full,
+  },
+  staleText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#B45309',
   },
   sectionTitle: {
     fontSize: FontSize.md,
@@ -334,16 +1040,37 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     marginTop: 2,
   },
-  seeAll: {
-    fontSize: FontSize.sm,
-    color: Colors.textMuted,
+  categoryScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+  },
+  catChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.white,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  catChipActive: {
+    backgroundColor: '#1E293B',
+    borderColor: '#1E293B',
+  },
+  catText: {
+    fontSize: FontSize.xs,
     fontWeight: '600',
+    color: Colors.textPrimary,
+  },
+  catTextActive: {
+    color: Colors.white,
   },
   horizontalScroll: {
     paddingVertical: Spacing.xs,
   },
-  aiCard: {
-    width: 220,
+  discoveryCard: {
+    width: 260,
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
     overflow: 'hidden',
@@ -351,212 +1078,581 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.separator,
     ...Shadow.card,
-    position: 'relative',
   },
-  aiImage: {
+  cardImage: {
     width: '100%',
-    height: 120,
+    height: 140,
   },
-  aiBadgeContainer: {
+  cardTopRow: {
     position: 'absolute',
     top: Spacing.sm,
     left: Spacing.sm,
+    right: Spacing.sm,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  badgeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: BorderRadius.full,
+    ...Shadow.button,
   },
-  aiBadgeText: {
+  badgeText: {
     fontSize: 10,
     fontWeight: '800',
-    color: Colors.blue600,
+    color: Colors.textPrimary,
   },
-  aiInfo: {
+  topRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  typeBadge: {
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  typeBadgeText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: Colors.white,
+  },
+  infoBtn: {
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    borderRadius: 12,
+    padding: 3,
+  },
+  cardInfo: {
     padding: Spacing.md,
     gap: Spacing.xs,
   },
-  aiTitle: {
+  cardTitle: {
     fontSize: FontSize.base,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
-  aiDesc: {
-    fontSize: FontSize.xs,
+  cardAddress: {
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  cardReason: {
+    fontSize: 12,
     color: Colors.textMuted,
     lineHeight: 16,
+    marginTop: 2,
   },
-  aiFooter: {
+  cardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: Spacing.xs,
-  },
-  aiPrice: {
-    fontSize: FontSize.xs,
-    fontWeight: '800',
-    color: Colors.blue500,
+    marginTop: Spacing.sm,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Colors.separator,
   },
   ratingRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
   },
-  aiRating: {
-    fontSize: FontSize.xs,
+  ratingValue: {
+    fontSize: 11,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
-  popularContainer: {
-    gap: Spacing.md,
+  reviewCount: {
+    fontSize: 10,
+    color: Colors.textMuted,
   },
-  largeDestCard: {
-    height: 160,
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadow.card,
+  noReviewText: {
+    fontSize: 10,
+    color: Colors.textMuted,
+    fontStyle: 'italic',
   },
-  largeDestImage: {
-    width: '100%',
-    height: '100%',
+  actionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
   },
-  overlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(0, 27, 43, 0.4)',
-  },
-  largeDestInfo: {
-    position: 'absolute',
-    bottom: Spacing.md,
-    left: Spacing.md,
-    right: Spacing.md,
-    gap: 4,
-  },
-  destTag: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.full,
-  },
-  destTagText: {
-    fontSize: 9,
-    fontWeight: '800',
+  actionBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
     color: Colors.blue600,
   },
-  destNameLarge: {
-    fontSize: FontSize.lg,
-    fontWeight: '800',
-    color: Colors.white,
-  },
-  smallDestRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  smallDestCard: {
-    flex: 1,
-    height: 100,
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    position: 'relative',
-    ...Shadow.card,
-  },
-  smallDestImage: {
-    width: '100%',
-    height: '100%',
-  },
-  smallDestInfo: {
-    position: 'absolute',
-    bottom: Spacing.sm,
-    left: Spacing.sm,
-  },
-  destNameSmall: {
-    fontSize: FontSize.base,
-    fontWeight: '700',
-    color: Colors.white,
-  },
-  communityList: {
-    gap: Spacing.sm,
-  },
-  communityItem: {
-    flexDirection: 'row',
+  emptyCategoryWrap: {
+    padding: Spacing.lg,
     alignItems: 'center',
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.separator,
+  },
+  emptyBox: {
+    padding: Spacing.lg,
+    alignItems: 'center',
+  },
+  emptyText: {
+    color: Colors.textMuted,
+    fontSize: FontSize.sm,
+  },
+  seeAll: {
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
+    fontWeight: '600',
+  },
+  aiHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  // --- EXPERIENCE SECTION STYLES ("ĂN GÌ, CHƠI ĐÂU?") ---
+  expSubTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#0D9488', // Teal accent
+    letterSpacing: 1,
+  },
+  cityScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+    marginBottom: 4,
+  },
+  cityChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.white,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  cityChipActive: {
+    backgroundColor: '#0D9488',
+    borderColor: '#0D9488',
+  },
+  cityChipText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  cityChipTextActive: {
+    color: Colors.white,
+  },
+  // --- EXPERIENCE TAB SWITCHER ("Ăn gì?" / "Chơi đâu?") ---
+  expTabContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#F1F5F9',
+    borderRadius: BorderRadius.full,
+    padding: 3,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.sm,
+    gap: 4,
+  },
+  expTabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 7,
+    borderRadius: BorderRadius.full,
+  },
+  expTabBtnActive: {
+    backgroundColor: Colors.white,
+    ...Shadow.card,
+  },
+  expTabText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.textMuted,
+  },
+  expTabTextActive: {
+    color: Colors.blue600,
+    fontWeight: '800',
+  },
+  expCategoryScroll: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+    marginBottom: Spacing.sm,
+  },
+  // --- EXPERIENCE SECTION STYLES (Vertical List of Horizontal Cards) ---
+  expVerticalList: {
+    gap: Spacing.sm,
+  },
+  expVerticalItem: {
+    flexDirection: 'row',
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
     padding: Spacing.sm,
     borderWidth: 1,
     borderColor: Colors.separator,
     ...Shadow.card,
   },
-  communityThumb: {
-    width: 64,
-    height: 64,
-    borderRadius: BorderRadius.sm,
+  expThumbWrap: {
+    width: 94,
+    height: 94,
+    borderRadius: BorderRadius.md,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: '#E2E8F0',
   },
-  communityInfo: {
-    flex: 1,
-    marginLeft: Spacing.md,
-    gap: 3,
+  expThumbImage: {
+    width: '100%',
+    height: '100%',
   },
-  communityHeader: {
+  expThumbBadge: {
+    position: 'absolute',
+    bottom: 4,
+    left: 4,
+    right: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.82)',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 3,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
+    justifyContent: 'center',
   },
-  communityTag: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.sm,
+  expThumbBadgeHot: {
+    backgroundColor: '#DC2626',
   },
-  communityTagText: {
-    fontSize: 9,
-    fontWeight: '800',
+  expThumbBadgeText: {
+    fontSize: 8.5,
+    fontWeight: '700',
+    color: Colors.white,
+    textAlign: 'center',
   },
-  communityMeta: {
-    fontSize: FontSize.xs,
+  expItemRight: {
+    flex: 1,
+    marginLeft: Spacing.sm,
+    justifyContent: 'space-between',
+  },
+  expItemHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 4,
+  },
+  expItemTitle: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    lineHeight: 18,
+  },
+  expSmallInfoBtn: {
+    padding: 2,
+  },
+  expItemSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  expItemVenue: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: Colors.blue600,
+    flexShrink: 1,
+  },
+  expItemDot: {
+    fontSize: 11,
     color: Colors.textMuted,
   },
-  communityTitle: {
-    fontSize: FontSize.base,
+  expItemCategory: {
+    fontSize: 11,
+    color: Colors.textMuted,
+    fontWeight: '500',
+  },
+  expItemMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 2,
+  },
+  expMetaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  expItemMetaText: {
+    fontSize: 10,
+    color: Colors.textMuted,
+    fontWeight: '500',
+  },
+  expPricePill: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 3,
+  },
+  expPriceText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  expItemReason: {
+    fontSize: 11,
+    color: Colors.textMuted,
+    lineHeight: 15,
+    marginTop: 4,
+  },
+  seeMoreExpBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginTop: Spacing.xs,
+    gap: 4,
+  },
+  seeMoreExpText: {
+    fontSize: FontSize.xs,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
-  communityJoined: {
-    fontSize: FontSize.xs,
-    color: Colors.textMuted,
+
+  // --- SKELETON LOADING STYLES ---
+  skeletonCard: {
+    flexDirection: 'row',
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.sm,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    ...Shadow.card,
   },
-  arrowIcon: {
-    fontSize: FontSize.lg,
-    color: Colors.blue200,
-    paddingHorizontal: Spacing.sm,
+  skeletonThumb: {
+    width: 94,
+    height: 94,
+    borderRadius: BorderRadius.md,
+    backgroundColor: '#E2E8F0',
   },
+  skeletonContent: {
+    flex: 1,
+    marginLeft: Spacing.sm,
+    justifyContent: 'space-around',
+    paddingVertical: 4,
+  },
+  skeletonLineTitle: {
+    width: '80%',
+    height: 15,
+    borderRadius: 4,
+    backgroundColor: '#E2E8F0',
+  },
+  skeletonLineSub: {
+    width: '50%',
+    height: 12,
+    borderRadius: 4,
+    backgroundColor: '#F1F5F9',
+  },
+  skeletonLineMeta: {
+    width: '65%',
+    height: 11,
+    borderRadius: 4,
+    backgroundColor: '#F1F5F9',
+  },
+
   fab: {
     position: 'absolute',
-    bottom: Spacing.lg,
+    bottom: Spacing.xl,
     right: Spacing.lg,
     borderRadius: BorderRadius.full,
     overflow: 'hidden',
     ...Shadow.button,
-    elevation: 8,
   },
   fabGradient: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    gap: 6,
-    borderRadius: BorderRadius.full,
-  },
-  fabIcon: {
-    fontSize: 16,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    gap: Spacing.xs,
   },
   fabText: {
     color: Colors.white,
-    fontSize: FontSize.sm + 1,
+    fontSize: FontSize.sm,
     fontWeight: '700',
-    letterSpacing: 0.3,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  modalContent: {
+    width: '100%',
+    maxHeight: '80%',
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.lg,
+    ...Shadow.card,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: Spacing.sm,
+  },
+  modalSubTitle: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Colors.blue500,
+    letterSpacing: 1,
+  },
+  modalTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginTop: 2,
+  },
+  modalVenueBadgeWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F0F9FF',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    marginBottom: Spacing.xs,
+    alignSelf: 'flex-start',
+  },
+  modalVenueText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Colors.blue700,
+  },
+  modalVenueCity: {
+    fontSize: 11,
+    color: Colors.textMuted,
+  },
+  modalCloseBtn: {
+    padding: 4,
+  },
+  modalReason: {
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
+    lineHeight: 20,
+    marginBottom: Spacing.md,
+  },
+  sourcesHeader: {
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+    marginBottom: Spacing.sm,
+  },
+  sourcesList: {
+    maxHeight: 220,
+    marginBottom: Spacing.md,
+  },
+  sourceItem: {
+    backgroundColor: Colors.inputBg,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
+    marginBottom: Spacing.xs,
+    borderWidth: 1,
+    borderColor: Colors.separator,
+  },
+  sourceItemTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 8,
+  },
+  sourceTitle: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+    lineHeight: 16,
+  },
+  recentSourceBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+    borderRadius: 4,
+  },
+  recentSourceText: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  sourceItemBottom: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  sourceDate: {
+    fontSize: 10,
+    color: Colors.textMuted,
+  },
+  sourceLinkWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  sourceLinkText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Colors.blue600,
+  },
+  closeFullBtn: {
+    backgroundColor: '#1E293B',
+    paddingVertical: Spacing.md,
+    borderRadius: BorderRadius.lg,
+    alignItems: 'center',
+  },
+  closeFullBtnText: {
+    color: Colors.white,
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+  },
+
+  expReasonPressWrap: {
+    marginTop: 3,
+  },
+  expReadMoreText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Colors.blue600,
+    marginTop: 2,
+  },
+  modalActionButtonsRow: {
+    flexDirection: 'column',
+    gap: 8,
+    marginTop: Spacing.md,
+  },
+  modalGoDetailBtn: {
+    backgroundColor: '#0060A9',
+    borderRadius: BorderRadius.md,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  modalGoDetailText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: FontSize.sm,
+  },
+  modalCloseSimpleBtn: {
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCloseSimpleText: {
+    color: Colors.textMuted,
+    fontSize: FontSize.xs,
+    fontWeight: '600',
   },
 });
