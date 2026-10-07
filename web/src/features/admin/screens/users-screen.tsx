@@ -35,7 +35,7 @@ export function UsersScreen() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState('');
-  const deferredSearch = useDebouncedValue(search);
+  const deferredSearch = useDebouncedValue(search.trim());
   const [status, setStatus] = useState<UserStatus | ''>('');
   const [role, setRole] = useState<Role | ''>('');
   const [sort, setSort] = useState<'newest' | 'oldest' | 'name_asc' | 'name_desc'>('newest');

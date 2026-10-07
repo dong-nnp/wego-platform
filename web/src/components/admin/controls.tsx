@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Children, cloneElement, isValidElement } from 'react';
 import { adminLabel } from '@/features/admin/lib/admin-labels';
+import { ADMIN_SEARCH_MAX_LENGTH } from '@/features/admin/lib/admin-search';
 
 import type { AdminIconName } from './admin-icon';
 import { AdminIcon } from './admin-icon';
@@ -59,10 +60,12 @@ export function SearchField({
   value,
   onChange,
   placeholder,
+  maxLength = ADMIN_SEARCH_MAX_LENGTH,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  maxLength?: number;
 }) {
   return (
     <label className="relative block min-w-0 flex-1">
@@ -72,8 +75,11 @@ export function SearchField({
       />
       <input
         className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 pl-9 pr-3 text-xs outline-none transition placeholder:text-slate-400 focus:border-sky-400 focus:bg-white focus:ring-2 focus:ring-sky-100"
-        onChange={(event) => onChange(event.target.value)}
+        aria-label={placeholder}
+        maxLength={maxLength}
+        onChange={(event) => onChange(event.target.value.slice(0, maxLength))}
         placeholder={placeholder}
+        type="search"
         value={value}
       />
     </label>

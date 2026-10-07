@@ -9,6 +9,7 @@
     "start": "next start -p 3001",
     "lint": "eslint",
     "test:admin-cache": "node --test scripts/admin-query-cache.test.mjs",
+    "test:admin-search": "node --test scripts/admin-search.test.mjs",
     "test:dashboard-charts": "node --test scripts/dashboard-charts.test.mjs",
     "test:excel-export": "node --test scripts/excel-export.test.mjs",
     "type-check": "next typegen && tsc --noEmit"

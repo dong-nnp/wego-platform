@@ -13,6 +13,7 @@ import {
   PageHeader,
   Pagination,
   Panel,
+  SearchField,
   SelectField,
   StatusBadge,
   TableScroll,
@@ -20,6 +21,7 @@ import {
 
 import { listAdminAuditLogs } from '../api/admin-audit.api';
 import { useAdminQuery } from '../hooks/use-admin-query';
+import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { adminErrorMessage } from '../lib/api-error';
 import { formatDateTime } from '../lib/format';
 import { adminLabel } from '../lib/admin-labels';
@@ -56,17 +58,29 @@ const targetTypes = [
 export function AuditLogsScreen() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
+  const [search, setSearch] = useState('');
+  const deferredSearch = useDebouncedValue(search.trim());
   const [action, setAction] = useState('');
   const [targetType, setTargetType] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  const requestKey = `audit:${page}:${pageSize}:${action}:${targetType}:${from}:${to}`;
+  const requestKey = JSON.stringify([
+    'audit',
+    page,
+    pageSize,
+    deferredSearch,
+    action,
+    targetType,
+    from,
+    to,
+  ]);
   const { data, error, loading, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminAuditLogs(
       {
         page,
         limit: pageSize,
+        search: deferredSearch || undefined,
         action: action || undefined,
         targetType: targetType || undefined,
         from: localDayBoundary(from),
@@ -87,6 +101,15 @@ export function AuditLogsScreen() {
       <Content>
         <Panel className="overflow-hidden">
           <FilterBar className="xl:flex-row">
+            <SearchField
+              placeholder="Tìm tên hoặc email quản trị viên…"
+              value={search}
+              onChange={(value) => {
+                setSearch(value);
+                setPage(1);
+                setSelectedId(null);
+              }}
+            />
             <SelectField
               label="Hành động"
               onChange={(value) => {

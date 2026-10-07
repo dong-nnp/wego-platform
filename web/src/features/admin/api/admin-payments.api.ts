@@ -5,6 +5,7 @@ import type {
   PaymentStatus,
 } from '../types/admin.types';
 import { adminApiFetch, toQueryString } from './admin-api-client';
+import { normalizeAdminSearch } from '../lib/admin-search';
 
 export function listAdminPayments(
   params: {
@@ -19,7 +20,7 @@ export function listAdminPayments(
   signal?: AbortSignal,
 ) {
   return adminApiFetch<PaginatedResponse<AdminPayment>>(
-    `/api/v1/admin/payments${toQueryString(params)}`,
+    `/api/v1/admin/payments${toQueryString({ ...params, search: normalizeAdminSearch(params.search) })}`,
     { signal },
   );
 }

@@ -32,7 +32,7 @@ export function PaymentsScreen() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState('');
-  const deferredSearch = useDebouncedValue(search);
+  const deferredSearch = useDebouncedValue(search.trim());
   const [status, setStatus] = useState<PaymentStatus | ''>('');
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const requestKey = `payments:${page}:${pageSize}:${deferredSearch}:${status}:${sort}`;
@@ -57,7 +57,7 @@ export function PaymentsScreen() {
             columns={paymentExportColumns}
             filename="wego-thanh-toan"
             sheetName="Thanh toán"
-            disabled={loading || !data?.meta.total || search !== deferredSearch}
+            disabled={loading || !data?.meta.total || search.trim() !== deferredSearch}
             filters={{
               'Tìm kiếm': deferredSearch || null,
               'Trạng thái': status || null,

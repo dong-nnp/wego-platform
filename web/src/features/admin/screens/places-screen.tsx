@@ -35,7 +35,7 @@ export function PlacesScreen() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState('');
-  const deferredSearch = useDebouncedValue(search);
+  const deferredSearch = useDebouncedValue(search.trim());
   const [businessStatus, setBusinessStatus] = useState<BusinessStatus | ''>('');
   const [cacheStatus, setCacheStatus] = useState<CacheStatus | ''>('');
   const [curated, setCurated] = useState('');

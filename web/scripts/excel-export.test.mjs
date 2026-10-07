@@ -166,9 +166,11 @@ test('translated status dropdown preserves API enum values', () => {
     return loaded.exports;
   };
   const icons = loadComponent('../src/components/admin/admin-icon.tsx', require);
+  const search = loadComponent('../src/features/admin/lib/admin-search.ts', require);
   const controls = loadComponent('../src/components/admin/controls.tsx', (specifier) => {
     if (specifier === './admin-icon') return icons;
     if (specifier === '@/features/admin/lib/admin-labels') return labelModule.exports;
+    if (specifier === '@/features/admin/lib/admin-search') return search;
     return require(specifier);
   });
   const html = renderToStaticMarkup(

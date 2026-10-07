@@ -29,7 +29,7 @@ export function ClosureReportsScreen() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [search, setSearch] = useState('');
-  const deferredSearch = useDebouncedValue(search);
+  const deferredSearch = useDebouncedValue(search.trim());
   const [status, setStatus] = useState<ReportStatus>('PENDING');
   const [reason, setReason] = useState<ClosureReportReason | ''>('');
   const [sort, setSort] = useState<'most_reported' | 'newest' | 'oldest'>('most_reported');
@@ -51,7 +51,7 @@ export function ClosureReportsScreen() {
   return (
     <>
       <PageHeader
-        description="Theo dõi và xử lý các báo cáo đóng cửa được nhóm theo địa điểm."
+        description="Báo cáo được nhóm theo địa điểm. Số lượng và báo cáo mới nhất chỉ tính các báo cáo khớp bộ lọc hiện tại."
         icon="report"
         title="Báo cáo đóng cửa"
       />
@@ -119,9 +119,9 @@ export function ClosureReportsScreen() {
                   <tr>
                     <th className="px-4 py-3">Địa điểm</th>
                     <th className="px-4 py-3">Trạng thái hiện tại</th>
-                    <th className="px-4 py-3">Tổng báo cáo</th>
+                    <th className="px-4 py-3">Báo cáo khớp bộ lọc</th>
                     <th className="px-4 py-3">Theo lý do</th>
-                    <th className="px-4 py-3">Báo cáo gần nhất</th>
+                    <th className="px-4 py-3">Báo cáo khớp gần nhất</th>
                     <th className="px-4 py-3 text-right">Thao tác</th>
                   </tr>
                 </thead>
@@ -149,6 +149,12 @@ export function ClosureReportsScreen() {
                       </td>
                       <td className="px-4 py-3 text-slate-500">
                         {formatDateTime(group.latestReportedAt)}
+                        {group.latestReport?.reporter && (
+                          <div className="mt-1 text-[11px]">
+                            <p>{group.latestReport.reporter.fullName}</p>
+                            <p>{group.latestReport.reporter.email}</p>
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right">
                         {group.latestReport && (

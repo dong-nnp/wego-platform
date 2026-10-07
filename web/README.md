@@ -4,22 +4,23 @@
 
 Giao diện, trạng thái và file xuất dùng nhãn tiếng Việt; mã enum gửi lên API giữ
 nguyên. ID nội bộ không hiển thị trong bảng, chi tiết và file xuất. Nhật ký quản
-trị lọc theo hành động, loại đối tượng và ngày; không có ô nhập ID.
+trị tìm theo tên/email quản trị viên và lọc theo hành động, loại đối tượng, ngày; không có ô nhập ID.
 
-Phạm vi tìm kiếm mong muốn trên FE:
+Phạm vi tìm kiếm FE đã khớp với API admin:
 
 - Người dùng: họ tên hoặc email. BE hiện đã hỗ trợ cả hai.
 - Địa điểm: tên hoặc địa chỉ; không tìm theo mã Google Place.
 - Báo cáo đóng cửa: tên địa điểm, địa chỉ hoặc email người báo cáo; không tìm mã Google Place.
 - Thanh toán: mã giao dịch, họ tên hoặc email người dùng; không tìm ID nội bộ/mã nhà cung cấp.
-- Nhật ký quản trị: cần BE bổ sung tìm theo tên/email quản trị viên. API hiện chưa nhận
-  `search`, nên FE chưa gửi tham số này để tránh lỗi kiểm tra DTO.
+- Nhật ký quản trị: tên hoặc email quản trị viên; gửi `search` tới `GET /api/v1/admin/audit-logs`.
 
-FE giữ cách gửi từ khóa qua `search` và phân trang/bộ lọc hiện có. Chỉ cập nhật gợi ý
-ô tìm kiếm, không lọc cục bộ trên một trang vì sẽ bỏ sót dữ liệu ở các trang khác.
-BE vẫn là bản trước khi chỉnh sửa: địa điểm/báo cáo còn tìm mã Google Place; thanh toán
-chưa tìm họ tên; báo cáo chưa tìm email người báo cáo. Người phụ trách BE cần cập nhật
-API và triển khai để các yêu cầu trên hoạt động đầy đủ. Không thay đổi BE trong phần này.
+Các ô tìm kiếm giới hạn 255 ký tự, debounce 350 ms, trim khoảng trắng và bỏ tham số
+`search` nếu rỗng. Cache key chứa từ khóa đã chuẩn hóa; đổi từ khóa đưa về trang 1.
+API wrapper kiểm tra giới hạn trước khi gửi. Không lọc cục bộ trên một trang vì sẽ bỏ sót
+dữ liệu ở các trang khác. Báo cáo đóng cửa hiển thị trực tiếp `reportCount`, `reasonCounts`,
+`latestReport` và `latestReportedAt` do BE trả về, chỉ tính các báo cáo khớp bộ lọc (kể cả email).
+Trang chi tiết vẫn cho xem toàn bộ các báo cáo của địa điểm theo hợp đồng API riêng.
+Không thay đổi BE trong phần tích hợp này. Test: `npm run test:admin-search -w web`.
 
 Chỉ trang **Quản lý thanh toán** có nút **Xuất Excel**. Không có tính năng nhập Excel
 hoặc trang nháp nhập dữ liệu. Xuất `.xlsx` cho tất cả các trang thanh toán theo bộ

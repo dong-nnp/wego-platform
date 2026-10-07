@@ -10,6 +10,7 @@ import type {
   ReportStatus,
 } from '../types/admin.types';
 import { adminApiFetch, toQueryString } from './admin-api-client';
+import { normalizeAdminSearch } from '../lib/admin-search';
 
 export function listAdminPlaces(
   params: {
@@ -24,7 +25,7 @@ export function listAdminPlaces(
   signal?: AbortSignal,
 ) {
   return adminApiFetch<PaginatedResponse<AdminPlace>>(
-    `/api/v1/admin/places${toQueryString(params)}`,
+    `/api/v1/admin/places${toQueryString({ ...params, search: normalizeAdminSearch(params.search) })}`,
     { signal },
   );
 }
@@ -41,10 +42,10 @@ export function changePlaceCuration(placeCacheId: number, isCurated: boolean, re
 }
 
 export function forceRefreshPlace(googlePlaceId: string, reason: string) {
-  return adminApiFetch<unknown>(
-    `/api/v1/places/${encodeURIComponent(googlePlaceId)}/refresh`,
-    { method: 'POST', body: JSON.stringify({ reason }) },
-  );
+  return adminApiFetch<unknown>(`/api/v1/places/${encodeURIComponent(googlePlaceId)}/refresh`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  });
 }
 
 export function deleteAdminPlacePhoto(googlePlaceId: string, photoId: number, reason: string) {
@@ -68,7 +69,7 @@ export function listClosureReports(
   signal?: AbortSignal,
 ) {
   return adminApiFetch<PaginatedResponse<ClosureReportGroup>>(
-    `/api/v1/admin/closure-reports${toQueryString(params)}`,
+    `/api/v1/admin/closure-reports${toQueryString({ ...params, search: normalizeAdminSearch(params.search) })}`,
     { signal },
   );
 }

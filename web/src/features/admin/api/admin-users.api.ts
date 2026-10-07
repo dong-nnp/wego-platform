@@ -8,6 +8,7 @@ import type {
   UserStatus,
 } from '../types/admin.types';
 import { adminApiFetch, toQueryString } from './admin-api-client';
+import { normalizeAdminSearch } from '../lib/admin-search';
 
 export interface UserListParams {
   page?: number;
@@ -20,7 +21,7 @@ export interface UserListParams {
 
 export function listAdminUsers(params: UserListParams, signal?: AbortSignal) {
   return adminApiFetch<PaginatedResponse<AdminUser>>(
-    `/api/v1/admin/users${toQueryString({ ...params })}`,
+    `/api/v1/admin/users${toQueryString({ ...params, search: normalizeAdminSearch(params.search) })}`,
     { signal },
   );
 }

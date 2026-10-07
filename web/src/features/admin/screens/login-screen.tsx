@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import Image from 'next/image';
 import { useEffect, useRef, useState } from 'react';
 
 import { AdminIcon } from '@/components/admin';
@@ -46,13 +47,14 @@ export function LoginScreen() {
       <div className="relative w-full max-w-md">
         <section className="rounded-2xl border border-slate-200 bg-white p-7 shadow-[0_22px_70px_rgba(15,23,42,0.15)]">
           <div className="text-center">
-            <span className="mx-auto grid size-12 place-items-center rounded-xl bg-sky-700 text-white shadow-lg shadow-sky-200">
-              <AdminIcon className="size-6" name="map-pin" />
-            </span>
-            <p className="mt-4 text-2xl font-bold tracking-tight text-slate-950">WeGo</p>
-            <span className="inline-flex rounded bg-sky-50 px-2 py-0.5 text-[9px] font-bold tracking-widest text-sky-700">
-              OPS PORTAL
-            </span>
+            <Image
+              alt="WEGO"
+              className="mx-auto h-auto w-44 object-contain"
+              src="/admin/images/wego-logo.png"
+              width={215}
+              height={73}
+              priority
+            />
             <h1 className="mt-5 text-lg font-bold text-slate-950">Đăng nhập Quản trị viên</h1>
             <p className="mt-1 text-xs text-slate-500">
               Hệ thống vận hành và điều phối nội bộ WeGo
