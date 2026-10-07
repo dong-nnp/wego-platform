@@ -1767,7 +1767,7 @@ export class AiConversationService {
         data: {
           conversationId: conversation.id,
           sender: 'AI',
-          content: filter.getConversationalText() || filter.getFullText(),
+          content: filter.getConversationalText() || stripJsonBlocks(filter.getFullText()),
           suggestedPlaces: suggestedPlaces.length > 0 ? (suggestedPlaces as any) : undefined,
           model: this.groqService.defaultModel,
           responseTime: timer.getTotalDuration(),
