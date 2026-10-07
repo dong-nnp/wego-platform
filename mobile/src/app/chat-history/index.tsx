@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +15,7 @@ import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { ConversationSummaryItem } from '@/lib/types/api.types';
 import { toast } from '@/components/ui/Toast';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { ChatHistoryListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 
 export default function ChatHistoryScreen() {
@@ -23,6 +23,8 @@ export default function ChatHistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; title?: string | null } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -63,26 +65,22 @@ export default function ChatHistoryScreen() {
   };
 
   const handleDeleteConversation = (id: number, title?: string | null) => {
-    Alert.alert(
-      'Xóa cuộc trò chuyện',
-      `Bạn có chắc muốn xóa cuộc trò chuyện "${title || 'này'}"?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await aiApi.deleteConversation(id);
-              setConversations((prev) => prev.filter((c) => c.id !== id));
-              toast.success('Đã xóa cuộc trò chuyện.');
-            } catch (err: any) {
-              toast.error(err?.response?.data?.message || 'Không thể xóa cuộc trò chuyện.');
-            }
-          },
-        },
-      ],
-    );
+    setDeleteTarget({ id, title });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      setIsDeleting(true);
+      await aiApi.deleteConversation(deleteTarget.id);
+      setConversations((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      toast.success('Đã xóa cuộc trò chuyện.');
+      setDeleteTarget(null);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Không thể xóa cuộc trò chuyện.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -213,6 +211,20 @@ export default function ChatHistoryScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      {/* Confirm Delete Modal */}
+      <ConfirmModal
+        visible={!!deleteTarget}
+        title="Xóa cuộc trò chuyện"
+        message={`Bạn có chắc muốn xóa cuộc trò chuyện "${deleteTarget?.title || 'này'}"? Toàn bộ tin nhắn sẽ bị xóa vĩnh viễn.`}
+        confirmText="Xóa"
+        cancelText="Hủy"
+        variant="danger"
+        icon="trash-outline"
+        loading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !isDeleting && setDeleteTarget(null)}
+      />
     </SafeAreaView>
   );
 }

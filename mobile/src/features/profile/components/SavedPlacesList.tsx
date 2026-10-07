@@ -16,6 +16,7 @@ import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { Colors, FontSize, Spacing } from '@/lib/theme';
 import { SearchPlacesSkeleton } from '@/components/ui/SkeletonPlaceholder';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import type { FavoritePlaceItem } from '@/lib/types/api.types';
 
 export function SavedPlacesList() {
@@ -23,6 +24,8 @@ export function SavedPlacesList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [targetItem, setTargetItem] = useState<FavoritePlaceItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchFavorites = useCallback(async () => {
     try {
@@ -42,28 +45,24 @@ export function SavedPlacesList() {
   }, [fetchFavorites]);
 
   const handleDeleteFavorite = (item: FavoritePlaceItem) => {
-    Alert.alert(
-      'Bỏ lưu địa điểm',
-      `Bạn có chắc muốn bỏ lưu "${item.place.name}" khỏi danh sách yêu thích?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Bỏ lưu',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await placesApi.toggleFavorite(item.place.googlePlaceId);
-              setFavorites((prev) => prev.filter((f) => f.id !== item.id));
-              toast.info('Đã bỏ lưu địa điểm.');
-            } catch (err: any) {
-              toast.error(
-                err?.response?.data?.message || 'Không thể lưu địa điểm. Vui lòng thử lại.',
-              );
-            }
-          },
-        },
-      ],
-    );
+    setTargetItem(item);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!targetItem) return;
+    try {
+      setIsDeleting(true);
+      await placesApi.toggleFavorite(targetItem.place.googlePlaceId);
+      setFavorites((prev) => prev.filter((f) => f.id !== targetItem.id));
+      toast.info('Đã bỏ lưu địa điểm.');
+      setTargetItem(null);
+    } catch (err: any) {
+      toast.error(
+        err?.response?.data?.message || 'Không thể lưu địa điểm. Vui lòng thử lại.',
+      );
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const filteredPlaces = useMemo(() => {
@@ -189,6 +188,20 @@ export function SavedPlacesList() {
           </View>
         )}
       </View>
+
+      {/* Confirm Unsave Modal */}
+      <ConfirmModal
+        visible={!!targetItem}
+        title="Bỏ lưu địa điểm"
+        message={`Bạn có chắc muốn bỏ lưu "${targetItem?.place.name}" khỏi danh sách yêu thích?`}
+        confirmText="Bỏ lưu"
+        cancelText="Hủy"
+        variant="danger"
+        icon="heart-dislike-outline"
+        loading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !isDeleting && setTargetItem(null)}
+      />
     </ScrollView>
   );
 }

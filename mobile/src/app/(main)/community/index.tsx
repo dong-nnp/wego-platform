@@ -35,6 +35,7 @@ import {
 } from '@/features/community/components/PostMediaUploader';
 import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
 import { CommunityListSkeleton } from '@/components/ui/SkeletonPlaceholder';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 
 function formatTimeAgo(dateString?: string): string {
   if (!dateString) return '';
@@ -63,6 +64,20 @@ export default function CommunityScreen() {
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+
+  // Custom Confirm Modal
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    loading?: boolean;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+  const [confirmModalLoading, setConfirmModalLoading] = useState(false);
 
   const filteredPosts = useMemo(() => {
     if (activeFilter === 'all') return posts;
@@ -181,14 +196,19 @@ export default function CommunityScreen() {
 
   const handleToggleLike = async (post: CommunityPostSummary) => {
     if (!user) {
-      Alert.alert(
-        'Yêu cầu đăng nhập',
-        'Vui lòng đăng nhập để bày tỏ cảm xúc với bài viết này.',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập tài khoản WEGO để bày tỏ cảm xúc với bài viết này.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'heart-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -216,47 +236,64 @@ export default function CommunityScreen() {
 
   const handleCloneTrip = (post: CommunityPostSummary) => {
     if (!user) {
-      Alert.alert(
-        'Yêu cầu đăng nhập',
-        'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập tài khoản WEGO để sao chép lịch trình này về tài khoản của bạn.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'copy-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
-    Alert.alert(
-      'Sao chép kế hoạch',
-      `Bạn có muốn sao chép lịch trình "${post.title || 'Chuyến đi'}" thành một kế hoạch mới của bạn?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Sao chép ngay',
-          onPress: async () => {
-            try {
-              const res = await communityApi.cloneTrip(post.id);
-              toast.success('Đã sao chép lịch trình vào danh sách chuyến đi của bạn.');
-              router.push({
-                pathname: '/trip-plan-detail' as any,
-                params: { id: String(res.clonedTripId) },
-              });
-            } catch (err: any) {
-              toast.error(err?.message || 'Không thể sao chép lịch trình.');
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Sao chép kế hoạch',
+      message: `Bạn có muốn sao chép lịch trình "${post.title || 'Chuyến đi'}" thành một kế hoạch mới của bạn?`,
+      confirmText: 'Sao chép ngay',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'copy-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          const res = await communityApi.cloneTrip(post.id);
+          toast.success('Đã sao chép lịch trình vào danh sách chuyến đi của bạn.');
+          setConfirmModal(null);
+          router.push({
+            pathname: '/trip-plan-detail' as any,
+            params: { id: String(res.clonedTripId) },
+          });
+        } catch (err: any) {
+          toast.error(err?.message || 'Không thể sao chép lịch trình.');
+        } finally {
+          setConfirmModalLoading(false);
+        }
+      },
+    });
   };
 
   const handlePressFab = async () => {
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để chia sẻ chuyến đi lên cộng đồng.', [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-      ]);
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập để chia sẻ chuyến đi tuyệt vời của bạn lên cộng đồng WEGO.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'share-social-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -267,14 +304,19 @@ export default function CommunityScreen() {
       setCompletedTrips(completed);
 
       if (completed.length === 0) {
-        Alert.alert(
-          'Chưa có chuyến đi hoàn thành',
-          'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Hãy vào mục "Chuyến đi" để hoàn thành lịch trình của bạn nhé!',
-          [
-            { text: 'Đóng', style: 'cancel' },
-            { text: 'Đến Chuyến đi', onPress: () => router.push('/(main)/trip' as never) },
-          ],
-        );
+        setConfirmModal({
+          visible: true,
+          title: 'Chưa có chuyến đi hoàn thành',
+          message: 'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Hãy vào mục "Chuyến đi" để hoàn thành lịch trình của bạn nhé!',
+          confirmText: 'Đến Chuyến đi',
+          cancelText: 'Đóng',
+          variant: 'info',
+          icon: 'information-circle-outline',
+          onConfirm: () => {
+            setConfirmModal(null);
+            router.push('/(main)/trip' as never);
+          },
+        });
       } else if (completed.length === 1) {
         setSelectedTripToShare(completed[0]);
         setPostTitle(completed[0].title);
@@ -878,6 +920,24 @@ export default function CommunityScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Global Confirm Modal */}
+      {confirmModal && (
+        <ConfirmModal
+          visible={confirmModal.visible}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          cancelText={confirmModal.cancelText}
+          variant={confirmModal.variant}
+          icon={confirmModal.icon}
+          loading={confirmModalLoading}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={() => {
+            if (!confirmModalLoading) setConfirmModal(null);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
