@@ -67,6 +67,57 @@ describe('AdminPaymentsService', () => {
     expect(result.data[0]).toEqual(expect.objectContaining({ id: 7, amount: 39000 }));
   });
 
+  it.each(['12345678901234', 'Nguyễn Văn An', 'USER@example.com', '2', 'payos-link'])(
+    'searches only transaction codes, user names, and emails for %s',
+    async (search) => {
+      prisma.payment.count.mockResolvedValue(0);
+      prisma.payment.findMany.mockResolvedValue([]);
+
+      await service.listPayments({
+        page: 2,
+        limit: 10,
+        search: `  ${search}  `,
+        status: PaymentStatus.PENDING,
+        sort: 'oldest',
+        from: '2026-10-01T00:00:00.000Z',
+        to: '2026-10-03T00:00:00.000Z',
+      });
+
+      const where = {
+        status: PaymentStatus.PENDING,
+        createdAt: {
+          gte: new Date('2026-10-01T00:00:00.000Z'),
+          lte: new Date('2026-10-03T00:00:00.000Z'),
+        },
+        OR: [
+          { transactionCode: { contains: search, mode: 'insensitive' } },
+          { user: { fullName: { contains: search, mode: 'insensitive' } } },
+          { user: { email: { contains: search, mode: 'insensitive' } } },
+        ],
+      };
+      expect(prisma.payment.count).toHaveBeenCalledWith({ where });
+      expect(prisma.payment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where,
+          skip: 10,
+          take: 10,
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        }),
+      );
+    },
+  );
+
+  it.each([undefined, '', '   '])('omits empty payment search: %s', async (search) => {
+    prisma.payment.count.mockResolvedValue(0);
+    prisma.payment.findMany.mockResolvedValue([]);
+
+    await service.listPayments({ page: 1, limit: 20, search, sort: 'newest' });
+
+    expect(prisma.payment.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ OR: undefined }),
+    });
+  });
+
   it('syncs through PaymentsService and records the resulting state', async () => {
     const before = {
       id: 7,

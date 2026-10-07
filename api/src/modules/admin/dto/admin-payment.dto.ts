@@ -36,7 +36,10 @@ export class ListAdminPaymentsQueryDto {
   @Max(100)
   limit = 20;
 
-  @ApiPropertyOptional({ description: 'Transaction code, provider id, email, or user id' })
+  @ApiPropertyOptional({
+    description: 'Case-insensitive substring search by transaction code, user full name, or email',
+    maxLength: 255,
+  })
   @IsOptional()
   @Transform(trim)
   @IsString()

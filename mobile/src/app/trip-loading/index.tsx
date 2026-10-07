@@ -175,32 +175,25 @@ export default function TripLoadingScreen() {
           // Xóa dọn dẹp bản ghi trip lỗi để không xuất hiện trong danh sách chuyến đi
           tripsApi.deleteTrip(tripId).catch(() => null);
 
-          Alert.alert(
+          toast.error(
+            'Hệ thống AI gặp sự cố kết nối tạm thời. Thông tin bạn vừa nhập đã được giữ lại để bạn kiểm tra và thử lại.',
             'Tạo chuyến đi chưa thành công',
-            'Hệ thống AI gặp sự cố kết nối tạm thời. Toàn bộ thông tin bạn vừa nhập đã được giữ lại để bạn kiểm tra và thử lại ngay.',
-            [
-              {
-                text: 'Quay lại chỉnh sửa',
-                onPress: () => {
-                  const p = paramsRef.current;
-                  router.replace({
-                    pathname: '/(main)/trip' as any,
-                    params: {
-                      view: 'create',
-                      destination: p.destination || destination,
-                      days: p.days || '',
-                      budget: p.budget || '',
-                      numberOfPeople: p.peopleCount || '',
-                      travelCompanion: p.companion || '',
-                      interests: p.interests || '',
-                      startDate: p.startDate || '',
-                      selectedPlaceIds: p.selectedPlaceIds || '',
-                    },
-                  });
-                },
-              },
-            ],
           );
+          const p = paramsRef.current;
+          router.replace({
+            pathname: '/(main)/trip' as any,
+            params: {
+              view: 'create',
+              destination: p.destination || destination,
+              days: p.days || '',
+              budget: p.budget || '',
+              numberOfPeople: p.peopleCount || '',
+              travelCompanion: p.companion || '',
+              interests: p.interests || '',
+              startDate: p.startDate || '',
+              selectedPlaceIds: p.selectedPlaceIds || '',
+            },
+          });
         } else if (pollCount >= maxPolls) {
           if (pollTimer) clearInterval(pollTimer);
           toast.info('Lịch trình đang được xử lý. Đang mở chi tiết chuyến đi...', 'Đang hoàn tất');

@@ -17,18 +17,14 @@ export class AdminPaymentsService {
 
   async listPayments(query: ListAdminPaymentsQueryDto) {
     const search = query.search?.trim();
-    const numericUserId = search && /^\d+$/.test(search) ? Number(search) : undefined;
     const where: Prisma.PaymentWhereInput = {
       status: query.status,
       createdAt: this.dateRange(query.from, query.to),
       OR: search
         ? [
             { transactionCode: { contains: search, mode: 'insensitive' } },
-            { providerPaymentId: { contains: search, mode: 'insensitive' } },
+            { user: { fullName: { contains: search, mode: 'insensitive' } } },
             { user: { email: { contains: search, mode: 'insensitive' } } },
-            ...(numericUserId && Number.isSafeInteger(numericUserId)
-              ? [{ userId: numericUserId }]
-              : []),
           ]
         : undefined,
     };

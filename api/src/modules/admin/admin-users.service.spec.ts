@@ -91,6 +91,25 @@ describe('AdminUsersService', () => {
     expect(result.data[0].stats).toEqual({ tripsCount: 4, reviewsCount: 5, postsCount: 6 });
   });
 
+  it.each(['Nguyễn Văn An', 'USER@example.com'])(
+    'keeps name and email search for %s',
+    async (search) => {
+      prisma.user.count.mockResolvedValue(0);
+      prisma.user.findMany.mockResolvedValue([]);
+
+      await service.listUsers({ page: 1, limit: 20, search, sort: 'newest' });
+
+      const where = {
+        OR: [
+          { email: { contains: search, mode: 'insensitive' } },
+          { fullName: { contains: search, mode: 'insensitive' } },
+        ],
+      };
+      expect(prisma.user.count).toHaveBeenCalledWith({ where });
+      expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+    },
+  );
+
   it('bans a user, revokes refresh tokens, and records the change atomically', async () => {
     prisma.user.findUnique.mockResolvedValue({
       id: 2,

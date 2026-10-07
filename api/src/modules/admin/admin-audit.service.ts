@@ -34,12 +34,21 @@ export class AdminAuditService {
 
   async list(query: ListAuditLogsQueryDto) {
     const createdAt = this.dateRange(query.from, query.to);
+    const search = query.search?.trim();
     const where: Prisma.AdminAuditLogWhereInput = {
       adminId: query.adminId,
       action: query.action,
       targetType: query.targetType,
       targetId: query.targetId,
       createdAt,
+      admin: search
+        ? {
+            OR: [
+              { fullName: { contains: search, mode: 'insensitive' } },
+              { email: { contains: search, mode: 'insensitive' } },
+            ],
+          }
+        : undefined,
     };
     const skip = (query.page - 1) * query.limit;
 

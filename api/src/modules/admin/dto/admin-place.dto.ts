@@ -48,7 +48,10 @@ export class ListAdminPlacesQueryDto {
   @Max(100)
   limit = 20;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description: 'Case-insensitive substring search by place name or address',
+    maxLength: 255,
+  })
   @IsOptional()
   @Transform(trim)
   @IsString()
@@ -132,7 +135,10 @@ export class ListClosureReportsQueryDto {
   @IsEnum(ClosureReportReason)
   reason?: ClosureReportReason;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description: 'Case-insensitive substring search by place name, address, or reporter email',
+    maxLength: 255,
+  })
   @IsOptional()
   @Transform(trim)
   @IsString()
