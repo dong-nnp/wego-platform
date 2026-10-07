@@ -91,6 +91,12 @@ export class StreamTextFilter {
         minIdx = idx;
       }
     }
+    const jsonMatch = str.match(/\{\s*"(?:days|dayPlanOptions|places|title|option|item)/);
+    if (jsonMatch && jsonMatch.index !== undefined) {
+      if (minIdx === -1 || jsonMatch.index < minIdx) {
+        minIdx = jsonMatch.index;
+      }
+    }
     return minIdx;
   }
 

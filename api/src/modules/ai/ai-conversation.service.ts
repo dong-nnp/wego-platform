@@ -336,6 +336,26 @@ QUY TẮC XỬ LÝ GÓP Ý:
 ═══════════════════════════════════════════`;
 }
 
+function stripJsonBlocks(content: string): string {
+  if (!content) return '';
+  let clean = content.replace(/```(?:json)?\s*[\s\S]*?```/g, '').trim();
+  const firstBrace = clean.indexOf('{');
+  const lastBrace = clean.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const jsonSub = clean.substring(firstBrace, lastBrace + 1);
+    if (
+      jsonSub.includes('dayPlanOptions') ||
+      jsonSub.includes('days') ||
+      jsonSub.includes('places') ||
+      jsonSub.includes('optionNumber') ||
+      jsonSub.includes('paceBadge')
+    ) {
+      clean = (clean.substring(0, firstBrace) + clean.substring(lastBrace + 1)).trim();
+    }
+  }
+  return clean;
+}
+
 // ─── Service ────────────────────────────────────────────────────────────────
 
 @Injectable()
@@ -970,13 +990,13 @@ export class AiConversationService {
 
     let cleanContent = groqResponse.content;
     if (parsedItineraryProposal) {
-      cleanContent = cleanContent.replace(/```(?:json)?\s*[\s\S]*?```/g, '').trim();
+      cleanContent = stripJsonBlocks(cleanContent);
       if (!cleanContent) {
         cleanContent =
           'Mình đã tối ưu lại toàn bộ lịch trình chuyến đi theo yêu cầu của bạn. Bạn hãy xem trước đề xuất chi tiết bên dưới và bấm **Áp dụng lịch trình** nếu thấy ưng ý nhé!';
       }
     } else if (processedDayPlanOptions.length > 0) {
-      cleanContent = cleanContent.replace(/```(?:json)?\s*[\s\S]*?```/g, '').trim();
+      cleanContent = stripJsonBlocks(cleanContent);
       if (!cleanContent) {
         cleanContent = `Mình đề xuất ${processedDayPlanOptions.length} phương án lịch trình cho Ngày ${processedDayPlanOptions[0].dayNumber} để bạn lựa chọn:`;
       }
@@ -2162,13 +2182,13 @@ export class AiConversationService {
       .trim();
 
     if (parsedItineraryProposal) {
-      cleanContent = cleanContent.replace(/```(?:json)?\s*[\s\S]*?```/g, '').trim();
+      cleanContent = stripJsonBlocks(cleanContent);
       if (!cleanContent) {
         cleanContent =
           'Mình đã tối ưu lại toàn bộ lịch trình chuyến đi theo yêu cầu của bạn. Bạn hãy xem trước đề xuất chi tiết bên dưới và bấm **Áp dụng lịch trình** nếu thấy ưng ý nhé!';
       }
     } else if (processedDayPlanOptions.length > 0) {
-      cleanContent = cleanContent.replace(/```(?:json)?\s*[\s\S]*?```/g, '').trim();
+      cleanContent = stripJsonBlocks(cleanContent);
       if (!cleanContent) {
         cleanContent = `Mình đề xuất ${processedDayPlanOptions.length} phương án lịch trình cho Ngày ${processedDayPlanOptions[0].dayNumber} để bạn lựa chọn:`;
       }

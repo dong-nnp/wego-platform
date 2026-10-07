@@ -115,9 +115,24 @@ function parseItineraryAndSuggestions(
   const safeContent = content || '';
 
   if (hasDayPlanOptions) {
+    let cleanIntro = safeContent;
+    cleanIntro = cleanIntro.replace(/```(?:json)?\s*[\s\S]*?```/g, '');
+    const firstBrace = cleanIntro.indexOf('{');
+    const lastBrace = cleanIntro.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      const jsonSub = cleanIntro.substring(firstBrace, lastBrace + 1);
+      if (
+        jsonSub.includes('dayPlanOptions') ||
+        jsonSub.includes('days') ||
+        jsonSub.includes('places') ||
+        jsonSub.includes('optionNumber')
+      ) {
+        cleanIntro = (cleanIntro.substring(0, firstBrace) + cleanIntro.substring(lastBrace + 1)).trim();
+      }
+    }
     return {
       itinerary: null,
-      introText: safeContent.trim(),
+      introText: cleanIntro.trim() || 'Dưới đây là một số phương án thay thế, bạn có thể lựa chọn hoặc điều chỉnh thêm:',
       outroText: '',
       suggestions: [],
     };
@@ -158,9 +173,19 @@ function parseItineraryAndSuggestions(
           .replace(/```(?:json)?\s*[\s\S]*?\s*```/g, '')
           .replace(jsonStr, '')
           .trim();
+      } else if (parsed && Array.isArray(parsed.dayPlanOptions)) {
+        remainingText = content
+          .replace(/```(?:json)?\s*[\s\S]*?```/g, '')
+          .replace(jsonStr, '')
+          .trim();
       }
     } catch {
-      // not valid json
+      if (jsonStr.includes('dayPlanOptions') || jsonStr.includes('days')) {
+        remainingText = content
+          .replace(/```(?:json)?\s*[\s\S]*?```/g, '')
+          .replace(jsonStr, '')
+          .trim();
+      }
     }
   }
 
