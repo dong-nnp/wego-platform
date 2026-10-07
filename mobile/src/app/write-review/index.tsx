@@ -6,6 +6,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -217,6 +218,11 @@ export default function WriteReviewScreen() {
 
   const addPhoto = () => {
     if (uploadingPhotos || photos.length >= 6) return;
+
+    if (Platform.OS === 'web') {
+      handlePickImage('library');
+      return;
+    }
 
     Alert.alert(
       'Thêm ảnh trải nghiệm',
