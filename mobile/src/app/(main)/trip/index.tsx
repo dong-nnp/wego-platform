@@ -1,13 +1,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -159,6 +160,65 @@ export default function TripScreen() {
   const [calendarMonthOffset, setCalendarMonthOffset] = useState(0);
   const [peopleCount, setPeopleCount] = useState(2);
   const [budget, setBudget] = useState(10); // 10 Million VNĐ
+  const [sliderWidth, setSliderWidth] = useState(300);
+  const sliderWidthRef = useRef(300);
+  const safeBudget =
+    typeof budget === 'number' && !isNaN(budget) && budget >= 1
+      ? Math.min(30, Math.round(budget))
+      : 10;
+
+  const updateBudgetFromX = useCallback((clientXOrLocationX: number) => {
+    const width = sliderWidthRef.current > 0 ? sliderWidthRef.current : 300;
+    const ratio = Math.max(0, Math.min(1, clientXOrLocationX / width));
+    const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
+    if (!isNaN(val)) {
+      setBudget(val);
+    }
+  }, []);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (evt) => {
+        const ne = evt.nativeEvent as any;
+        const x = typeof ne.locationX === 'number' ? ne.locationX : ne.offsetX;
+        if (typeof x === 'number' && !isNaN(x)) {
+          updateBudgetFromX(x);
+        }
+      },
+      onPanResponderMove: (evt) => {
+        const ne = evt.nativeEvent as any;
+        const x = typeof ne.locationX === 'number' ? ne.locationX : ne.offsetX;
+        if (typeof x === 'number' && !isNaN(x)) {
+          updateBudgetFromX(x);
+        }
+      },
+    }),
+  ).current;
+
+  const handleSliderPress = (e: any) => {
+    let clickX: number | undefined;
+
+    // Hỗ trợ Web: lấy tọa độ chuẩn từ getBoundingClientRect
+    if (Platform.OS === 'web') {
+      const rect = e.currentTarget?.getBoundingClientRect?.();
+      const clientX = e.nativeEvent?.clientX ?? e.clientX;
+      if (rect && typeof clientX === 'number' && !isNaN(clientX)) {
+        clickX = clientX - rect.left;
+      }
+    }
+
+    // Fallback cho native hoặc khi không lấy được rect
+    if (clickX === undefined || isNaN(clickX)) {
+      const ne = e.nativeEvent || {};
+      clickX = typeof ne.locationX === 'number' ? ne.locationX : ne.offsetX;
+    }
+
+    if (typeof clickX === 'number' && !isNaN(clickX)) {
+      updateBudgetFromX(clickX);
+    }
+  };
   const [selectedPlaces, setSelectedPlaces] = useState<SelectedTripPlace[]>([]);
   const [selectedNeeds, setSelectedNeeds] = useState<string[]>([]);
   const [selectedCompanion, setSelectedCompanion] = useState<string>('COUPLE');
@@ -659,7 +719,7 @@ export default function TripScreen() {
         numberOfDays,
         startDate: startDateStr,
         numberOfPeople: peopleCount,
-        budget: budget * 1000000,
+        budget: safeBudget * 1000000,
         travelCompanion: companion,
         transportations: selectedTransports.length > 0 ? selectedTransports : undefined,
         arrivalTime: arrivalTime.trim() || undefined,
@@ -675,7 +735,7 @@ export default function TripScreen() {
           destination,
           peopleCount: peopleCount.toString(),
           days: numberOfDays.toString(),
-          budget: budget.toString(),
+          budget: safeBudget.toString(),
           companion,
           interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : '',
           startDate: startDateStr,
@@ -1505,26 +1565,79 @@ export default function TripScreen() {
           <View style={styles.cardSection}>
             <View style={styles.budgetHeader}>
               <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
-              <Text style={styles.budgetValue}>{budget}tr VNĐ</Text>
+              <Text style={styles.budgetValue}>{safeBudget}tr VNĐ</Text>
             </View>
 
-            <View style={styles.sliderTrackContainer}>
+            <View
+              style={styles.sliderTrackContainer}
+              onLayout={(e) => {
+                const w = e.nativeEvent.layout.width;
+                if (w > 0) {
+                  setSliderWidth(w);
+                  sliderWidthRef.current = w;
+                }
+              }}
+              {...(Platform.OS !== 'web' ? panResponder.panHandlers : {})}
+            >
               <View style={styles.sliderTrack} />
-              <View style={[styles.sliderActiveTrack, { width: `${(budget / 30) * 100}%` }]} />
-              <View style={[styles.sliderThumb, { left: `${(budget / 30) * 100}%` }]} />
-              <Pressable
-                style={StyleSheet.absoluteFill}
-                onPress={(e) => {
-                  const clickX = e.nativeEvent.locationX;
-                  const ratio = clickX / 300;
-                  const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
-                  setBudget(val);
-                }}
-              />
+              <View style={[styles.sliderActiveTrack, { width: `${(safeBudget / 30) * 100}%` }]} />
+              <View style={[styles.sliderThumb, { left: `${(safeBudget / 30) * 100}%` }]} />
+              {Platform.OS === 'web' ? (
+                React.createElement('input', {
+                  type: 'range',
+                  min: 1,
+                  max: 30,
+                  step: 1,
+                  value: safeBudget,
+                  onChange: (e: any) => {
+                    const val = Number(e.target.value);
+                    if (!isNaN(val)) setBudget(val);
+                  },
+                  style: {
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: '100%',
+                    height: '100%',
+                    opacity: 0,
+                    cursor: 'ew-resize',
+                    zIndex: 10,
+                    margin: 0,
+                    padding: 0,
+                  },
+                })
+              ) : (
+                <Pressable style={StyleSheet.absoluteFill} onPress={handleSliderPress} />
+              )}
             </View>
             <View style={styles.sliderLabels}>
               <Text style={styles.sliderLabelText}>TIẾT KIỆM (1tr)</Text>
               <Text style={styles.sliderLabelText}>SANG CHẢNH (30tr+)</Text>
+            </View>
+
+            {/* Quick budget chips */}
+            <View style={styles.budgetChipsContainer}>
+              {[2, 5, 10, 15, 20, 30].map((presetVal) => {
+                const isSelected = safeBudget === presetVal;
+                return (
+                  <Pressable
+                    key={presetVal}
+                    style={[styles.budgetChip, isSelected && styles.budgetChipActive]}
+                    onPress={() => setBudget(presetVal)}
+                  >
+                    <Text
+                      style={[
+                        styles.budgetChipText,
+                        isSelected && styles.budgetChipTextActive,
+                      ]}
+                    >
+                      {presetVal}tr
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
 
@@ -2407,6 +2520,33 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '600',
     color: Colors.blue300,
+  },
+  budgetChipsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  budgetChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  budgetChipActive: {
+    backgroundColor: '#E0F2FE',
+    borderColor: '#0284C7',
+  },
+  budgetChipText: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  budgetChipTextActive: {
+    color: '#0058A8',
+    fontWeight: '700',
   },
 
   footer: {
