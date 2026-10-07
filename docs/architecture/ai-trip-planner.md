@@ -1,4 +1,4 @@
-# Kiến trúc AI Module (v7) — Groq + Google Places, Cascade Engine & Itinerary CRUD
+# Kiến trúc AI Module — Groq + Google Places, Cascade Engine & Itinerary CRUD
 
 Hệ thống lập kế hoạch du lịch tự động kết hợp LLM (Groq) và dữ liệu thực tế (Google Places).
 
@@ -9,19 +9,23 @@ Hệ thống lập kế hoạch du lịch tự động kết hợp LLM (Groq) v�
 | File | Vai trò |
 |------|---------|
 | `ai.controller.ts` | Hai controller: `AiTripsController` (`/ai/trips`) và `AiConversationsController` (`/ai/conversations`) |
-| `ai-trip-planner.service.ts` | Credit atomic deduction, `buildTripDraft` (Prompt A + cache) |
-| `ai-conversation.service.ts` | `sendMessage` — free chat (Prompt D 2-step) và trip-edit (Prompt E 3 nhánh: CLARIFY/SUGGESTION/EDIT, Prompt C, Undo snapshot) |
+| `ai-trip-planner.service.ts` | Credit atomic deduction, `buildTripDraft` (Prompt A + cache), pipeline sinh lịch trình (Prompt B), tra cứu địa điểm song song có kiểm soát |
+| `ai-conversation.service.ts` | `sendMessage` & SSE streaming (`messages/stream`) — free chat (Prompt D 2-step) và trip-edit (Prompt E 3 nhánh: CLARIFY/SUGGESTION/EDIT, Prompt C, Undo snapshot) |
+| `ai-rate-limiter.service.ts` | Quản lý hạn mức request AI (burst limiter, in-flight lock, daily quota) |
 | `ai-cleanup.service.ts` | Cron mỗi 5 phút dọn trip kẹt `GENERATING` quá 3 phút, refund credit |
-| `groq.service.ts` | Wrapper Groq API — retry 429 (max 3 lần, exponential backoff), timeout 60s, model `openai/gpt-oss-120b` (hỗ trợ Automatic Prompt Caching), `jsonCompletion()` parse JSON tự động |
+| `groq.service.ts` | Wrapper Groq API — retry 429 (max 3 lần, exponential backoff), timeout 60s, model mặc định `openai/gpt-oss-120b` (hỗ trợ Automatic Prefix Prompt Caching và In-memory TTL Response Cache), `jsonCompletion()` parse JSON tự động |
 | `utils/itinerary-cascade.util.ts` | Thuật toán dồn giờ tuần tự (Deterministic Time Cascade), kiểm tra tràn ngày (Overflow Check) |
+| `utils/concurrency.util.ts` | Điều phối bất đồng bộ `mapConcurrent(items, limit, fn)` (giới hạn 3 tác vụ song song) và `PipelineTimer` đo đạc thời gian từng giai đoạn |
+| `utils/place-matcher.util.ts` | Thuật toán chuẩn hóa và khớp địa điểm chặt chẽ (whitelist validation, loại bỏ trùng lặp, chống hallucination) |
+| `utils/stream-filter.util.ts` | Bộ lọc SSE stream thời gian thực, ngăn chặn rò rỉ cú pháp JSON thô ra UI chat |
 | `constants/place-cost.config.ts` | Bảng giá quy chuẩn & hàm `estimateCostForType()` ước tính chi phí theo category Google Places & từ khóa tên |
 | `constants/credit-costs.ts` | Bảng chi phí credit cho từng action |
-| `dto/trip-place-crud.dto.ts` | DTOs: `AddTripPlaceDto`, `UpdateTripPlaceDto`, `ReorderTripPlaceDto`, `DismissMealWarningDto` |
-| `dto/` | DTOs: `GenerateTripDto`, `BuildTripDraftDto`, `AddSuggestedPlacesDto`, `CreateTripSuggestionDto`, `UpdateSuggestionStatusDto` |
+| `types/ai-stream.types.ts` | Kiểu dữ liệu và SSE Stream Emitter cho luồng chat realtime |
+| `dto/` | DTOs: `GenerateTripDto`, `BuildTripDraftDto`, `AddSuggestedPlacesDto`, `CreateTripSuggestionDto`, `UpdateSuggestionStatusDto`, `ApplyBatchSuggestionsDto`, `ApplyDayPlanDto`, `ApplyItineraryProposalDto`, `AddTripPlaceDto`, `UpdateTripPlaceDto`, `ReorderTripPlaceDto`, `DismissMealWarningDto` |
 
 ---
 
-## 2. API Endpoints (22 endpoints AI + 1 cron)
+## 2. API Endpoints
 
 Prefix base: `/api/v1`
 
@@ -35,16 +39,20 @@ Prefix base: `/api/v1`
 | PATCH | `/ai/trips/:tripId/confirm-plan` | Chốt kế hoạch DRAFT → PLANNING | owner |
 | POST | `/ai/conversations` | Tạo conversation mới (nhận `title?`, `tripId?` để gắn với chuyến đi) | user |
 | POST | `/ai/conversations/:id/messages` | Gửi message (tự detect free chat hoặc trip-edit qua `tripId`; kiểm tra giới hạn `freeAIEditLimit`) | owner nếu có tripId |
+| POST | `/ai/conversations/:id/messages/stream` | Stream tin nhắn chat AI thời gian thực (SSE) | owner nếu có tripId |
 | GET | `/ai/conversations/:id` | Xem chi tiết & lịch sử chat | user |
 | GET | `/ai/conversations` | Danh sách conversations của user | user |
 | DELETE | `/ai/conversations/:id` | Xóa cuộc trò chuyện (chỉ cho free-chat, chặn xóa conversation gắn tripId) | user |
-| POST | `/ai/conversations/:id/build-trip-draft` | Trích xuất context chat → Form bridge | owner |
+| POST | `/ai/conversations/:id/build-trip-draft` | Trích xuất context chat → Form bridge (có TTL in-memory cache 60s) | owner |
 | POST | `/ai/trips/:tripId/convert-credit-to-edits` | Quy đổi 1 credit tạo chuyến (remainingTrips) thành +5 lượt chỉnh sửa AI | owner |
 | POST | `/ai/trips/:tripId/suggestions` | Thành viên tạo góp ý | member/owner |
 | GET | `/ai/trips/:tripId/suggestions?status=PENDING` | Xem danh sách góp ý | member/owner |
 | DELETE | `/ai/trips/:tripId/suggestions/:id` | Rút lại góp ý (PENDING only) | tác giả suggestion |
 | PATCH | `/ai/trips/:tripId/suggestions/:id/status` | Đánh dấu APPLIED/DISMISSED | owner |
 | POST | `/ai/trips/:tripId/add-suggested-places` | Thêm place từ gợi ý chat vào lịch trình | owner |
+| POST | `/ai/trips/:tripId/apply-batch-suggestions` | Áp dụng hàng loạt đề xuất địa điểm vào lịch trình | owner |
+| POST | `/ai/trips/:tripId/apply-day-plan` | Áp dụng kế hoạch một ngày do AI đề xuất | owner |
+| POST | `/ai/trips/:tripId/apply-itinerary-proposal` | Áp dụng toàn bộ lịch trình AI đề xuất (kèm optimistic OCC baseDayVersion) | owner |
 | POST | `/ai/trips/:tripId/days/:dayId/places` | Thêm địa điểm thủ công vào ngày + cascade dồn giờ | owner |
 | PATCH | `/ai/trips/:tripId/places/reorder` | Đổi thứ tự địa điểm / chuyển ngày (two-phase indexing) + cascade | owner |
 | PATCH | `/ai/trips/:tripId/places/:placeId` | Sửa chi tiết địa điểm (update dayStartTime nếu index 0) + cascade | owner |
@@ -53,12 +61,13 @@ Prefix base: `/api/v1`
 | POST | `/ai/trips/:tripId/messages/:messageId/undo-edit` | Hoàn tác (Undo) lịch trình về snapshot trước khi AI sửa (hoàn lại 1 lượt edit) | owner |
 | — | Cron `cleanupStuckTrips` | Dọn trip kẹt GENERATING > 3 phút (mỗi 5 phút) | — |
 
-### 2.2. Core Trips Module (`/trips`)
+### 2.2. Core Trips & Expenses Module (`/trips`)
 
 | Method | Path | Mô tả | Quyền |
 |--------|------|-------|-------|
-| GET | `/trips` | Lấy danh sách chuyến đi của tôi (lọc theo role ALL/OWNER/MEMBER, status, phân trang, tối ưu N+1 với `_count`) | user |
+| GET | `/trips` | Lấy danh sách chuyến đi của tôi (lọc theo role ALL/OWNER/MEMBER, status, phân trang `page` & `limit`) | user |
 | PATCH | `/trips/:tripId` | Cập nhật thông tin cơ bản chuyến đi (title, dates, budget, visibility, status) | owner |
+| PATCH | `/trips/:tripId/complete` | Đánh dấu hoàn thành chuyến đi (`PLANNING` → `COMPLETED`) | owner |
 | DELETE | `/trips/:tripId` | Xóa vĩnh viễn chuyến đi (transaction all-or-nothing dọn sạch Message, Conversation, Places, Days, Members) | owner |
 | POST | `/trips/:tripId/days` | Thêm một ngày mới vào cuối lịch trình | owner |
 | DELETE | `/trips/:tripId/days/:dayId` | Xóa một ngày và tự động dồn `dayNumber` các ngày sau lên | owner |
@@ -70,6 +79,10 @@ Prefix base: `/api/v1`
 | GET | `/trips/:tripId/members` | Xem danh sách thành viên chuyến đi (Owner + Members) | member/owner |
 | DELETE | `/trips/:tripId/members/:memberId` | Xóa thành viên khỏi chuyến đi | owner |
 | POST | `/trips/:tripId/leave` | Thành viên tự rời khỏi chuyến đi | member |
+| GET | `/trips/:tripId/expenses` | Lấy danh sách chi phí thực tế và tổng kết chi tiêu của chuyến đi | member/owner |
+| POST | `/trips/:tripId/expenses` | Thêm một khoản chi tiêu mới (phân loại: FOOD, TRANSPORT, LODGING...) | member/owner |
+| PATCH | `/trips/:tripId/expenses/:expenseId` | Sửa khoản chi tiêu (chỉ người tạo hoặc owner) | member/owner |
+| DELETE | `/trips/:tripId/expenses/:expenseId` | Xóa khoản chi tiêu (chỉ người tạo hoặc owner) | member/owner |
 
 ### 2.3. Places & Users Utility Extensions
 

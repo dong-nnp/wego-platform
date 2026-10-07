@@ -76,7 +76,7 @@ export class GroqService {
   constructor(private readonly config: ConfigService<AppConfig>) {
     this.apiKey = this.config.get('groq', { infer: true })?.apiKey ?? '';
     this.defaultModel =
-      this.config.get('groq', { infer: true })?.model ?? 'llama-3.3-70b-versatile';
+      this.config.get('groq', { infer: true })?.model ?? 'openai/gpt-oss-120b';
     this.baseUrl =
       this.config.get('groq', { infer: true })?.baseUrl ?? 'https://api.groq.com/openai/v1';
   }

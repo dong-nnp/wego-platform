@@ -23,6 +23,7 @@ import { SmartImage } from '@/components/SmartImage';
 import { router } from '@/lib/navigation';
 import { toast } from '@/components/ui/Toast';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
+import { PlaceDetailSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
 
 const PLACE_TYPE_VIETNAMESE: Record<string, string> = {
@@ -239,12 +240,7 @@ export default function PlaceDetailScreen() {
   };
 
   if (loading) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#0060A9" />
-        <Text style={styles.loadingText}>Đang tải thông tin địa điểm...</Text>
-      </View>
-    );
+    return <PlaceDetailSkeleton />;
   }
 
   if (error || !place) {
@@ -582,16 +578,42 @@ export default function PlaceDetailScreen() {
               <Text style={styles.sectionTitle}>
                 Đánh giá ({place.userRatingsTotal || reviews.length})
               </Text>
-              <Pressable
-                onPress={() =>
-                  router.push({
-                    pathname: '/reviews-list' as any,
-                    params: { googlePlaceId, name: place.name },
-                  })
-                }
-              >
-                <Text style={styles.seeAll}>Xem tất cả</Text>
-              </Pressable>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <Pressable
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/write-review' as any,
+                      params: {
+                        googlePlaceId,
+                        name: place.name,
+                        image: heroPhotoUrl || undefined,
+                        location: place.formattedAddress || undefined,
+                      },
+                    })
+                  }
+                  hitSlop={8}
+                >
+                  <Ionicons name="create-outline" size={14} color="#0060A9" />
+                  <Text style={[styles.seeAll, { color: '#0060A9' }]}>Viết đánh giá</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    router.push({
+                      pathname: '/reviews-list' as any,
+                      params: {
+                        googlePlaceId,
+                        name: place.name,
+                        image: heroPhotoUrl || undefined,
+                        location: place.formattedAddress || undefined,
+                      },
+                    })
+                  }
+                  hitSlop={8}
+                >
+                  <Text style={styles.seeAll}>Xem tất cả</Text>
+                </Pressable>
+              </View>
             </View>
 
             {reviews.length === 0 ? (
@@ -602,7 +624,12 @@ export default function PlaceDetailScreen() {
                   onPress={() =>
                     router.push({
                       pathname: '/write-review' as any,
-                      params: { googlePlaceId, name: place.name },
+                      params: {
+                        googlePlaceId,
+                        name: place.name,
+                        image: heroPhotoUrl || undefined,
+                        location: place.formattedAddress || undefined,
+                      },
                     })
                   }
                 >
@@ -642,6 +669,26 @@ export default function PlaceDetailScreen() {
                   </View>
                 );
               })
+            )}
+
+            {reviews.length > 0 && (
+              <Pressable
+                style={styles.addReviewBottomBtn}
+                onPress={() =>
+                  router.push({
+                    pathname: '/write-review' as any,
+                    params: {
+                      googlePlaceId,
+                      name: place.name,
+                      image: heroPhotoUrl || undefined,
+                      location: place.formattedAddress || undefined,
+                    },
+                  })
+                }
+              >
+                <Ionicons name="create-outline" size={16} color="#0060A9" />
+                <Text style={styles.addReviewBottomBtnText}>Viết đánh giá của bạn</Text>
+              </Pressable>
             )}
           </View>
 
@@ -988,6 +1035,23 @@ const styles = StyleSheet.create({
   },
   writeReviewLinkText: {
     fontSize: FontSize.xs,
+    color: '#0060A9',
+    fontWeight: '700',
+  },
+  addReviewBottomBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: BorderRadius.md,
+    paddingVertical: 10,
+    marginTop: 6,
+  },
+  addReviewBottomBtnText: {
+    fontSize: FontSize.xs + 1,
     color: '#0060A9',
     fontWeight: '700',
   },

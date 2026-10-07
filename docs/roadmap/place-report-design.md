@@ -1,9 +1,10 @@
 # Feature: Place Report System
 
-> **Status**: 🔒 Blocked by Auth  
+> **Status**: 📋 Backlog (Auth đã hoàn thành; Hệ thống hiện tại đang sử dụng endpoint báo sai đơn giản `POST /api/v1/places/:googlePlaceId/report` để trigger refresh cache sớm)  
 > **Priority**: Medium  
-> **Prerequisite**: User authentication + user management  
+> **Prerequisite**: User authentication (Đã xong)  
 > **Created**: 2024-08-30  
+> **Updated**: 2026-10-01  
 
 ## Bối cảnh
 
@@ -12,7 +13,7 @@ Google Maps không phải lúc nào cũng cập nhật kịp trạng thái đị
 WeGo để bổ sung nguồn dữ liệu từ cộng đồng.
 
 Hiện tại `PlacesService` đã có lazy refresh từ Google (stale-while-revalidate,
-30 ngày TTL) nhưng nếu Google cũng sai thì không có cách nào phát hiện.
+30 ngày TTL) và endpoint báo sai nhanh `POST /places/:googlePlaceId/report` (được bảo vệ bằng `JwtAuthGuard`), nhưng nếu muốn hệ thống kiểm duyệt chi tiết theo mô hình cộng đồng (PlaceClosureReport) thì cần mở rộng schema như bên dưới.
 
 ---
 

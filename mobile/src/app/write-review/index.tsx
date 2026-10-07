@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,13 +14,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { placesApi } from '@/features/places/api/places.api';
 import { reviewsApi } from '@/features/reviews/api/reviews.api';
+import { uploadApi, sanitizeMediaFileInput } from '@/features/upload/api/upload.api';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { toast } from '@/components/ui/Toast';
-
-const DEFAULT_THUMB =
-  'https://images.unsplash.com/photo-1544025162-d76694265947?w=120&auto=format&fit=crop';
+import { SmartImage } from '@/components/SmartImage';
 
 const SPENDING_RANGES = [
   { id: 'UNDER_50K', label: '< 50k' },
@@ -38,15 +39,56 @@ export default function WriteReviewScreen() {
   }>();
 
   const googlePlaceId = params.googlePlaceId || params.placeId || '';
-  const restaurantName = params.name || 'Địa điểm du lịch';
-  const restaurantLocation = params.location || 'Việt Nam';
-  const restaurantImage = params.image || DEFAULT_THUMB;
+
+  const [placeInfo, setPlaceInfo] = useState<{
+    name: string;
+    location: string;
+    image: string | null;
+  }>({
+    name: params.name || 'Địa điểm',
+    location: params.location || 'Việt Nam',
+    image: params.image || null,
+  });
 
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [spendingRange, setSpendingRange] = useState<string | null>(null);
   const [photos, setPhotos] = useState<string[]>([]);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (params.name || params.location || params.image) {
+      setPlaceInfo((prev) => ({
+        name: params.name || prev.name,
+        location: params.location || prev.location,
+        image: params.image || prev.image,
+      }));
+    }
+
+    if (googlePlaceId && (!params.image || !params.location)) {
+      placesApi
+        .getPlaceDetail(googlePlaceId)
+        .then((detail) => {
+          const firstPhoto = detail.photos?.[0] as any;
+          const primaryUrl =
+            (detail as any).primaryPhoto?.url ||
+            (detail as any).coverImage ||
+            firstPhoto?.photoUrl ||
+            firstPhoto?.url ||
+            null;
+          const address = detail.formattedAddress || (detail as any).address || '';
+          setPlaceInfo((prev) => ({
+            name: prev.name && prev.name !== 'Địa điểm' ? prev.name : detail.name,
+            location: address || prev.location,
+            image: prev.image || primaryUrl,
+          }));
+        })
+        .catch(() => {
+          // Bỏ qua lỗi fetch place
+        });
+    }
+  }, [googlePlaceId, params.name, params.location, params.image]);
 
   const handleSubmit = async () => {
     if (!googlePlaceId) {
@@ -66,7 +108,13 @@ export default function WriteReviewScreen() {
         spendingRange: spendingRange || undefined,
         photos,
       });
-      router.replace('/review-success' as any);
+      router.replace({
+        pathname: '/review-success' as any,
+        params: {
+          googlePlaceId,
+          placeName: placeInfo.name,
+        },
+      });
     } catch (err: any) {
       toast.error(
         err?.response?.data?.message || 'Không thể gửi đánh giá vào lúc này. Vui lòng thử lại.',
@@ -81,29 +129,130 @@ export default function WriteReviewScreen() {
     setPhotos((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const addPhoto = () => {
-    if (typeof Alert.prompt === 'function') {
-      Alert.prompt('Thêm link ảnh', 'Nhập URL hình ảnh trải nghiệm của bạn:', [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Thêm',
-          onPress: (url?: string) => {
-            if (url && url.startsWith('http') && photos.length < 6) {
-              setPhotos((prev) => [...prev, url.trim()]);
-            }
-          },
-        },
-      ]);
-    } else {
-      toast.info('Tính năng chọn ảnh từ thư viện sẽ được hỗ trợ trên thiết bị thật.', 'Thêm ảnh');
+  const uploadPickedAssets = async (assets: ImagePicker.ImagePickerAsset[]) => {
+    const toUpload = assets.slice(0, 6 - photos.length);
+    if (toUpload.length === 0) return;
+
+    setUploadingPhotos(true);
+    const uploadedUrls: string[] = [];
+    let failCount = 0;
+
+    try {
+      for (const asset of toUpload) {
+        try {
+          const fileInput = sanitizeMediaFileInput(
+            asset.uri,
+            asset.fileName || undefined,
+            asset.mimeType || undefined,
+          );
+          const res = await uploadApi.uploadImage(fileInput, 'REVIEW');
+          if (res?.url) {
+            uploadedUrls.push(res.url);
+          } else {
+            failCount++;
+          }
+        } catch {
+          failCount++;
+        }
+      }
+
+      if (uploadedUrls.length > 0) {
+        setPhotos((prev) => [...prev, ...uploadedUrls].slice(0, 6));
+        if (failCount > 0) {
+          toast.warning(`Đã tải lên ${uploadedUrls.length} ảnh (${failCount} ảnh bị lỗi).`, 'Tải ảnh');
+        } else {
+          toast.success(`Đã thêm ${uploadedUrls.length} ảnh vào đánh giá.`);
+        }
+      } else if (failCount > 0) {
+        toast.error('Không thể tải các ảnh đã chọn lên máy chủ. Vui lòng thử lại.', 'Lỗi tải ảnh');
+      }
+    } finally {
+      setUploadingPhotos(false);
     }
+  };
+
+  const handlePickImage = async (source: 'camera' | 'library') => {
+    const remainingCount = 6 - photos.length;
+    if (remainingCount <= 0) {
+      toast.warning('Bạn chỉ có thể thêm tối đa 6 hình ảnh.', 'Đã đạt giới hạn');
+      return;
+    }
+
+    try {
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          toast.warning('Vui lòng cấp quyền truy cập máy ảnh để chụp ảnh.', 'Chưa cấp quyền');
+          return;
+        }
+
+        const res = await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.8,
+        });
+
+        if (res.canceled || !res.assets?.length) return;
+        await uploadPickedAssets(res.assets);
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          toast.warning('Vui lòng cấp quyền truy cập thư viện ảnh để chọn ảnh.', 'Chưa cấp quyền');
+          return;
+        }
+
+        const res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsMultipleSelection: true,
+          selectionLimit: remainingCount,
+          quality: 0.8,
+        });
+
+        if (res.canceled || !res.assets?.length) return;
+        await uploadPickedAssets(res.assets);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || 'Không thể chọn ảnh từ thiết bị', 'Lỗi chọn ảnh');
+    }
+  };
+
+  const addPhoto = () => {
+    if (uploadingPhotos || photos.length >= 6) return;
+
+    Alert.alert(
+      'Thêm ảnh trải nghiệm',
+      'Chọn phương thức bạn muốn thêm ảnh:',
+      [
+        {
+          text: 'Chụp ảnh mới',
+          onPress: () => handlePickImage('camera'),
+        },
+        {
+          text: 'Chọn từ thư viện ảnh',
+          onPress: () => handlePickImage('library'),
+        },
+        {
+          text: 'Hủy',
+          style: 'cancel',
+        },
+      ],
+      { cancelable: true },
+    );
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right', 'bottom']}>
       {/* Header */}
       <View style={styles.header}>
-        <Pressable style={styles.backBtn} onPress={() => router.back()}>
+        <Pressable
+          style={styles.backBtn}
+          onPress={() => {
+            if (router.canGoBack()) {
+              router.back();
+            } else {
+              router.replace('/(main)/home' as any);
+            }
+          }}
+        >
           <Ionicons name="arrow-back" size={20} color="#1E293B" />
         </Pressable>
         <Text style={styles.headerTitle}>Viết đánh giá</Text>
@@ -113,15 +262,20 @@ export default function WriteReviewScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
         {/* Restaurant/Place Info Card */}
         <View style={styles.restaurantCard}>
-          <Image source={{ uri: restaurantImage }} style={styles.restaurantThumb} />
+          <SmartImage
+            source={placeInfo.image ? { uri: placeInfo.image } : null}
+            destination={placeInfo.location}
+            categoryInfo={{ name: placeInfo.name }}
+            style={styles.restaurantThumb}
+          />
           <View style={styles.restaurantInfo}>
             <Text style={styles.restaurantName} numberOfLines={1}>
-              {restaurantName}
+              {placeInfo.name}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 }}>
               <Ionicons name="location-outline" size={13} color={Colors.textMuted} />
               <Text style={styles.restaurantLocation} numberOfLines={1}>
-                {restaurantLocation}
+                {placeInfo.location}
               </Text>
             </View>
           </View>
@@ -226,10 +380,19 @@ export default function WriteReviewScreen() {
             <Pressable
               style={styles.addPhotoCard}
               onPress={addPhoto}
-              disabled={submitting || photos.length >= 6}
+              disabled={submitting || uploadingPhotos || photos.length >= 6}
             >
-              <Ionicons name="camera-outline" size={24} color="#94A3B8" />
-              <Text style={styles.addPhotoText}>Thêm</Text>
+              {uploadingPhotos ? (
+                <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                  <ActivityIndicator size="small" color="#0060A9" />
+                  <Text style={[styles.addPhotoText, { fontSize: 9, marginTop: 4 }]}>Đang tải...</Text>
+                </View>
+              ) : (
+                <>
+                  <Ionicons name="camera-outline" size={24} color="#94A3B8" />
+                  <Text style={styles.addPhotoText}>Thêm</Text>
+                </>
+              )}
             </Pressable>
 
             {photos.map((photo, idx) => (
@@ -238,7 +401,7 @@ export default function WriteReviewScreen() {
                 <Pressable
                   style={styles.deletePhotoBtn}
                   onPress={() => removePhoto(idx)}
-                  disabled={submitting}
+                  disabled={submitting || uploadingPhotos}
                 >
                   <Ionicons name="close" size={12} color="#FFFFFF" />
                 </Pressable>
@@ -250,8 +413,11 @@ export default function WriteReviewScreen() {
         {/* Submit Button */}
         <View style={styles.footer}>
           <Pressable
-            style={[styles.submitBtn, (rating === 0 || submitting) && styles.submitBtnDisabled]}
-            disabled={rating === 0 || submitting}
+            style={[
+              styles.submitBtn,
+              (rating === 0 || submitting || uploadingPhotos) && styles.submitBtnDisabled,
+            ]}
+            disabled={rating === 0 || submitting || uploadingPhotos}
             onPress={handleSubmit}
           >
             {submitting ? (

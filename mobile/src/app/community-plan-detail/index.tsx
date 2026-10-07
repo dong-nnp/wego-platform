@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -17,7 +18,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
-import BottomNavBar from '@/components/BottomNavBar';
+import { CommunityCardSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import { UserAvatar } from '@/components/UserAvatar';
 import { Colors, FontSize, Spacing } from '@/lib/theme';
 import { communityApi } from '@/features/community/api/community.api';
@@ -26,6 +27,8 @@ import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { toast } from '@/components/ui/Toast';
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
+
+const SAVED_POSTS_STORAGE_KEY = '@saved_community_posts';
 
 export default function CommunityPlanDetailScreen() {
   const params = useLocalSearchParams<{
@@ -40,6 +43,10 @@ export default function CommunityPlanDetailScreen() {
 
   const [postDetail, setPostDetail] = useState<CommunityPostDetail | null>(null);
   const [comments, setComments] = useState<CommentItem[]>([]);
+  const [commentCount, setCommentCount] = useState(0);
+  const [commentPage, setCommentPage] = useState(1);
+  const [hasMoreComments, setHasMoreComments] = useState(false);
+  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
   const [newComment, setNewComment] = useState('');
   const [loading, setLoading] = useState(Boolean(postId));
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -48,17 +55,38 @@ export default function CommunityPlanDetailScreen() {
   const [isSaved, setIsSaved] = useState(false);
   const [cloning, setCloning] = useState(false);
 
+  // Check saved state from AsyncStorage
+  useEffect(() => {
+    if (!postId) return;
+    AsyncStorage.getItem(SAVED_POSTS_STORAGE_KEY)
+      .then((raw) => {
+        if (raw) {
+          try {
+            const list = JSON.parse(raw);
+            if (Array.isArray(list) && list.includes(postId)) {
+              setIsSaved(true);
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, [postId]);
+
   const fetchPostData = useCallback(async () => {
     if (!postId) return;
     try {
       const [detail, commentsRes] = await Promise.all([
         communityApi.getPost(postId),
-        communityApi.listComments(postId),
+        communityApi.listComments(postId, 1, 20),
       ]);
       setPostDetail(detail);
       setIsLiked(detail.isLiked);
       setLikesCountNum(detail.likeCount);
+      const totalComments = detail.commentCount ?? commentsRes.total ?? commentsRes.data?.length ?? 0;
+      setCommentCount(totalComments);
       setComments(commentsRes.data || []);
+      setCommentPage(1);
+      setHasMoreComments((commentsRes.data?.length || 0) < totalComments);
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err));
     } finally {
@@ -97,6 +125,18 @@ export default function CommunityPlanDetailScreen() {
 
   const handleToggleLike = async () => {
     if (!postId) return;
+    if (!user) {
+      Alert.alert(
+        'Yêu cầu đăng nhập',
+        'Vui lòng đăng nhập để bày tỏ cảm xúc với bài viết này.',
+        [
+          { text: 'Hủy', style: 'cancel' },
+          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+        ],
+      );
+      return;
+    }
+
     const nextLiked = !isLiked;
     setIsLiked(nextLiked);
     setLikesCountNum((prev) => (nextLiked ? prev + 1 : Math.max(0, prev - 1)));
@@ -129,6 +169,7 @@ export default function CommunityPlanDetailScreen() {
     try {
       const created = await communityApi.createComment(postId, { content: trimmed });
       setComments((prev) => [created, ...prev]);
+      setCommentCount((prev) => prev + 1);
       setNewComment('');
     } catch (err) {
       toast.error(getFriendlyErrorMessage(err), 'Lỗi gửi bình luận');
@@ -137,19 +178,48 @@ export default function CommunityPlanDetailScreen() {
     }
   };
 
-  const handleSavePlan = () => {
-    setIsSaved((prev) => {
-      const next = !prev;
-      if (next) {
+  const handleLoadMoreComments = async () => {
+    if (!postId || loadingMoreComments || !hasMoreComments) return;
+    setLoadingMoreComments(true);
+    try {
+      const nextPage = commentPage + 1;
+      const res = await communityApi.listComments(postId, nextPage, 20);
+      const newItems = res.data || [];
+      if (newItems.length > 0) {
+        setComments((prev) => [...prev, ...newItems]);
+        setCommentPage(nextPage);
+        const currentTotal = comments.length + newItems.length;
+        setHasMoreComments(currentTotal < (res.total ?? commentCount));
+      } else {
+        setHasMoreComments(false);
+      }
+    } catch {
+      // Ignored
+    } finally {
+      setLoadingMoreComments(false);
+    }
+  };
+
+  const handleSavePlan = async () => {
+    if (!postId) return;
+    const nextSaved = !isSaved;
+    setIsSaved(nextSaved);
+    try {
+      const raw = await AsyncStorage.getItem(SAVED_POSTS_STORAGE_KEY);
+      let list: number[] = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) list = [];
+      if (nextSaved) {
+        if (!list.includes(postId)) list.push(postId);
         toast.success(
           `Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`,
           'Đã lưu bài viết',
         );
       } else {
+        list = list.filter((id) => id !== postId);
         toast.info(`Đã bỏ lưu bài viết "${tourTitle}".`, 'Đã bỏ lưu');
       }
-      return next;
-    });
+      await AsyncStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify(list));
+    } catch {}
   };
 
   const handleCloneTrip = async () => {
@@ -235,11 +305,31 @@ export default function CommunityPlanDetailScreen() {
           contentContainerStyle={styles.scrollContent}
         >
           {loading ? (
-            <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center' }}>
-              <ActivityIndicator size="large" color={Colors.blue600} />
-              <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>
-                Đang tải bài viết...
+            <View style={{ gap: Spacing.md, paddingVertical: Spacing.sm }}>
+              <CommunityCardSkeleton />
+              <CommunityCardSkeleton />
+            </View>
+          ) : !postDetail ? (
+            <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center', paddingHorizontal: Spacing.lg }}>
+              <Ionicons name="document-text-outline" size={48} color={Colors.textMuted} />
+              <Text style={{ marginTop: Spacing.md, fontSize: 16, fontWeight: '700', color: Colors.textPrimary }}>
+                Không tìm thấy bài viết
               </Text>
+              <Text style={{ marginTop: 6, fontSize: 13, color: Colors.textMuted, textAlign: 'center' }}>
+                Bài viết này không tồn tại hoặc đã bị gỡ bỏ.
+              </Text>
+              <Pressable
+                style={{
+                  marginTop: Spacing.lg,
+                  paddingHorizontal: 20,
+                  paddingVertical: 10,
+                  backgroundColor: Colors.blue600,
+                  borderRadius: 10,
+                }}
+                onPress={() => router.back()}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>Quay lại</Text>
+              </Pressable>
             </View>
           ) : (
             <>
@@ -295,7 +385,7 @@ export default function CommunityPlanDetailScreen() {
                   {/* Comments Col */}
                   <View style={styles.statCol}>
                     <Ionicons name="chatbubble-outline" size={20} color="#0066CC" />
-                    <Text style={styles.statText}>{comments.length} Bình luận</Text>
+                    <Text style={styles.statText}>{commentCount} Bình luận</Text>
                   </View>
 
                   <View style={styles.statDivider} />
@@ -453,7 +543,7 @@ export default function CommunityPlanDetailScreen() {
               <View style={styles.commentsSection}>
                 <View style={styles.commentsHeaderRow}>
                   <Ionicons name="chatbubbles-outline" size={20} color="#0066CC" />
-                  <Text style={styles.commentsHeading}>Bình luận ({comments.length})</Text>
+                  <Text style={styles.commentsHeading}>Bình luận ({commentCount})</Text>
                 </View>
 
                 {/* Comment Input */}
@@ -484,22 +574,37 @@ export default function CommunityPlanDetailScreen() {
                     Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ cảm nghĩ!
                   </Text>
                 ) : (
-                  comments.map((comment) => (
-                    <View key={comment.id} style={styles.commentItem}>
-                      <UserAvatar
-                        url={comment.user?.avatarUrl}
-                        name={comment.user?.fullName}
-                        size={32}
-                        style={styles.commentAvatar}
-                      />
-                      <View style={styles.commentBody}>
-                        <Text style={styles.commentAuthor}>
-                          {comment.user?.fullName || 'Người dùng'}
-                        </Text>
-                        <Text style={styles.commentText}>{comment.content}</Text>
+                  <>
+                    {comments.map((comment) => (
+                      <View key={comment.id} style={styles.commentItem}>
+                        <UserAvatar
+                          url={comment.user?.avatarUrl}
+                          name={comment.user?.fullName}
+                          size={32}
+                          style={styles.commentAvatar}
+                        />
+                        <View style={styles.commentBody}>
+                          <Text style={styles.commentAuthor}>
+                            {comment.user?.fullName || 'Người dùng'}
+                          </Text>
+                          <Text style={styles.commentText}>{comment.content}</Text>
+                        </View>
                       </View>
-                    </View>
-                  ))
+                    ))}
+                    {hasMoreComments && (
+                      <Pressable
+                        style={styles.loadMoreCommentsBtn}
+                        onPress={handleLoadMoreComments}
+                        disabled={loadingMoreComments}
+                      >
+                        {loadingMoreComments ? (
+                          <ActivityIndicator size="small" color="#0058A8" />
+                        ) : (
+                          <Text style={styles.loadMoreCommentsText}>Xem thêm bình luận</Text>
+                        )}
+                      </Pressable>
+                    )}
+                  </>
                 )}
               </View>
 
@@ -541,9 +646,6 @@ export default function CommunityPlanDetailScreen() {
           <Ionicons name="share-social-outline" size={20} color="#0058A8" />
         </Pressable>
       </View>
-
-      {/* 8. Bottom Navigation Bar */}
-      <BottomNavBar activeTab="community" />
     </SafeAreaView>
   );
 }
@@ -750,6 +852,19 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
     fontStyle: 'italic',
     paddingVertical: 4,
+  },
+  loadMoreCommentsBtn: {
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+  },
+  loadMoreCommentsText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#0058A8',
   },
   bottomBar: {
     flexDirection: 'row',

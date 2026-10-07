@@ -19,6 +19,7 @@ import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { notificationsApi } from './api/notifications.api';
 import type { NotificationItemResponse } from '@/lib/types/api.types';
 import { notificationFilters, NotificationCategory } from './data';
+import { NotificationListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 
 interface DisplayNotification {
   id: number;
@@ -230,10 +231,7 @@ export function NotificationsScreen() {
         </ScrollView>
 
         {loading ? (
-          <View style={styles.loaderWrap}>
-            <ActivityIndicator size="large" color={Colors.blue600} />
-            <Text style={styles.loaderText}>Đang tải thông báo...</Text>
-          </View>
+          <NotificationListSkeleton count={5} />
         ) : (
           <>
             {today.length > 0 && (

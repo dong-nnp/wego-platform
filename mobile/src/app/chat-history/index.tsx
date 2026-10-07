@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
   ScrollView,
@@ -12,14 +11,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import BottomNavBar from '@/components/BottomNavBar';
-import { WegoLogo } from '@/components/WegoLogo';
-import { UserAvatar } from '@/components/UserAvatar';
 import { aiApi } from '@/features/ai/api/ai.api';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { ConversationSummaryItem } from '@/lib/types/api.types';
 import { toast } from '@/components/ui/Toast';
+import { ChatHistoryListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 
 export default function ChatHistoryScreen() {
   const [conversations, setConversations] = useState<ConversationSummaryItem[]>([]);
@@ -65,14 +62,6 @@ export default function ChatHistoryScreen() {
     }
   };
 
-  const handleBackToChat = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.push('/chat' as any);
-    }
-  };
-
   const handleDeleteConversation = (id: number, title?: string | null) => {
     Alert.alert(
       'Xóa cuộc trò chuyện',
@@ -97,38 +86,36 @@ export default function ChatHistoryScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
-      {/* Top Header giống hệt trang Home */}
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
+      {/* 1. Header chuẩn màn hình con của Trợ lý AI */}
       <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityLabel="Tạo cuộc trò chuyện mới"
-            accessibilityRole="button"
-            onPress={() => router.push('/chat' as any)}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Thông báo"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/notifications' as never)}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Hồ sơ cá nhân"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile' as never)}
-          >
-            <UserAvatar size={34} style={styles.avatar} />
-          </Pressable>
+        <Pressable
+          style={styles.backBtn}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace('/chat' as any))}
+          hitSlop={8}
+          accessibilityLabel="Quay lại"
+          accessibilityRole="button"
+        >
+          <Ionicons name="arrow-back" size={22} color="#0F172A" />
+        </Pressable>
+
+        <View style={styles.headerCenter}>
+          <Text style={styles.headerTitle}>Lịch sử trò chuyện</Text>
+          <Text style={styles.headerSubtitle}>Trợ lý du lịch WeGo AI</Text>
         </View>
+
+        <Pressable
+          accessibilityLabel="Đoạn chat mới"
+          accessibilityRole="button"
+          onPress={() => router.push('/chat' as any)}
+          style={styles.newChatBtn}
+          hitSlop={8}
+        >
+          <Ionicons name="create-outline" size={20} color="#0060A9" />
+        </Pressable>
       </View>
 
-      {/* Main Content Scroll */}
+      {/* 2. Main Content Scroll */}
       <ScrollView
         style={styles.scrollContainer}
         contentContainerStyle={styles.scrollContent}
@@ -150,10 +137,7 @@ export default function ChatHistoryScreen() {
         {/* History List */}
         <View style={styles.historyList}>
           {loading ? (
-            <View style={styles.stateContainer}>
-              <ActivityIndicator size="small" color="#0060A9" />
-              <Text style={styles.stateText}>Đang tải lịch sử...</Text>
-            </View>
+            <ChatHistoryListSkeleton count={4} />
           ) : error ? (
             <View style={styles.stateContainer}>
               <Ionicons name="alert-circle-outline" size={32} color="#EF4444" />
@@ -229,25 +213,6 @@ export default function ChatHistoryScreen() {
           </Pressable>
         </View>
       </ScrollView>
-
-      {/* Nút quay lại trang chat trước đó ở dưới cùng */}
-      <View style={styles.bottomBarContainer}>
-        <Pressable style={styles.backToChatBtn} onPress={handleBackToChat}>
-          <LinearGradient
-            colors={['#004481', '#0060A9', '#0284C7']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.backToChatGradient}
-          >
-            <Ionicons name="arrow-back" size={18} color="#FFFFFF" />
-            <Text style={styles.backToChatText}>Quay lại đoạn chat trước đó</Text>
-            <Ionicons name="chatbubbles" size={18} color="#FFFFFF" />
-          </LinearGradient>
-        </Pressable>
-      </View>
-
-      {/* Bottom Navigation Bar */}
-      <BottomNavBar />
     </SafeAreaView>
   );
 }
@@ -263,29 +228,45 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    backgroundColor: Colors.white,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
-  headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  iconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.inputBg,
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: Colors.separator,
+    borderColor: '#E2E8F0',
   },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: Colors.blue400,
+  headerCenter: {
+    flex: 1,
+    alignItems: 'center',
+    marginHorizontal: Spacing.sm,
+  },
+  headerTitle: {
+    fontSize: FontSize.base,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  headerSubtitle: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: '#64748B',
+    marginTop: 1,
+  },
+  newChatBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
   },
   scrollContainer: {
     flex: 1,
@@ -445,35 +426,5 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '700',
     color: '#0060A9',
-  },
-  bottomBarContainer: {
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
-  },
-  backToChatBtn: {
-    borderRadius: BorderRadius.full,
-    overflow: 'hidden',
-    shadowColor: '#0060A9',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 4,
-  },
-  backToChatGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: Spacing.lg,
-  },
-  backToChatText: {
-    color: '#FFFFFF',
-    fontSize: FontSize.sm,
-    fontWeight: '700',
   },
 });

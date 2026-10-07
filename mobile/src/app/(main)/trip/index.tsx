@@ -27,9 +27,11 @@ import { placesApi } from '@/features/places/api/places.api';
 import { usersApi } from '@/features/profile/api/users.api';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
+import { NotificationBell } from '@/components/NotificationBell';
 import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { TRAVEL_NEEDS, TRAVEL_COMPANIONS, TRANSPORTATION_OPTIONS } from './data';
+import { TripListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 
 function formatDisplayDate(dateStr: string): string {
   try {
@@ -576,7 +578,11 @@ export default function TripScreen() {
   };
 
   const handleSubmitPlan = async () => {
-    const destination = tripName.trim() || selectedPlaces[0]?.name || 'Đà Lạt';
+    const destination = tripName.trim() || selectedPlaces[0]?.name;
+    if (!destination) {
+      toast.warning('Vui lòng nhập tên điểm đến hoặc chọn ít nhất một địa điểm.');
+      return;
+    }
 
     if (!user) {
       Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để tạo chuyến đi bằng AI.', [
@@ -695,14 +701,7 @@ export default function TripScreen() {
           >
             <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Pressable
-            accessibilityLabel="Thông báo"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/notifications' as never)}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
-          </Pressable>
+          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
           <Pressable
             accessibilityLabel="Hồ sơ cá nhân"
             accessibilityRole="button"
@@ -796,12 +795,7 @@ export default function TripScreen() {
           </View>
 
           {loadingTrips ? (
-            <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center' }}>
-              <ActivityIndicator size="large" color={Colors.blue600} />
-              <Text style={{ marginTop: Spacing.md, color: Colors.textMuted }}>
-                Đang tải danh sách chuyến đi...
-              </Text>
-            </View>
+            <TripListSkeleton count={3} />
           ) : tripsError ? (
             <View
               style={{
@@ -982,37 +976,59 @@ export default function TripScreen() {
               }}
             >
               <Text style={styles.pageTitle}>Tạo kế hoạch AI</Text>
-              <Pressable
-                onPress={() => router.push('/pricing' as never)}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  backgroundColor: (user?.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 16,
-                  borderWidth: 1,
-                  borderColor: (user?.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
-                  gap: 4,
-                }}
-              >
-                <Ionicons
-                  name="flash"
-                  size={13}
-                  color={(user?.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626'}
-                />
-                <Text
+              {user ? (
+                <Pressable
+                  onPress={() => router.push('/pricing' as never)}
                   style={{
-                    fontSize: 12,
-                    fontWeight: '700',
-                    color: (user?.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: (user.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: (user.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
+                    gap: 4,
                   }}
                 >
-                  {(user?.remainingTrips ?? 0) > 0
-                    ? `${user?.remainingTrips} lượt AI`
-                    : 'Hết lượt • Nâng gói'}
-                </Text>
-              </Pressable>
+                  <Ionicons
+                    name="flash"
+                    size={13}
+                    color={(user.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626'}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: (user.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626',
+                    }}
+                  >
+                    {(user.remainingTrips ?? 0) > 0
+                      ? `${user.remainingTrips} lượt AI`
+                      : 'Hết lượt • Nâng gói'}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => router.push('/(auth)/login' as never)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#F1F5F9',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: '#CBD5E1',
+                    gap: 4,
+                  }}
+                >
+                  <Ionicons name="log-in-outline" size={13} color="#475569" />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>
+                    Đăng nhập
+                  </Text>
+                </Pressable>
+              )}
             </View>
             <Text style={{ color: Colors.textMuted, fontSize: 13, marginTop: 2 }}>
               Điền nhu cầu để AI tối ưu hóa lịch trình và điểm đến cho bạn

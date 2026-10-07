@@ -2071,23 +2071,54 @@ export class AiConversationService {
     try {
       const tripDest = trip.title ? trip.title.replace(/^Chuyến đi\s*/i, '').trim() : 'Đà Lạt';
       const cardBlockMatches = rawAiContent.matchAll(/:::place-card\s*([\s\S]*?):::/gi);
-      const candidateNames: string[] = [];
+      interface CardCandidateMeta {
+        name: string;
+        dayNumber?: number;
+        meal?: string;
+        time?: string;
+        replaceTarget?: string;
+        description?: string;
+        price?: string;
+      }
+      const candidates: CardCandidateMeta[] = [];
       for (const m of cardBlockMatches) {
         const body = m[1];
         const nameM = body.match(/(?:name|tên|title|quán|địa điểm)\s*:\s*([^\n]+)/i);
         if (nameM) {
           const rawName = nameM[1].trim();
-          if (rawName.length >= 3 && !candidateNames.includes(rawName)) {
-            candidateNames.push(rawName);
+          if (rawName.length >= 3 && !candidates.some((c) => c.name === rawName)) {
+            const dayM = body.match(/(?:day|ngày)\s*:\s*(\d+)/i);
+            const mealM = body.match(/(?:meal|bữa)\s*:\s*([^\n]+)/i);
+            const timeM = body.match(/(?:time|thời gian|giờ)\s*:\s*([^\n]+)/i);
+            const replaceM = body.match(/(?:replace|thay thế|thay cho|thay)\s*:\s*([^\n]+)/i);
+            const descM = body.match(/(?:desc|đặc sắc|lý do|mô tả|description)\s*:\s*([^\n]+)/i);
+            const priceM = body.match(/(?:price|giá|mức giá)\s*:\s*([^\n]+)/i);
+
+            let dayNumber: number | undefined = dayM ? parseInt(dayM[1], 10) : undefined;
+            if (!dayNumber && (timeM || replaceM)) {
+              const combined = `${timeM?.[1] || ''} ${replaceM?.[1] || ''}`;
+              const dMatch = combined.match(/(?:ngày|day)\s*(\d+)/i);
+              if (dMatch) dayNumber = parseInt(dMatch[1], 10);
+            }
+
+            candidates.push({
+              name: rawName,
+              dayNumber,
+              meal: mealM ? mealM[1].trim() : undefined,
+              time: timeM ? timeM[1].trim() : undefined,
+              replaceTarget: replaceM ? replaceM[1].trim() : undefined,
+              description: descM ? descM[1].trim() : undefined,
+              price: priceM ? priceM[1].trim() : undefined,
+            });
           }
         }
       }
 
-      if (candidateNames.length > 0) {
+      if (candidates.length > 0) {
         timer?.start('t_places_lookup');
-        const searchResults = await mapConcurrent(candidateNames, 3, async (name) => {
+        const searchResults = await mapConcurrent(candidates, 3, async (cand) => {
           try {
-            const searchRes = await this.placesService.search(`${name} ${tripDest}`.trim(), 1);
+            const searchRes = await this.placesService.search(`${cand.name} ${tripDest}`.trim(), 1);
             if (searchRes && Array.isArray(searchRes.data) && searchRes.data.length > 0) {
               const top = searchRes.data[0];
               return {
@@ -2096,11 +2127,17 @@ export class AiConversationService {
                 name: top.name,
                 photoUrl: top.primaryPhoto?.url || top.photos?.[0]?.url,
                 formattedAddress: top.formattedAddress,
+                dayNumber: cand.dayNumber,
+                mealType: cand.meal,
+                time: cand.time,
+                replaceTarget: cand.replaceTarget,
+                description: cand.description,
+                price: cand.price,
               };
             }
           } catch (searchErr) {
             this.logger.warn(
-              `[processTripEditAiOutput] Không thể tìm Google Place cho '${name}': ${searchErr}`,
+              `[processTripEditAiOutput] Không thể tìm Google Place cho '${cand.name}': ${searchErr}`,
             );
           }
           return null;
@@ -2118,6 +2155,12 @@ export class AiConversationService {
     }
 
     let cleanContent = rawAiContent.replace(/:::place-card[\s\S]*?:::/gi, '').trim();
+    // Loại bỏ các dòng phân cách ngang trơ trọi (---, ***, ___ ) bị sót lại sau khi gỡ thẻ :::place-card
+    cleanContent = cleanContent
+      .replace(/^[\s\-\*\_]{3,}\s*$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
     if (parsedItineraryProposal) {
       cleanContent = cleanContent.replace(/```(?:json)?\s*[\s\S]*?```/g, '').trim();
       if (!cleanContent) {
@@ -2128,6 +2171,10 @@ export class AiConversationService {
       cleanContent = cleanContent.replace(/```(?:json)?\s*[\s\S]*?```/g, '').trim();
       if (!cleanContent) {
         cleanContent = `Mình đề xuất ${processedDayPlanOptions.length} phương án lịch trình cho Ngày ${processedDayPlanOptions[0].dayNumber} để bạn lựa chọn:`;
+      }
+    } else if (suggestedPlaces.length > 0) {
+      if (!cleanContent) {
+        cleanContent = 'Dưới đây là một số quán ăn đặc sản gợi ý phù hợp cho lịch trình của bạn:';
       }
     }
 

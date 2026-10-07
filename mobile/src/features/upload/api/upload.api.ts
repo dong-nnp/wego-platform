@@ -45,31 +45,36 @@ export function sanitizeMediaFileInput(
 async function buildFormData(file: ImageFileInput): Promise<FormData> {
   const formData = new FormData();
 
-  if (Platform.OS === 'web') {
-    try {
-      // Trên Web: fetch local/blob URI để lấy Blob chuẩn cho browser FormData
-      const res = await fetch(file.uri);
-      const blob = await res.blob();
-      formData.append('file', blob, file.name);
-    } catch {
-      formData.append('file', {
-        uri: file.uri,
-        name: file.name,
-        type: file.type,
-      } as any);
+  try {
+    // Với React Native mới (RN 0.76+ / RN 0.85+ / Expo SDK) và Web:
+    // fetch local URI chuyển thành Blob/File để tuân thủ chuẩn WinterCG FormData,
+    // khắc phục lỗi "Unsupported FormDataPart implementation" trên Android.
+    const res = await fetch(file.uri);
+    const blob = await res.blob();
+
+    if (typeof File !== 'undefined') {
+      try {
+        const fileObj = new File([blob], file.name, {
+          type: file.type || blob.type || 'image/jpeg',
+        });
+        formData.append('file', fileObj);
+        return formData;
+      } catch {
+        // Fallback dùng blob nếu File constructor không hỗ trợ
+      }
     }
-  } else {
-    // Trên React Native (Android / iOS):
-    // Dùng object { uri, name, type } để React Native stream trực tiếp từ bộ nhớ thiết bị.
-    // Tránh fetch blob gây overhead base64 và lỗi TypeError trên RN.
+
+    formData.append('file', blob, file.name);
+    return formData;
+  } catch {
+    // Fallback cho môi trường React Native legacy cũ nếu fetch blob không hỗ trợ
     formData.append('file', {
       uri: file.uri,
       name: file.name,
-      type: file.type,
+      type: file.type || 'image/jpeg',
     } as any);
+    return formData;
   }
-
-  return formData;
 }
 
 export const uploadApi = {

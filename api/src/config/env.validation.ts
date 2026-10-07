@@ -88,10 +88,10 @@ export class EnvironmentVariables {
   @IsOptional()
   SERPER_API_KEY: string = '';
 
-  /** Groq model name — default: llama-3.3-70b-versatile */
+  /** Groq model name — default: openai/gpt-oss-120b */
   @IsString()
   @IsOptional()
-  GROQ_MODEL: string = 'llama-3.3-70b-versatile';
+  GROQ_MODEL: string = 'openai/gpt-oss-120b';
 
   /** Secret used to sign access tokens. Must be a long random string, never a literal in code. */
   @IsString()

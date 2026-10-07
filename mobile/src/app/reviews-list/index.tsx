@@ -60,6 +60,8 @@ export default function ReviewsListScreen() {
     googlePlaceId?: string;
     placeId?: string;
     name?: string;
+    image?: string;
+    location?: string;
     type?: string;
   }>();
 
@@ -164,7 +166,12 @@ export default function ReviewsListScreen() {
             onPress={() =>
               router.push({
                 pathname: '/write-review' as any,
-                params: { googlePlaceId, name: placeName },
+                params: {
+                  googlePlaceId,
+                  name: placeName,
+                  image: params.image || undefined,
+                  location: params.location || undefined,
+                },
               })
             }
           >
@@ -258,7 +265,12 @@ export default function ReviewsListScreen() {
                   onPress={() =>
                     router.push({
                       pathname: '/write-review' as any,
-                      params: { googlePlaceId, name: placeName },
+                      params: {
+                        googlePlaceId,
+                        name: placeName,
+                        image: params.image || undefined,
+                        location: params.location || undefined,
+                      },
                     })
                   }
                 >

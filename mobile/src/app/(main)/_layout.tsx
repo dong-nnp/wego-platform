@@ -101,12 +101,6 @@ export default function MainLayout() {
           ),
         }}
       />
-      <Tabs.Screen
-        name="community/data"
-        options={{
-          href: null,
-        }}
-      />
 
       <Tabs.Screen
         name="profile"

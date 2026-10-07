@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from '@/lib/navigation';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -18,6 +18,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { UserAvatar } from '@/components/UserAvatar';
+import { NotificationBell } from '@/components/NotificationBell';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
@@ -28,6 +29,11 @@ import {
   PLAY_CATEGORIES,
   FOOD_CATEGORIES,
 } from './data';
+import {
+  DiscoveryCardSkeleton,
+  ExperienceCardSkeleton,
+  HomeOverviewSkeleton,
+} from '@/components/ui/SkeletonPlaceholder';
 
 export default function HomeScreen() {
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
@@ -75,12 +81,19 @@ export default function HomeScreen() {
       setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
     } finally {
       setLoadingExp(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    fetchData().finally(() => setLoading(false));
+    fetchData();
   }, [fetchData]);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchData();
+    }, [fetchData]),
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -125,6 +138,7 @@ export default function HomeScreen() {
   };
 
   const goToChat = () => router.push('/chat');
+  const goToSearch = () => router.push('/(main)/search' as never);
 
   const currentCityLabel =
     EXPERIENCE_CITIES.find((c) => c.id === activeExpCity)?.label || 'Toàn quốc';
@@ -227,14 +241,7 @@ export default function HomeScreen() {
           >
             <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
           </Pressable>
-          <Pressable
-            accessibilityLabel="Thông báo"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/notifications' as never)}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="notifications-outline" size={18} color="#1E293B" />
-          </Pressable>
+          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
           <Pressable
             accessibilityLabel="Hồ sơ cá nhân"
             accessibilityRole="button"
@@ -252,7 +259,7 @@ export default function HomeScreen() {
       >
         {/* Search Bar */}
         <View style={styles.searchSection}>
-          <Pressable style={styles.searchBar} onPress={goToChat}>
+          <Pressable style={styles.searchBar} onPress={goToSearch}>
             <Ionicons
               name="search-outline"
               size={18}
@@ -260,9 +267,17 @@ export default function HomeScreen() {
               style={{ marginRight: Spacing.xs }}
             />
             <Text style={styles.searchPlaceholder}>Bạn muốn đi đâu hôm nay?</Text>
-            <View style={styles.aiSparklesBtn}>
+            <Pressable
+              style={styles.aiSparklesBtn}
+              onPress={(e) => {
+                e.stopPropagation();
+                goToChat();
+              }}
+              hitSlop={8}
+              accessibilityLabel="Trợ lý AI WeGo"
+            >
               <Ionicons name="sparkles" size={16} color="#FFFFFF" />
-            </View>
+            </Pressable>
           </Pressable>
         </View>
 
@@ -273,10 +288,7 @@ export default function HomeScreen() {
         ) : null}
 
         {loading ? (
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={Colors.blue600} />
-            <Text style={styles.loadingText}>Đang tải khám phá...</Text>
-          </View>
+          <HomeOverviewSkeleton />
         ) : (
           <>
             {/* Điểm đến đang được quan tâm (Gộp AI Suggestions + Popular Places) */}
@@ -286,9 +298,9 @@ export default function HomeScreen() {
                   <View>
                     <View style={styles.subTitleRow}>
                       <Text style={styles.discoverySubTitle}>XU HƯỚNG DU LỊCH</Text>
-                      {isDiscoveryStale && (
+                      {!isDiscoveryStale && (
                         <View style={styles.staleBadge}>
-                          <Text style={styles.staleText}>Cập nhật gần đây</Text>
+                          <Text style={styles.staleText}>Mới cập nhật</Text>
                         </View>
                       )}
                     </View>
@@ -325,7 +337,17 @@ export default function HomeScreen() {
                 </ScrollView>
 
                 {/* Cards List */}
-                {filteredPlaces.length === 0 ? (
+                {loading && discoveryPlaces.length === 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={styles.horizontalScroll}
+                  >
+                    {[1, 2, 3].map((k) => (
+                      <DiscoveryCardSkeleton key={k} />
+                    ))}
+                  </ScrollView>
+                ) : filteredPlaces.length === 0 ? (
                   <View style={styles.emptyCategoryWrap}>
                     <Text style={styles.emptyText}>
                       Chưa có điểm đến phù hợp trong danh mục này.
@@ -537,17 +559,10 @@ export default function HomeScreen() {
               </ScrollView>
 
               {/* Vertical List of Experience Horizontal Cards */}
-              {loadingExp ? (
+              {loadingExp && experiences.length === 0 ? (
                 <View style={styles.expVerticalList}>
                   {[1, 2, 3].map((k) => (
-                    <View key={k} style={styles.skeletonCard}>
-                      <View style={styles.skeletonThumb} />
-                      <View style={styles.skeletonContent}>
-                        <View style={styles.skeletonLineTitle} />
-                        <View style={styles.skeletonLineSub} />
-                        <View style={styles.skeletonLineMeta} />
-                      </View>
-                    </View>
+                    <ExperienceCardSkeleton key={k} />
                   ))}
                 </View>
               ) : filteredExperiences.length === 0 ? (

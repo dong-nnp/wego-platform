@@ -18,6 +18,7 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { usersApi } from '../api/users.api';
+import { ProfileOverviewSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import type {
   RecentActivityItem,
   TopDestinationResponse,
@@ -151,33 +152,31 @@ export function ProfileOverview() {
         contentContainerStyle={styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => router.push('/(main)/profile/edit' as never)}
-          style={styles.profileHeader}
-        >
-          <View style={styles.avatarWrap}>
-            <UserAvatar url={avatarUri} name={displayName} size={96} style={styles.avatar} />
-            <Image source={profile.verifiedBadge} style={styles.badge} resizeMode="contain" />
-          </View>
-          <Text style={styles.name}>{displayName}</Text>
-          <Text style={styles.bio}>{displayEmail}</Text>
-        </Pressable>
-
         {loading && !profileData ? (
-          <View style={{ paddingVertical: Spacing.xl }}>
-            <ActivityIndicator size="small" color={Colors.blue600} />
-          </View>
+          <ProfileOverviewSkeleton />
         ) : (
-          <View style={styles.statsCard}>
-            {currentStats.map((item, index) => (
-              <View key={item.label} style={[styles.stat, index > 0 && styles.statBorder]}>
-                <Text style={styles.statValue}>{item.value}</Text>
-                <Text style={styles.statLabel}>{item.label}</Text>
+          <>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/(main)/profile/edit' as never)}
+              style={styles.profileHeader}
+            >
+              <View style={styles.avatarWrap}>
+                <UserAvatar url={avatarUri} name={displayName} size={96} style={styles.avatar} />
+                <Image source={profile.verifiedBadge} style={styles.badge} resizeMode="contain" />
               </View>
-            ))}
-          </View>
-        )}
+              <Text style={styles.name}>{displayName}</Text>
+              <Text style={styles.bio}>{displayEmail}</Text>
+            </Pressable>
+
+            <View style={styles.statsCard}>
+              {currentStats.map((item, index) => (
+                <View key={item.label} style={[styles.stat, index > 0 && styles.statBorder]}>
+                  <Text style={styles.statValue}>{item.value}</Text>
+                  <Text style={styles.statLabel}>{item.label}</Text>
+                </View>
+              ))}
+            </View>
 
         <Pressable
           accessibilityRole="button"
@@ -325,6 +324,8 @@ export function ProfileOverview() {
             ))
           )}
         </View>
+        </>
+      )}
       </ScrollView>
     </View>
   );

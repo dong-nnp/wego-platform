@@ -24,7 +24,7 @@ export default function TripLoadingScreen() {
     selectedPlaceIds?: string;
   }>();
 
-  const destination = params.destination || 'Đà Lạt';
+  const destination = params.destination || 'Điểm đến của bạn';
   const tripId = params.tripId ? Number(params.tripId) : undefined;
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
 
