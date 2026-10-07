@@ -3,10 +3,10 @@ import type { Request, Response } from 'express';
 import { Observable, tap } from 'rxjs';
 
 /**
- * Log mỗi request kèm thời gian xử lý.
+ * Logs every request along with its processing time.
  *
- * Đăng ký global trong `main.ts`. Response được trả về nguyên dạng — không bọc
- * envelope, để Swagger mô tả đúng những gì client thực sự nhận được.
+ * Registered globally in `main.ts`. The response is returned as-is — not wrapped
+ * in an envelope — so Swagger accurately describes what the client actually receives.
  */
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {

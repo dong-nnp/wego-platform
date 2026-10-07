@@ -23,7 +23,7 @@ export default tseslint.config(
   },
   {
     rules: {
-      // Nest dùng class rỗng gắn decorator làm marker cho module — không phải code thừa.
+      // Nest uses empty classes with decorators as module markers — not dead code.
       '@typescript-eslint/no-extraneous-class': 'off',
       '@typescript-eslint/no-empty-object-type': 'off',
     },

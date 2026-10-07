@@ -1,6 +1,10 @@
 # mobile — WeGo App
 
-React Native qua Expo SDK 57 + TypeScript + expo-router (file-based routing).
+React Native qua Expo SDK 56 + TypeScript + expo-router (file-based routing).
+
+> **SDK 56 không phải bản mới nhất** (hiện tại là 57) — đây là lựa chọn có chủ ý
+> để hệ sinh thái thư viện ổn định hơn. Hệ quả: cách chạy trên điện thoại thật
+> khác so với mặc định, xem mục [Chạy trên điện thoại thật](#chạy-trên-điện-thoại-thật).
 
 ## Chạy
 
@@ -21,11 +25,6 @@ Rồi chạy:
 npm run dev:mobile      # Metro bundler ở http://localhost:8081
 ```
 
-Rồi quét QR bằng app **Expo Go**, hoặc bấm `a` (Android emulator) / `i` (iOS
-simulator, chỉ trên macOS) / `w` (trình duyệt).
-
-Nếu test trên điện thoại thật, `localhost` sẽ trỏ về chính điện thoại — phải đổi
-`EXPO_PUBLIC_API_URL` trong `mobile/.env` sang IP LAN của máy dev.
 
 ## Cấu trúc
 

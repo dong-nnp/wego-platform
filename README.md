@@ -6,14 +6,14 @@ Monorepo dùng **npm workspaces**. Một repo, một `package-lock.json` ở roo
 | --- | --- | --- | --- |
 | [`api/`](api/) | Backend | NestJS 11 + Prisma + PostgreSQL | 3000 |
 | [`web/`](web/) | Frontend web | Next.js 16 (App Router) + Tailwind v4 | 3001 |
-| [`mobile/`](mobile/) | App di động | Expo SDK 57 + expo-router | 8081 |
+| [`mobile/`](mobile/) | App di động | Expo SDK 56 + expo-router | 8081 |
 
 ## Yêu cầu
 
 - **Node.js >= 20** (repo đang phát triển trên 24 — xem `.nvmrc`)
 - **npm 10+** (dùng npm, không dùng yarn/pnpm — chỉ được có một lockfile)
 - **PostgreSQL** cho api (tuỳ chọn lúc mới bắt đầu, xem phần Database)
-- App **Expo Go** trên điện thoại nếu muốn chạy mobile
+- App **Expo Go phiên bản SDK 56**  
 
 ## Cài đặt lần đầu
 
@@ -28,8 +28,6 @@ npm install
 > **Không** chạy `npm install` bên trong `api/`, `web/` hay `mobile/`. Làm vậy sẽ
 > sinh lockfile con và phá vỡ workspaces. Luôn cài từ root.
 
-Sau đó **tự tạo ba file môi trường** dưới đây. Repo không chứa file env nào —
-kể cả file mẫu — nên phải tạo tay theo đúng nội dung này.
 
 **`api/.env`**
 
@@ -37,7 +35,30 @@ kể cả file mẫu — nên phải tạo tay theo đúng nội dung này.
 NODE_ENV=development
 PORT=3000
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
+DIRECT_URL=postgresql://USER:PASSWORD@localhost:5432/wego?schema=public
 CORS_ORIGIN=*
+JWT_ACCESS_SECRET=<chuỗi random riêng>
+JWT_ACCESS_TOKEN_TTL_SECONDS=900
+REFRESH_TOKEN_TTL_DAYS=30
+PASSWORD_RESET_SECRET=<chuỗi random riêng, tối thiểu 32 ký tự>
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=<smtp username>
+SMTP_PASSWORD=<smtp password>
+SMTP_FROM=no-reply@example.com
+CLOUDINARY_CLOUD_NAME=<cloudinary cloud name>
+CLOUDINARY_API_KEY=<cloudinary api key>
+CLOUDINARY_API_SECRET=<cloudinary api secret>
+CLOUDINARY_UPLOAD_FOLDER=wego
+GOOGLE_PLACES_API_KEY=<google places api key>
+GROQ_API_KEY=<groq api key>
+SERPER_API_KEY=<serper api key>
+GOOGLE_WEB_CLIENT_ID=<google web client id>
+GOOGLE_CLIENT_SECRET=<google client secret>
+PAYOS_CLIENT_ID=<payOS client id>
+PAYOS_API_KEY=<payOS api key>
+PAYOS_CHECKSUM_KEY=<payOS checksum key>
 ```
 
 **`web/.env.local`**

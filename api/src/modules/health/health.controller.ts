@@ -5,8 +5,8 @@ import type { Response } from 'express';
 import { HealthService } from './health.service';
 import type { LivenessResult, ReadinessResult } from './health.service';
 
-// Health nằm ngoài prefix /api/v1 và không gắn version, để hạ tầng
-// (load balancer, Docker healthcheck, uptime monitor) gọi bằng /health cố định.
+// Health sits outside the /api/v1 prefix and isn't versioned, so infrastructure
+// (load balancer, Docker healthcheck, uptime monitor) can call a fixed /health.
 @ApiTags('health')
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
@@ -14,20 +14,22 @@ export class HealthController {
 
   @Get()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Liveness — app còn chạy hay không' })
-  @ApiResponse({ status: 200, description: 'App đang chạy' })
+  @ApiOperation({ summary: 'Liveness — whether the app is still running' })
+  @ApiResponse({ status: 200, description: 'App is running' })
   getLiveness(): LivenessResult {
     return this.healthService.getLiveness();
   }
 
   @Get('ready')
-  @ApiOperation({ summary: 'Readiness — app đã sẵn sàng nhận traffic chưa (có check database)' })
-  @ApiResponse({ status: 200, description: 'Mọi dependency đều sống' })
-  @ApiResponse({ status: 503, description: 'Có dependency chết, ví dụ database' })
+  @ApiOperation({
+    summary: 'Readiness — whether the app is ready to receive traffic (checks database)',
+  })
+  @ApiResponse({ status: 200, description: 'All dependencies are up' })
+  @ApiResponse({ status: 503, description: 'A dependency is down, e.g. database' })
   async getReadiness(@Res({ passthrough: true }) res: Response): Promise<ReadinessResult> {
     const result = await this.healthService.getReadiness();
 
-    // Trả 503 để load balancer / orchestrator biết mà tạm ngừng gửi traffic.
+    // Return 503 so the load balancer / orchestrator knows to stop sending traffic.
     res.status(result.status === 'ok' ? HttpStatus.OK : HttpStatus.SERVICE_UNAVAILABLE);
 
     return result;

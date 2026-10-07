@@ -22,7 +22,7 @@ describe('HealthService', () => {
 
   afterEach(() => jest.resetAllMocks());
 
-  it('liveness luôn ok và không đụng tới database', () => {
+  it('liveness is always ok and never touches the database', () => {
     const result = service.getLiveness();
 
     expect(result.status).toBe('ok');
@@ -30,7 +30,7 @@ describe('HealthService', () => {
     expect(prismaMock.isHealthy).not.toHaveBeenCalled();
   });
 
-  it('readiness ok khi database sống', async () => {
+  it('readiness is ok when the database is up', async () => {
     prismaMock.isHealthy.mockResolvedValue(true);
 
     await expect(service.getReadiness()).resolves.toMatchObject({
@@ -39,7 +39,7 @@ describe('HealthService', () => {
     });
   });
 
-  it('readiness error khi database chết', async () => {
+  it('readiness is error when the database is down', async () => {
     prismaMock.isHealthy.mockResolvedValue(false);
 
     await expect(service.getReadiness()).resolves.toMatchObject({

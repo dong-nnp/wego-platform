@@ -27,7 +27,7 @@ export class HealthService {
     private readonly config: ConfigService,
   ) {}
 
-  /** App có sống không — không phụ thuộc dependency ngoài. */
+  /** Whether the app is alive — no dependency on external services. */
   getLiveness(): LivenessResult {
     return {
       status: 'ok',
@@ -37,7 +37,7 @@ export class HealthService {
     };
   }
 
-  /** App có sẵn sàng nhận traffic không — có kiểm tra database. */
+  /** Whether the app is ready to receive traffic — checks the database. */
   async getReadiness(): Promise<ReadinessResult> {
     const databaseUp = await this.prisma.isHealthy();
 

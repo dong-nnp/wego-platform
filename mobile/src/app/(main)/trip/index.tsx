@@ -1,0 +1,2743 @@
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/navigation';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { WegoLogo } from '@/components/WegoLogo';
+import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { useAuth } from '@/lib/auth-store';
+import { tripsApi } from '@/features/trips/api/trips.api';
+import { toast } from '@/components/ui/Toast';
+import { placesApi } from '@/features/places/api/places.api';
+import { usersApi } from '@/features/profile/api/users.api';
+import { SmartImage } from '@/components/SmartImage';
+import { UserAvatar } from '@/components/UserAvatar';
+import { NotificationBell } from '@/components/NotificationBell';
+import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { TRAVEL_NEEDS, TRAVEL_COMPANIONS, TRANSPORTATION_OPTIONS } from './data';
+import { TripListSkeleton } from '@/components/ui/SkeletonPlaceholder';
+
+function formatDisplayDate(dateStr: string): string {
+  try {
+    const parts = dateStr.split('-');
+    if (parts.length === 3) {
+      const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      const days = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+      const dayName = days[d.getDay()];
+      return `${dayName}, ${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    return dateStr;
+  } catch {
+    return dateStr;
+  }
+}
+
+function getTodayStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function getRelativeDateStr(daysOffset: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function getCalendarMonthTitle(monthOffset: number): string {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() + monthOffset);
+  return `Tháng ${d.getMonth() + 1}, ${d.getFullYear()}`;
+}
+
+function getCalendarDays(
+  monthOffset: number,
+): Array<{ dayNum?: number; dateStr?: string; isToday?: boolean; isPast?: boolean }> {
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+  const d = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  const year = d.getFullYear();
+  const month = d.getMonth();
+
+  const firstDay = (d.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const cells: Array<{ dayNum?: number; dateStr?: string; isToday?: boolean; isPast?: boolean }> =
+    [];
+
+  for (let i = 0; i < firstDay; i++) {
+    cells.push({});
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const isPast = dateStr < todayStr;
+    const isToday = dateStr === todayStr;
+    cells.push({ dayNum: day, dateStr, isToday, isPast });
+  }
+
+  return cells;
+}
+
+export interface SelectedTripPlace {
+  id: string | number;
+  googlePlaceId: string;
+  name: string;
+  image: string;
+  address?: string;
+}
+
+export default function TripScreen() {
+  const { user, updateUser } = useAuth();
+  const params = useLocalSearchParams<{
+    destination?: string;
+    tripName?: string;
+    googlePlaceId?: string;
+    placeCacheId?: string;
+    days?: string;
+    budget?: string;
+    view?: 'my-trips' | 'create';
+    numberOfPeople?: string;
+    travelCompanion?: string;
+    interests?: string;
+    startDate?: string;
+    selectedPlaceIds?: string;
+    suggestedPlaceNames?: string;
+  }>();
+
+  const [viewMode, setViewMode] = useState<'my-trips' | 'create'>('my-trips');
+
+  // --- MY TRIPS STATE ---
+  const [roleFilter, setRoleFilter] = useState<'ALL' | 'OWNER' | 'MEMBER'>('ALL');
+  const [myTrips, setMyTrips] = useState<TripSummaryItem[]>([]);
+  const [loadingTrips, setLoadingTrips] = useState(true);
+  const [refreshingTrips, setRefreshingTrips] = useState(false);
+  const [tripsError, setTripsError] = useState('');
+
+  // --- JOIN TRIP STATE ---
+  const [joinModalVisible, setJoinModalVisible] = useState(false);
+  const [joinInput, setJoinInput] = useState('');
+  const [joiningTrip, setJoiningTrip] = useState(false);
+
+  // --- CREATE TRIP STATE ---
+  const [tripName, setTripName] = useState('');
+  const [numberOfDays, setNumberOfDays] = useState(3);
+  const [startDateStr, setStartDateStr] = useState(getTodayStr());
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [calendarMonthOffset, setCalendarMonthOffset] = useState(0);
+  const [peopleCount, setPeopleCount] = useState(2);
+  const [budget, setBudget] = useState(10); // 10 Million VNĐ
+  const [selectedPlaces, setSelectedPlaces] = useState<SelectedTripPlace[]>([]);
+  const [selectedNeeds, setSelectedNeeds] = useState<string[]>([]);
+  const [selectedCompanion, setSelectedCompanion] = useState<string>('COUPLE');
+  const [selectedTransports, setSelectedTransports] = useState<string[]>(['PLANE']);
+  const [arrivalTime, setArrivalTime] = useState('');
+  const [returnDepartureTime, setReturnDepartureTime] = useState('');
+  const [showAdvancedTimes, setShowAdvancedTimes] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Search Places Modal state
+  const [searchModalVisible, setSearchModalVisible] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<PlaceSearchResultItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+
+  // Pre-fill from navigation params (e.g., from AI Chatbot draft)
+  useEffect(() => {
+    if (
+      params.destination ||
+      params.days ||
+      params.budget ||
+      params.view === 'create' ||
+      params.numberOfPeople ||
+      params.travelCompanion ||
+      params.interests ||
+      params.startDate ||
+      params.selectedPlaceIds ||
+      params.suggestedPlaceNames
+    ) {
+      setViewMode('create');
+      if (params.tripName) {
+        setTripName(params.tripName);
+      } else if (params.destination) {
+        setTripName((prev) => (prev.trim() ? prev : `Chuyến đi ${params.destination}`));
+      }
+      if (params.days && !isNaN(Number(params.days))) {
+        setNumberOfDays(Math.max(1, Math.min(14, Number(params.days))));
+      }
+      if (params.budget && !isNaN(Number(params.budget))) {
+        setBudget(Math.max(1, Number(params.budget)));
+      }
+      if (params.numberOfPeople && !isNaN(Number(params.numberOfPeople))) {
+        setPeopleCount(Math.max(1, Number(params.numberOfPeople)));
+      }
+      if (params.startDate) {
+        setStartDateStr(params.startDate);
+      }
+      if (params.travelCompanion) {
+        const comp = params.travelCompanion.toLowerCase();
+        if (
+          comp.includes('cặp') ||
+          comp.includes('người yêu') ||
+          comp.includes('vợ chồng') ||
+          comp.includes('couple')
+        ) {
+          setSelectedCompanion('COUPLE');
+        } else if (comp.includes('gia đình') || comp.includes('con') || comp.includes('family')) {
+          setSelectedCompanion('FAMILY');
+        } else if (
+          comp.includes('bạn') ||
+          comp.includes('nhóm') ||
+          comp.includes('friends') ||
+          comp.includes('group')
+        ) {
+          setSelectedCompanion('FRIENDS');
+        } else if (comp.includes('một mình') || comp.includes('đơn') || comp.includes('solo')) {
+          setSelectedCompanion('SOLO');
+        }
+      }
+      if (params.interests) {
+        const interList = params.interests.split(',').map((s) => s.trim().toLowerCase());
+        const mappedNeeds: string[] = [];
+        for (const inter of interList) {
+          if (
+            inter.includes('ăn') ||
+            inter.includes('ẩm thực') ||
+            inter.includes('food') ||
+            inter.includes('dining') ||
+            inter.includes('quán')
+          ) {
+            mappedNeeds.push('dining');
+          }
+          if (
+            inter.includes('tham quan') ||
+            inter.includes('ngắm') ||
+            inter.includes('sight') ||
+            inter.includes('danh lam') ||
+            inter.includes('thắng cảnh')
+          ) {
+            mappedNeeds.push('sightseeing');
+          }
+          if (
+            inter.includes('chụp ảnh') ||
+            inter.includes('chụp hình') ||
+            inter.includes('photo') ||
+            inter.includes('check-in') ||
+            inter.includes('sống ảo') ||
+            inter.includes('view đẹp')
+          ) {
+            mappedNeeds.push('photography');
+          }
+          if (
+            inter.includes('thư giãn') ||
+            inter.includes('nghỉ ngơi') ||
+            inter.includes('relax') ||
+            inter.includes('chill') ||
+            inter.includes('yên tĩnh')
+          ) {
+            mappedNeeds.push('relaxation');
+          }
+          if (
+            inter.includes('trải nghiệm') ||
+            inter.includes('chơi') ||
+            inter.includes('explore') ||
+            inter.includes('hoạt động') ||
+            inter.includes('phượt') ||
+            inter.includes('khám phá') ||
+            inter.includes('workshop') ||
+            inter.includes('tour') ||
+            inter.includes('giải trí')
+          ) {
+            mappedNeeds.push('experience');
+          }
+          if (
+            inter.includes('văn hóa') ||
+            inter.includes('lịch sử') ||
+            inter.includes('bảo tàng') ||
+            inter.includes('di tích') ||
+            inter.includes('làng nghề') ||
+            inter.includes('culture')
+          ) {
+            mappedNeeds.push('culture');
+          }
+        }
+        if (mappedNeeds.length > 0) {
+          setSelectedNeeds(Array.from(new Set(mappedNeeds)));
+        }
+      }
+    }
+  }, [
+    params.destination,
+    params.days,
+    params.budget,
+    params.view,
+    params.numberOfPeople,
+    params.travelCompanion,
+    params.interests,
+    params.startDate,
+    params.selectedPlaceIds,
+    params.suggestedPlaceNames,
+  ]);
+
+  // Load pre-selected places from AI draft (by ID or by name)
+  useEffect(() => {
+    let isCancelled = false;
+
+    const loadAiSuggestedPlaces = async () => {
+      const placeIds = params.selectedPlaceIds
+        ? params.selectedPlaceIds
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      if (params.googlePlaceId && !placeIds.includes(params.googlePlaceId)) {
+        placeIds.push(params.googlePlaceId);
+      }
+      if (params.placeCacheId && !placeIds.includes(params.placeCacheId)) {
+        placeIds.push(params.placeCacheId);
+      }
+      const placeNames = params.suggestedPlaceNames
+        ? params.suggestedPlaceNames
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+
+      if (placeIds.length === 0 && placeNames.length === 0) return;
+
+      const loaded: SelectedTripPlace[] = [];
+
+      // 1. Load by Google Place IDs / Place Cache IDs
+      if (placeIds.length > 0) {
+        const idResults = await Promise.allSettled(
+          placeIds.map((pid) => placesApi.getPlaceDetail(pid)),
+        );
+        idResults.forEach((res, idx) => {
+          if (res.status === 'fulfilled' && res.value) {
+            const p = res.value;
+            const primaryPhoto = p.photos?.[0]?.photoUrl || (p as any).primaryPhoto?.url || '';
+            loaded.push({
+              id: p.id || placeIds[idx],
+              googlePlaceId: p.googlePlaceId || placeIds[idx],
+              name: p.name || 'Địa điểm',
+              image: primaryPhoto,
+              address: p.formattedAddress,
+            });
+          }
+        });
+      }
+
+      // 2. Load by search for place names
+      if (placeNames.length > 0) {
+        const existingNames = new Set(loaded.map((p) => p.name.toLowerCase()));
+        for (const name of placeNames) {
+          if (existingNames.has(name.toLowerCase())) continue;
+          try {
+            const searchResults = await placesApi.searchPlaces(name, 1);
+            if (searchResults && searchResults.length > 0) {
+              const p = searchResults[0];
+              const photoUrl = p.primaryPhoto?.url || p.photos?.[0]?.photoUrl || '';
+              loaded.push({
+                id: p.id || p.googlePlaceId,
+                googlePlaceId: p.googlePlaceId,
+                name: p.name,
+                image: photoUrl,
+                address: p.formattedAddress,
+              });
+              existingNames.add(p.name.toLowerCase());
+            }
+          } catch (err) {
+            console.warn('[TripScreen] Could not search place by name:', name, err);
+          }
+        }
+      }
+
+      if (!isCancelled && loaded.length > 0) {
+        setSelectedPlaces((prev) => {
+          const map = new Map<string, SelectedTripPlace>();
+          const nameSet = new Set<string>();
+          prev.forEach((p) => {
+            const key = p.googlePlaceId || String(p.id);
+            map.set(key, p);
+            if (p.name) nameSet.add(p.name.toLowerCase().trim());
+          });
+          loaded.forEach((p) => {
+            const key = p.googlePlaceId || String(p.id);
+            const lowerName = (p.name || '').toLowerCase().trim();
+            if (!map.has(key) && !nameSet.has(lowerName)) {
+              map.set(key, p);
+              if (lowerName) nameSet.add(lowerName);
+            }
+          });
+          return Array.from(map.values());
+        });
+      }
+    };
+
+    loadAiSuggestedPlaces();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    params.selectedPlaceIds,
+    params.suggestedPlaceNames,
+    params.googlePlaceId,
+    params.placeCacheId,
+  ]);
+
+  // Fetch My Trips
+  const fetchTrips = useCallback(async () => {
+    setTripsError('');
+    try {
+      const res = await tripsApi.getMyTrips({ role: roleFilter });
+      setMyTrips(res.data || []);
+    } catch (err) {
+      setTripsError(getFriendlyErrorMessage(err));
+    }
+  }, [roleFilter]);
+
+  useEffect(() => {
+    if (user) {
+      usersApi
+        .getMyProfile()
+        .then((p) => {
+          if (p && typeof p.remainingTrips === 'number') {
+            updateUser({ remainingTrips: p.remainingTrips });
+          }
+        })
+        .catch(() => {});
+    }
+    if (viewMode === 'my-trips') {
+      setLoadingTrips(true);
+      fetchTrips().finally(() => setLoadingTrips(false));
+    }
+  }, [viewMode, fetchTrips, user?.id]);
+
+  const onRefreshTrips = useCallback(async () => {
+    setRefreshingTrips(true);
+    await fetchTrips();
+    setRefreshingTrips(false);
+  }, [fetchTrips]);
+
+  const handleJoinTrip = async () => {
+    const raw = joinInput.trim();
+    if (!raw) {
+      toast.warning('Vui lòng nhập mã mời hoặc dán liên kết mời.');
+      return;
+    }
+    const token = raw.replace(/^.*\/join\//, '').trim();
+    try {
+      setJoiningTrip(true);
+      const res = await tripsApi.acceptInvite(token);
+      setJoinModalVisible(false);
+      setJoinInput('');
+      toast.success(res.message || 'Bạn đã tham gia chuyến đi thành công.');
+      fetchTrips();
+      router.push({
+        pathname: '/trip-plan-detail' as any,
+        params: { tripId: String(res.tripId) },
+      });
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message || err?.message || 'Mã mời không đúng hoặc đã hết hạn.';
+      toast.error(
+        typeof msg === 'string' ? msg : 'Không thể tham gia chuyến đi.',
+        'Không thể tham gia',
+      );
+    } finally {
+      setJoiningTrip(false);
+    }
+  };
+
+  const handleDeleteTrip = (tripId: number, title: string) => {
+    Alert.alert(
+      'Xóa chuyến đi?',
+      `Bạn có chắc chắn muốn xóa chuyến đi "${title}"? Thao tác này không thể hoàn tác.`,
+      [
+        { text: 'Hủy', style: 'cancel' },
+        {
+          text: 'Xác nhận xóa',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await tripsApi.deleteTrip(tripId);
+              setMyTrips((prev) => prev.filter((t) => t.id !== tripId));
+              toast.success('Đã xóa chuyến đi thành công!');
+            } catch (err) {
+              toast.error(getFriendlyErrorMessage(err));
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const removePlace = (id: string | number) => {
+    setSelectedPlaces((prev) => prev.filter((place) => place.id !== id));
+  };
+
+  const handleStepper = (type: 'inc' | 'dec') => {
+    if (type === 'inc') {
+      setPeopleCount((prev) => prev + 1);
+    } else if (type === 'dec' && peopleCount > 1) {
+      setPeopleCount((prev) => prev - 1);
+    }
+  };
+
+  const toggleNeed = (id: string) => {
+    setSelectedNeeds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  };
+
+  const toggleTransport = (id: string) => {
+    setSelectedTransports((prev) =>
+      prev.includes(id)
+        ? prev.length > 1
+          ? prev.filter((item) => item !== id)
+          : prev
+        : [...prev, id],
+    );
+  };
+
+  const handleSearchPlaces = async (queryText: string) => {
+    setSearchQuery(queryText);
+    const trimmed = queryText.trim();
+    if (!trimmed) {
+      setSearchResults([]);
+      return;
+    }
+
+    try {
+      setSearchLoading(true);
+      const results = await placesApi.searchPlaces(trimmed, 15);
+      setSearchResults(results);
+    } catch {
+      setSearchResults([]);
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const handleAddPlace = () => {
+    setSearchModalVisible(true);
+    const dest = tripName.trim() || params.destination || '';
+    if (dest && searchResults.length === 0) {
+      setSearchQuery(dest);
+      handleSearchPlaces(dest);
+    }
+  };
+
+  const handleToggleSelectPlace = (item: PlaceSearchResultItem) => {
+    const isAlreadySelected = selectedPlaces.some(
+      (p) => (p.googlePlaceId && p.googlePlaceId === item.googlePlaceId) || p.name === item.name,
+    );
+
+    if (isAlreadySelected) {
+      setSelectedPlaces((prev) =>
+        prev.filter((p) =>
+          p.googlePlaceId ? p.googlePlaceId !== item.googlePlaceId : p.name !== item.name,
+        ),
+      );
+    } else {
+      if (selectedPlaces.length >= 10) {
+        toast.warning('Bạn chỉ có thể chọn tối đa 10 địa điểm cho lịch trình.', 'Giới hạn');
+        return;
+      }
+      const photoUrl = item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || '';
+
+      setSelectedPlaces((prev) => [
+        ...prev,
+        {
+          id: item.googlePlaceId || String(item.id || Date.now()),
+          googlePlaceId: item.googlePlaceId,
+          name: item.name,
+          image: photoUrl,
+          address: item.formattedAddress,
+        },
+      ]);
+    }
+  };
+
+  const handleSubmitPlan = async () => {
+    const destination = tripName.trim() || selectedPlaces[0]?.name;
+    if (!destination) {
+      toast.warning('Vui lòng nhập tên điểm đến hoặc chọn ít nhất một địa điểm.');
+      return;
+    }
+
+    if (!user) {
+      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để tạo chuyến đi bằng AI.', [
+        { text: 'Hủy', style: 'cancel' },
+        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
+      ]);
+      return;
+    }
+
+    if ((user.remainingTrips ?? 0) <= 0) {
+      Alert.alert(
+        'Hết lượt tạo chuyến đi AI',
+        'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
+        [
+          { text: 'Để sau', style: 'cancel' },
+          { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
+        ],
+      );
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const companionMap: Record<string, string> = {
+        SOLO: 'Đi một mình',
+        COUPLE: 'Cặp đôi',
+        FAMILY: 'Gia đình',
+        FRIENDS: 'Bạn bè',
+      };
+      const companion = companionMap[selectedCompanion] || selectedCompanion || 'Cặp đôi';
+
+      const selectedInterests = selectedNeeds.map((n) => {
+        const item = TRAVEL_NEEDS.find((tn) => tn.id === n);
+        return item ? item.label : n;
+      });
+
+      const selectedPlaceIds = selectedPlaces
+        .map((p) => p.googlePlaceId || (p.id ? String(p.id) : ''))
+        .filter(Boolean) as string[];
+
+      const res = await tripsApi.generateTrip({
+        destination,
+        numberOfDays,
+        startDate: startDateStr,
+        numberOfPeople: peopleCount,
+        budget: budget * 1000000,
+        travelCompanion: companion,
+        transportations: selectedTransports.length > 0 ? selectedTransports : undefined,
+        arrivalTime: arrivalTime.trim() || undefined,
+        returnDepartureTime: returnDepartureTime.trim() || undefined,
+        interests: selectedInterests.length > 0 ? selectedInterests : undefined,
+        selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds : undefined,
+      });
+
+      router.push({
+        pathname: '/trip-loading' as any,
+        params: {
+          tripId: String(res.tripId),
+          destination,
+          peopleCount: peopleCount.toString(),
+          days: numberOfDays.toString(),
+          budget: budget.toString(),
+          companion,
+          interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : '',
+          startDate: startDateStr,
+          selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds.join(',') : '',
+        },
+      });
+    } catch (err) {
+      const msg = getFriendlyErrorMessage(err);
+      if (msg.includes('Không đủ lượt tạo trip') || msg.includes('credit')) {
+        Alert.alert(
+          'Hết lượt tạo chuyến đi AI',
+          'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
+          [
+            { text: 'Để sau', style: 'cancel' },
+            { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
+          ],
+        );
+      } else {
+        toast.error(msg, 'Không thể tạo chuyến đi');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'DRAFT':
+        return { label: 'Bản thảo', bg: '#FEF3C7', color: '#92400E' };
+      case 'PLANNING':
+        return { label: 'Đang lên kế hoạch', bg: '#DBEAFE', color: '#1E40AF' };
+      case 'CONFIRMED':
+        return { label: 'Đã chốt', bg: '#D1FAE5', color: '#065F46' };
+      case 'COMPLETED':
+        return { label: 'Đã hoàn thành', bg: '#DCFCE7', color: '#15803D' };
+      case 'CANCELLED':
+        return { label: 'Đã hủy', bg: '#FEE2E2', color: '#991B1B' };
+      default:
+        return { label: status, bg: '#F1F5F9', color: '#475569' };
+    }
+  };
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      {/* Top Header */}
+      <View style={styles.header}>
+        <WegoLogo variant="blue" size="md" />
+        <View style={styles.headerRight}>
+          <Pressable
+            accessibilityLabel="Trò chuyện AI"
+            accessibilityRole="button"
+            onPress={() => router.push('/chat')}
+            style={styles.iconBtn}
+          >
+            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+          </Pressable>
+          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
+          <Pressable
+            accessibilityLabel="Hồ sơ cá nhân"
+            accessibilityRole="button"
+            onPress={() => router.push('/(main)/profile' as never)}
+          >
+            <UserAvatar size={34} style={styles.avatar} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Top View Mode Switcher: My Trips vs Create Trip */}
+      <View style={styles.modeSwitcher}>
+        <Pressable
+          style={[styles.modeTab, viewMode === 'my-trips' && styles.modeTabActive]}
+          onPress={() => setViewMode('my-trips')}
+        >
+          <Ionicons
+            name="map-outline"
+            size={16}
+            color={viewMode === 'my-trips' ? '#FFFFFF' : '#475569'}
+          />
+          <Text style={[styles.modeTabText, viewMode === 'my-trips' && styles.modeTabTextActive]}>
+            Chuyến đi của tôi
+          </Text>
+        </Pressable>
+
+        <Pressable
+          style={[styles.modeTab, viewMode === 'create' && styles.modeTabActive]}
+          onPress={() => setViewMode('create')}
+        >
+          <Ionicons
+            name="sparkles-outline"
+            size={16}
+            color={viewMode === 'create' ? '#FFFFFF' : '#475569'}
+          />
+          <Text style={[styles.modeTabText, viewMode === 'create' && styles.modeTabTextActive]}>
+            + Tạo chuyến mới
+          </Text>
+        </Pressable>
+      </View>
+
+      {viewMode === 'my-trips' ? (
+        /* ================== VIEW 1: MY TRIPS LIST ================== */
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={
+            <RefreshControl refreshing={refreshingTrips} onRefresh={onRefreshTrips} />
+          }
+        >
+          {/* Role Filter Chips & Join Trip Button */}
+          <View style={styles.roleFilterRow}>
+            <View style={{ flexDirection: 'row', gap: Spacing.xs }}>
+              {(
+                [
+                  { id: 'ALL', label: 'Tất cả' },
+                  { id: 'OWNER', label: 'Tôi tạo' },
+                  { id: 'MEMBER', label: 'Được mời' },
+                ] as const
+              ).map((filter) => (
+                <Pressable
+                  key={filter.id}
+                  style={[
+                    styles.filterChipItem,
+                    roleFilter === filter.id && styles.filterChipItemActive,
+                  ]}
+                  onPress={() => setRoleFilter(filter.id)}
+                >
+                  <Text
+                    style={[
+                      styles.filterChipItemText,
+                      roleFilter === filter.id && styles.filterChipItemTextActive,
+                    ]}
+                  >
+                    {filter.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+
+            <Pressable
+              style={styles.joinTripHeaderBtn}
+              onPress={() => {
+                setJoinInput('');
+                setJoinModalVisible(true);
+              }}
+            >
+              <Ionicons name="key-outline" size={13} color="#0058A8" />
+              <Text style={styles.joinTripHeaderBtnText}>+ Nhập mã mời</Text>
+            </Pressable>
+          </View>
+
+          {loadingTrips ? (
+            <TripListSkeleton count={3} />
+          ) : tripsError ? (
+            <View
+              style={{
+                paddingVertical: Spacing.xxl,
+                alignItems: 'center',
+                paddingHorizontal: Spacing.lg,
+              }}
+            >
+              <Ionicons name="alert-circle-outline" size={40} color={Colors.error} />
+              <Text style={{ marginTop: Spacing.sm, color: Colors.error, textAlign: 'center' }}>
+                {tripsError}
+              </Text>
+              <Pressable
+                style={{
+                  marginTop: Spacing.md,
+                  paddingVertical: 8,
+                  paddingHorizontal: 16,
+                  backgroundColor: Colors.blue600,
+                  borderRadius: 8,
+                }}
+                onPress={fetchTrips}
+              >
+                <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Thử lại</Text>
+              </Pressable>
+            </View>
+          ) : myTrips.length === 0 ? (
+            <View
+              style={{
+                paddingVertical: Spacing.xxl * 1.5,
+                alignItems: 'center',
+                paddingHorizontal: Spacing.xl,
+              }}
+            >
+              <Ionicons name="compass-outline" size={54} color="#CBD5E1" />
+              <Text
+                style={{
+                  marginTop: Spacing.md,
+                  fontSize: 17,
+                  fontWeight: '700',
+                  color: Colors.textPrimary,
+                }}
+              >
+                {roleFilter === 'MEMBER'
+                  ? 'Bạn chưa tham gia chuyến đi nào cùng bạn bè.'
+                  : 'Bạn chưa có chuyến đi nào.'}
+              </Text>
+              <Text
+                style={{
+                  marginTop: 6,
+                  color: Colors.textMuted,
+                  textAlign: 'center',
+                  lineHeight: 20,
+                }}
+              >
+                Hãy để AI giúp bạn lên kế hoạch chuyến đi hoàn hảo chỉ trong vài giây!
+              </Text>
+              <Pressable
+                style={[styles.submitBtn, { marginTop: Spacing.xl, width: 220 }]}
+                onPress={() => setViewMode('create')}
+              >
+                <Text style={styles.submitBtnText}>+ Tạo chuyến đi mới</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.md, marginTop: Spacing.sm }}>
+              {myTrips.map((trip) => {
+                const statusBadge = getStatusBadge(trip.status);
+
+                return (
+                  <Pressable
+                    key={trip.id}
+                    style={styles.tripCard}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/trip-plan-detail',
+                        params: { id: String(trip.id) },
+                      })
+                    }
+                  >
+                    <SmartImage
+                      source={trip.coverPhoto ? { uri: trip.coverPhoto } : null}
+                      isTripCover={true}
+                      destination={(trip as any).destination || trip.title}
+                      style={styles.tripCardImage}
+                      resizeMode="cover"
+                      showIllustrationBadge={true}
+                      badgePosition="top-left"
+                    />
+
+                    <View style={styles.tripCardBody}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                        }}
+                      >
+                        <View style={[styles.badgePill, { backgroundColor: statusBadge.bg }]}>
+                          <Text style={[styles.badgePillText, { color: statusBadge.color }]}>
+                            {statusBadge.label}
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.badgePill,
+                            { backgroundColor: trip.isOwner ? '#EFF6FF' : '#F1F5F9' },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.badgePillText,
+                              { color: trip.isOwner ? '#1D4ED8' : '#475569' },
+                            ]}
+                          >
+                            {trip.isOwner ? 'Chủ chuyến đi' : 'Thành viên'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.tripCardTitle} numberOfLines={1}>
+                        {trip.title}
+                      </Text>
+
+                      <View style={styles.tripCardMetaRow}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons name="calendar-outline" size={13} color="#64748B" />
+                          <Text style={styles.tripCardMetaText}>{trip.totalDays} ngày</Text>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Text style={styles.tripCardMetaText}>{trip.totalPlaces} địa điểm</Text>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Ionicons name="people-outline" size={13} color="#64748B" />
+                          <Text style={styles.tripCardMetaText}>{trip.memberCount} thành viên</Text>
+                        </View>
+                      </View>
+
+                      {trip.isOwner && (
+                        <View style={styles.tripCardFooter}>
+                          <Pressable
+                            style={styles.deleteTripBtn}
+                            hitSlop={8}
+                            onPress={() => handleDeleteTrip(trip.id, trip.title)}
+                          >
+                            <Ionicons name="trash-outline" size={15} color="#EF4444" />
+                            <Text style={{ fontSize: 12, color: '#EF4444', fontWeight: '600' }}>
+                              Xóa chuyến đi
+                            </Text>
+                          </Pressable>
+                        </View>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          <View style={{ height: Spacing.xl }} />
+        </ScrollView>
+      ) : (
+        /* ================== VIEW 2: CREATE TRIP FORM ================== */
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+        >
+          {/* Page Title & Credit Badge */}
+          <View style={styles.titleSection}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Text style={styles.pageTitle}>Tạo kế hoạch AI</Text>
+              {user ? (
+                <Pressable
+                  onPress={() => router.push('/pricing' as never)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: (user.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: (user.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
+                    gap: 4,
+                  }}
+                >
+                  <Ionicons
+                    name="flash"
+                    size={13}
+                    color={(user.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626'}
+                  />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '700',
+                      color: (user.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626',
+                    }}
+                  >
+                    {(user.remainingTrips ?? 0) > 0
+                      ? `${user.remainingTrips} lượt AI`
+                      : 'Hết lượt • Nâng gói'}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => router.push('/(auth)/login' as never)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    backgroundColor: '#F1F5F9',
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: '#CBD5E1',
+                    gap: 4,
+                  }}
+                >
+                  <Ionicons name="log-in-outline" size={13} color="#475569" />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>
+                    Đăng nhập
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+            <Text style={{ color: Colors.textMuted, fontSize: 13, marginTop: 2 }}>
+              Điền nhu cầu để AI tối ưu hóa lịch trình và điểm đến cho bạn
+            </Text>
+          </View>
+
+          {/* Out of Credits Alert Banner */}
+          {user && (user.remainingTrips ?? 0) <= 0 && (
+            <Pressable
+              onPress={() => router.push('/pricing' as never)}
+              style={{
+                marginHorizontal: Spacing.lg,
+                marginBottom: Spacing.md,
+                backgroundColor: '#FFFBEB',
+                borderRadius: 12,
+                padding: Spacing.md,
+                borderWidth: 1,
+                borderColor: '#FDE68A',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <Ionicons name="information-circle" size={24} color="#D97706" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>
+                  Bạn đã sử dụng hết lượt tạo chuyến đi AI
+                </Text>
+                <Text style={{ fontSize: 12, color: '#B45309', marginTop: 2 }}>
+                  Nhấn vào đây để xem các gói dịch vụ và mua thêm lượt tạo.
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#D97706" />
+            </Pressable>
+          )}
+
+          {/* Basic Info Form */}
+          <View style={styles.section}>
+            <View style={styles.formGroup}>
+              <Text style={styles.label}>Điểm đến hoặc Tên chuyến đi</Text>
+              <TextInput
+                style={styles.input}
+                value={tripName}
+                onChangeText={setTripName}
+                placeholder="Ví dụ: Đà Lạt, Phú Quốc, Hạ Long..."
+                placeholderTextColor={Colors.blue200}
+              />
+            </View>
+
+            <View style={styles.row}>
+              <View style={[styles.formGroup, { flex: 1.3 }]}>
+                <Text style={styles.label}>Số ngày đi ({numberOfDays} ngày)</Text>
+                <View style={styles.stepperContainer}>
+                  <Pressable
+                    onPress={() => setNumberOfDays((d) => Math.max(1, d - 1))}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>-</Text>
+                  </Pressable>
+                  <View style={styles.stepperValueContainer}>
+                    <Ionicons
+                      name="calendar-outline"
+                      size={15}
+                      color="#1E293B"
+                      style={{ marginRight: 4 }}
+                    />
+                    <Text style={styles.stepperValue}>{numberOfDays} ngày</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setNumberOfDays((d) => Math.min(10, d + 1))}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <View style={[styles.formGroup, { flex: 1 }]}>
+                <Text style={styles.label}>Số người ({peopleCount})</Text>
+                <View style={styles.stepperContainer}>
+                  <Pressable
+                    onPress={() => handleStepper('dec')}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>-</Text>
+                  </Pressable>
+                  <View style={styles.stepperValueContainer}>
+                    <Ionicons
+                      name="people-outline"
+                      size={15}
+                      color="#1E293B"
+                      style={{ marginRight: 4 }}
+                    />
+                    <Text style={styles.stepperValue}>{peopleCount}</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => handleStepper('inc')}
+                    style={styles.stepperBtn}
+                    hitSlop={6}
+                  >
+                    <Text style={styles.stepperBtnText}>+</Text>
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+
+            {/* Ngày khởi hành */}
+            <View style={[styles.formGroup, { marginTop: 12 }]}>
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 4,
+                }}
+              >
+                <Text style={styles.label}>Ngày khởi hành</Text>
+                <Text style={{ fontSize: 11, color: '#0052B4', fontWeight: '600' }}>
+                  {formatDisplayDate(startDateStr)}
+                </Text>
+              </View>
+
+              <View style={styles.quickDateRow}>
+                {[
+                  { label: 'Hôm nay', offset: 0 },
+                  { label: 'Ngày mai', offset: 1 },
+                  { label: 'Cuối tuần', isWeekend: true },
+                  { label: 'Tuần sau', offset: 7 },
+                ].map((item, idx) => {
+                  let targetStr = '';
+                  if (item.isWeekend) {
+                    const d = new Date();
+                    const day = d.getDay();
+                    const diff = day === 6 ? 7 : 6 - day;
+                    d.setDate(d.getDate() + diff);
+                    targetStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                  } else {
+                    targetStr = getRelativeDateStr(item.offset || 0);
+                  }
+                  const isActive = startDateStr === targetStr;
+                  return (
+                    <Pressable
+                      key={idx}
+                      style={[styles.quickDateChip, isActive && styles.quickDateChipActive]}
+                      onPress={() => setStartDateStr(targetStr)}
+                    >
+                      <Text
+                        style={[
+                          styles.quickDateChipText,
+                          isActive && styles.quickDateChipTextActive,
+                        ]}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable
+                  style={[styles.quickDateChip, styles.customDateBtn]}
+                  onPress={() => setShowDatePicker(true)}
+                >
+                  <Ionicons name="calendar-outline" size={12} color="#0052B4" />
+                  <Text style={[styles.quickDateChipText, { color: '#0052B4' }]}>Chọn ngày</Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          {/* Selected Places */}
+          <View style={styles.section}>
+            <View style={styles.selectedHeader}>
+              <Text style={styles.sectionTitle}>Địa điểm gợi ý</Text>
+              <Pressable style={styles.addBtn} onPress={handleAddPlace} hitSlop={6}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons name="add-circle-outline" size={16} color={Colors.blue500} />
+                  <Text style={styles.addBtnText}>Thêm mới</Text>
+                </View>
+              </Pressable>
+            </View>
+
+            {selectedPlaces.length === 0 ? (
+              <Pressable style={styles.emptyPlacesCard} onPress={handleAddPlace}>
+                <View style={styles.emptyPlacesIconWrap}>
+                  <Ionicons name="location-outline" size={20} color="#0052B4" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.emptyPlacesTitle}>Chưa có địa điểm ưu tiên</Text>
+                  <Text style={styles.emptyPlacesSubtitle}>
+                    {'Nhấn "Thêm mới" để tìm và gắn địa điểm chắc chắn có trong lịch trình'}
+                  </Text>
+                </View>
+                <Ionicons name="add-circle" size={22} color="#0052B4" />
+              </Pressable>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.placesScroll}
+                contentContainerStyle={styles.placesContainer}
+              >
+                {selectedPlaces.map((place) => (
+                  <View key={place.id} style={styles.placeCard}>
+                    <SmartImage
+                      source={place.image ? { uri: place.image } : null}
+                      categoryInfo={{ name: place.name }}
+                      style={styles.placeImage}
+                      resizeMode="cover"
+                      showIllustrationBadge={true}
+                      badgePosition="top-left"
+                    />
+                    <Pressable
+                      onPress={() => removePlace(place.id)}
+                      style={styles.deleteBtn}
+                      hitSlop={6}
+                    >
+                      <Ionicons name="close" size={13} color="#FFFFFF" />
+                    </Pressable>
+                    <Text style={styles.placeName} numberOfLines={1}>
+                      {place.name}
+                    </Text>
+                  </View>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* 1. Bạn muốn ưu tiên điều gì? */}
+          <View style={styles.cardSection}>
+            <View style={{ marginBottom: Spacing.sm }}>
+              <Text style={styles.cardSectionTitle}>Bạn muốn ưu tiên điều gì?</Text>
+              <Text style={styles.cardSectionSubtitle}>
+                Chọn một hoặc nhiều mục (để trống nếu muốn lịch trình cân bằng)
+              </Text>
+            </View>
+            <View style={styles.needsGrid}>
+              {TRAVEL_NEEDS.map((need) => {
+                const checked = selectedNeeds.includes(need.id);
+                return (
+                  <Pressable
+                    key={need.id}
+                    style={[styles.needCard, checked && styles.needCardChecked]}
+                    onPress={() => toggleNeed(need.id)}
+                  >
+                    <View style={styles.needCardLeft}>
+                      <View style={[styles.needIconWrap, checked && styles.needIconWrapChecked]}>
+                        <Ionicons
+                          name={need.icon}
+                          size={17}
+                          color={checked ? '#0066CC' : '#64748B'}
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[styles.needCardText, checked && styles.needCardTextChecked]}
+                          numberOfLines={1}
+                        >
+                          {need.label}
+                        </Text>
+                        {need.sublabel ? (
+                          <Text
+                            style={[
+                              styles.needCardSubtext,
+                              checked && styles.needCardSubtextChecked,
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {need.sublabel}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+
+                    <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
+                      {checked && <Ionicons name="checkmark" size={12} color="#FFFFFF" />}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 2. Đối tượng đồng hành */}
+          <View style={styles.cardSection}>
+            <Text style={styles.cardSectionTitle}>Đối tượng đồng hành</Text>
+            <View style={styles.stylesWrap}>
+              {TRAVEL_COMPANIONS.map((item) => {
+                const selected = selectedCompanion === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    style={[styles.styleChip, selected && styles.styleChipSelected]}
+                    onPress={() => setSelectedCompanion(item.id)}
+                  >
+                    <Ionicons
+                      name={item.icon}
+                      size={15}
+                      color={selected ? '#FFFFFF' : '#475569'}
+                      style={{ marginRight: 5 }}
+                    />
+                    <Text style={[styles.styleChipText, selected && styles.styleChipTextSelected]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 2b. Phương tiện di chuyển */}
+          <View style={styles.cardSection}>
+            <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
+            <View style={styles.stylesWrap}>
+              {TRANSPORTATION_OPTIONS.map((item) => {
+                const selected = selectedTransports.includes(item.id);
+                return (
+                  <Pressable
+                    key={item.id}
+                    style={[styles.styleChip, selected && styles.styleChipSelected]}
+                    onPress={() => toggleTransport(item.id)}
+                  >
+                    <Ionicons
+                      name={item.icon}
+                      size={15}
+                      color={selected ? '#FFFFFF' : '#475569'}
+                      style={{ marginRight: 5 }}
+                    />
+                    <Text style={[styles.styleChipText, selected && styles.styleChipTextSelected]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+
+          {/* 2c. Giờ đến & Giờ về (Tùy chọn nâng cao) */}
+          <View style={styles.cardSection}>
+            <Pressable
+              style={styles.advancedHeader}
+              onPress={() => setShowAdvancedTimes((prev) => !prev)}
+            >
+              <View style={{ flex: 1 }}>
+                <View style={styles.advancedTitleRow}>
+                  <Ionicons name="time" size={17} color="#0052B4" />
+                  <Text style={styles.cardSectionTitle}>Khung giờ di chuyển (Tùy chọn)</Text>
+                </View>
+                <Text style={styles.advancedSubtitle}>
+                  {arrivalTime || returnDepartureTime
+                    ? `Đến: ${arrivalTime || 'Linh hoạt'} • Về: ${returnDepartureTime || 'Linh hoạt'}`
+                    : 'Căn chỉnh giờ đến & về để AI xếp lịch tối ưu'}
+                </Text>
+              </View>
+              <Ionicons
+                name={showAdvancedTimes ? 'chevron-up' : 'chevron-down'}
+                size={18}
+                color="#64748B"
+              />
+            </Pressable>
+
+            {showAdvancedTimes && (
+              <View style={styles.advancedTimeContent}>
+                <View style={styles.timeInputsRow}>
+                  <View style={styles.timeCol}>
+                    <Text style={styles.timeLabel}>Giờ đến (Ngày 1)</Text>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={arrivalTime}
+                      onChangeText={setArrivalTime}
+                      placeholder="VD: 10:30"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <View style={styles.quickTimeRow}>
+                      {['08:00', '10:30', '13:00'].map((t) => (
+                        <Pressable
+                          key={t}
+                          style={[
+                            styles.quickTimeChip,
+                            arrivalTime === t && styles.quickTimeChipActive,
+                          ]}
+                          onPress={() => setArrivalTime(arrivalTime === t ? '' : t)}
+                        >
+                          <Text
+                            style={[
+                              styles.quickTimeText,
+                              arrivalTime === t && styles.quickTimeTextActive,
+                            ]}
+                          >
+                            {t}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+
+                  <View style={styles.timeCol}>
+                    <Text style={styles.timeLabel}>Giờ về (Ngày cuối)</Text>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={returnDepartureTime}
+                      onChangeText={setReturnDepartureTime}
+                      placeholder="VD: 16:00"
+                      placeholderTextColor="#94A3B8"
+                    />
+                    <View style={styles.quickTimeRow}>
+                      {['14:00', '16:00', '19:00'].map((t) => (
+                        <Pressable
+                          key={t}
+                          style={[
+                            styles.quickTimeChip,
+                            returnDepartureTime === t && styles.quickTimeChipActive,
+                          ]}
+                          onPress={() => setReturnDepartureTime(returnDepartureTime === t ? '' : t)}
+                        >
+                          <Text
+                            style={[
+                              styles.quickTimeText,
+                              returnDepartureTime === t && styles.quickTimeTextActive,
+                            ]}
+                          >
+                            {t}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                  </View>
+                </View>
+                <Text style={styles.timeHint}>
+                  ⚡ AI sẽ tự động bỏ bữa ăn nếu bạn đến muộn và kết thúc ngày cuối sớm hơn giờ về.
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {/* 3. Ngân sách dự kiến */}
+          <View style={styles.cardSection}>
+            <View style={styles.budgetHeader}>
+              <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
+              <Text style={styles.budgetValue}>{budget}tr VNĐ</Text>
+            </View>
+
+            <View style={styles.sliderTrackContainer}>
+              <View style={styles.sliderTrack} />
+              <View style={[styles.sliderActiveTrack, { width: `${(budget / 30) * 100}%` }]} />
+              <View style={[styles.sliderThumb, { left: `${(budget / 30) * 100}%` }]} />
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={(e) => {
+                  const clickX = e.nativeEvent.locationX;
+                  const ratio = clickX / 300;
+                  const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
+                  setBudget(val);
+                }}
+              />
+            </View>
+            <View style={styles.sliderLabels}>
+              <Text style={styles.sliderLabelText}>TIẾT KIỆM (1tr)</Text>
+              <Text style={styles.sliderLabelText}>SANG CHẢNH (30tr+)</Text>
+            </View>
+          </View>
+
+          {/* Submit button */}
+          <View style={styles.footer}>
+            <Pressable
+              style={[styles.submitBtn, isSubmitting && { opacity: 0.7 }]}
+              disabled={isSubmitting}
+              onPress={handleSubmitPlan}
+            >
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={styles.submitBtnText}>Khởi tạo lịch trình AI</Text>
+                  <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+                </View>
+              )}
+            </Pressable>
+          </View>
+
+          <View style={{ height: Spacing.xl }} />
+        </ScrollView>
+      )}
+
+      {/* Search Places Modal */}
+      <Modal
+        visible={searchModalVisible}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => setSearchModalVisible(false)}
+      >
+        <SafeAreaView style={styles.searchModalSafe}>
+          <View style={styles.searchModalHeader}>
+            <View style={styles.searchModalTitleRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.searchModalTitle}>Thêm địa điểm vào lịch trình</Text>
+                <Text style={styles.searchModalSubtitle}>
+                  Địa điểm được chọn chắc chắn sẽ xuất hiện trong chuyến đi
+                </Text>
+              </View>
+              <Pressable
+                style={styles.searchModalCloseBtn}
+                onPress={() => setSearchModalVisible(false)}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color="#0F172A" />
+              </Pressable>
+            </View>
+
+            <View style={styles.searchBar}>
+              <Ionicons name="search-outline" size={18} color="#64748B" />
+              <TextInput
+                style={styles.searchBarInput}
+                placeholder="Tìm địa điểm (vd: Cầu Vàng, Bà Nà Hills)..."
+                placeholderTextColor="#94A3B8"
+                value={searchQuery}
+                onChangeText={handleSearchPlaces}
+                autoCorrect={false}
+                clearButtonMode="while-editing"
+              />
+              {searchLoading && <ActivityIndicator size="small" color="#0052B4" />}
+            </View>
+          </View>
+
+          <FlatList
+            data={searchResults}
+            keyExtractor={(item) => item.googlePlaceId || String(item.id)}
+            contentContainerStyle={styles.searchResultsList}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={
+              !searchLoading ? (
+                <View style={styles.emptySearchContainer}>
+                  <Ionicons name="map-outline" size={44} color="#CBD5E1" />
+                  <Text style={styles.emptySearchTitle}>
+                    {searchQuery.trim()
+                      ? 'Không tìm thấy địa điểm phù hợp'
+                      : 'Nhập từ khóa để tìm kiếm địa điểm'}
+                  </Text>
+                  <Text style={styles.emptySearchDesc}>
+                    {searchQuery.trim()
+                      ? 'Hãy thử tìm với tên ngắn gọn hoặc không dấu'
+                      : 'Ví dụ: Bà Nà Hills, Phố cổ Hội An, Chợ Bến Thành...'}
+                  </Text>
+                </View>
+              ) : null
+            }
+            renderItem={({ item }) => {
+              const isSelected = selectedPlaces.some(
+                (p) =>
+                  (p.googlePlaceId && p.googlePlaceId === item.googlePlaceId) ||
+                  p.name === item.name,
+              );
+              const photoUrl = item.primaryPhoto?.url || item.photos?.[0]?.photoUrl || '';
+
+              return (
+                <Pressable
+                  style={[styles.searchResultCard, isSelected && styles.searchResultCardSelected]}
+                  onPress={() => handleToggleSelectPlace(item)}
+                >
+                  <SmartImage
+                    source={photoUrl ? { uri: photoUrl } : null}
+                    categoryInfo={{ name: item.name }}
+                    style={styles.searchResultThumb}
+                    resizeMode="cover"
+                    showIllustrationBadge={true}
+                    badgePosition="top-left"
+                  />
+                  <View style={styles.searchResultInfo}>
+                    <Text style={styles.searchResultName} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    {item.formattedAddress ? (
+                      <View style={styles.searchResultAddressRow}>
+                        <Ionicons name="location-outline" size={12} color="#64748B" />
+                        <Text style={styles.searchResultAddress} numberOfLines={1}>
+                          {item.formattedAddress}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {item.rating ? (
+                      <View style={styles.searchResultRatingRow}>
+                        <Ionicons name="star" size={12} color="#F59E0B" />
+                        <Text style={styles.searchResultRatingText}>{item.rating.toFixed(1)}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <View style={styles.searchResultCheckCol}>
+                    <Ionicons
+                      name={isSelected ? 'checkmark-circle' : 'add-circle-outline'}
+                      size={24}
+                      color={isSelected ? '#0052B4' : '#94A3B8'}
+                    />
+                  </View>
+                </Pressable>
+              );
+            }}
+          />
+
+          <View style={styles.searchModalFooter}>
+            <Text style={styles.selectedCountText}>
+              Đã chọn:{' '}
+              <Text style={{ fontWeight: '700', color: '#0052B4' }}>{selectedPlaces.length}</Text>
+              /10 địa điểm
+            </Text>
+            <Pressable
+              style={styles.searchModalDoneBtn}
+              onPress={() => setSearchModalVisible(false)}
+            >
+              <Text style={styles.searchModalDoneBtnText}>Hoàn tất ({selectedPlaces.length})</Text>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* Date Picker Modal */}
+      <Modal
+        visible={showDatePicker}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setShowDatePicker(false)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setShowDatePicker(false)}>
+          <Pressable style={styles.calendarModalContent} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.calendarHeader}>
+              <Pressable
+                onPress={() => setCalendarMonthOffset((m) => Math.max(0, m - 1))}
+                disabled={calendarMonthOffset === 0}
+                style={[styles.calendarNavBtn, calendarMonthOffset === 0 && { opacity: 0.3 }]}
+              >
+                <Ionicons name="chevron-back" size={18} color="#0052B4" />
+              </Pressable>
+              <Text style={styles.calendarMonthTitle}>
+                {getCalendarMonthTitle(calendarMonthOffset)}
+              </Text>
+              <Pressable
+                onPress={() => setCalendarMonthOffset((m) => Math.min(11, m + 1))}
+                style={styles.calendarNavBtn}
+              >
+                <Ionicons name="chevron-forward" size={18} color="#0052B4" />
+              </Pressable>
+            </View>
+
+            <View style={styles.calendarWeekDaysRow}>
+              {['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map((d) => (
+                <Text key={d} style={styles.calendarWeekDayText}>
+                  {d}
+                </Text>
+              ))}
+            </View>
+
+            <View style={styles.calendarDaysGrid}>
+              {getCalendarDays(calendarMonthOffset).map((dayObj, i) => {
+                if (!dayObj.dateStr) {
+                  return <View key={i} style={styles.calendarDayCell} />;
+                }
+                const isSelected = startDateStr === dayObj.dateStr;
+                const isPast = dayObj.isPast;
+
+                return (
+                  <Pressable
+                    key={i}
+                    disabled={isPast}
+                    style={[
+                      styles.calendarDayCell,
+                      isSelected && styles.calendarDayCellSelected,
+                      isPast && { opacity: 0.25 },
+                    ]}
+                    onPress={() => {
+                      setStartDateStr(dayObj.dateStr!);
+                      setShowDatePicker(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.calendarDayText,
+                        isSelected && styles.calendarDayTextSelected,
+                        dayObj.isToday && !isSelected && { color: '#0052B4', fontWeight: '700' },
+                      ]}
+                    >
+                      {dayObj.dayNum}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable style={styles.calendarCloseBtn} onPress={() => setShowDatePicker(false)}>
+              <Text style={styles.calendarCloseBtnText}>Đóng</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Join Trip with Invite Code Modal */}
+      <Modal
+        visible={joinModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setJoinModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalOverlay}
+        >
+          <View style={styles.joinModalCard}>
+            <View style={styles.joinModalHeader}>
+              <View style={styles.joinModalIconCircle}>
+                <Ionicons name="key" size={20} color="#0052B4" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.joinModalTitle}>Tham gia chuyến đi</Text>
+                <Text style={styles.joinModalSubtitle}>Nhập mã mời hoặc dán liên kết</Text>
+              </View>
+              <Pressable onPress={() => setJoinModalVisible(false)} hitSlop={8}>
+                <Ionicons name="close" size={22} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <View style={styles.joinModalBody}>
+              <Text style={styles.joinInputLabel}>Mã mời (Token) hoặc Liên kết</Text>
+              <TextInput
+                style={styles.joinTextInput}
+                value={joinInput}
+                onChangeText={setJoinInput}
+                placeholder="Ví dụ: d83c21a4-921d... hoặc link /join/..."
+                placeholderTextColor="#94A3B8"
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Text style={styles.joinInputHint}>
+                {'💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".'}
+              </Text>
+
+              <View style={styles.joinModalActions}>
+                <Pressable
+                  style={styles.joinCancelBtn}
+                  onPress={() => setJoinModalVisible(false)}
+                  disabled={joiningTrip}
+                >
+                  <Text style={styles.joinCancelBtnText}>Hủy</Text>
+                </Pressable>
+
+                <Pressable
+                  style={[styles.joinSubmitBtn, joiningTrip && styles.joinSubmitBtnDisabled]}
+                  onPress={handleJoinTrip}
+                  disabled={joiningTrip}
+                >
+                  {joiningTrip ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Ionicons name="enter-outline" size={16} color="#FFFFFF" />
+                      <Text style={styles.joinSubmitBtnText}>Tham gia ngay</Text>
+                    </>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: Colors.background },
+  scrollContent: {
+    paddingBottom: Spacing.lg,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    backgroundColor: Colors.white,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.inputBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Colors.separator,
+  },
+  avatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: Colors.blue400,
+  },
+  modeSwitcher: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    borderRadius: BorderRadius.md,
+    padding: 3,
+  },
+  modeTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 9,
+    borderRadius: BorderRadius.sm,
+  },
+  modeTabActive: {
+    backgroundColor: Colors.blue600,
+  },
+  modeTabText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  modeTabTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  roleFilterRow: {
+    flexDirection: 'row',
+    paddingHorizontal: Spacing.lg,
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: Spacing.md,
+    marginBottom: Spacing.sm,
+  },
+  joinTripHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  joinTripHeaderBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0052B4',
+  },
+  joinModalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    elevation: 8,
+  },
+  joinModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 10,
+  },
+  joinModalIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  joinModalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  joinModalSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  joinModalBody: {
+    padding: 16,
+  },
+  joinInputLabel: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '600',
+    color: '#334155',
+    marginBottom: 6,
+  },
+  joinTextInput: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+  },
+  joinInputHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 8,
+    lineHeight: 16,
+  },
+  joinModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 18,
+  },
+  joinCancelBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  joinCancelBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  joinSubmitBtn: {
+    flex: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#0052B4',
+  },
+  joinSubmitBtnDisabled: {
+    backgroundColor: '#94A3B8',
+  },
+  joinSubmitBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  filterChipItem: {
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+    borderRadius: 20,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  filterChipItemActive: {
+    backgroundColor: '#0066CC',
+    borderColor: '#0066CC',
+  },
+  filterChipItemText: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: '#475569',
+  },
+  filterChipItemTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  tripCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    ...Shadow.card,
+  },
+  tripCardImage: {
+    width: '100%',
+    height: 140,
+    backgroundColor: '#CBD5E1',
+  },
+  tripCardBody: {
+    padding: Spacing.md,
+    gap: 8,
+  },
+  tripCardTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  tripCardMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  tripCardMetaText: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  badgePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 12,
+  },
+  badgePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  tripCardFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 8,
+    marginTop: 4,
+  },
+  deleteTripBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  titleSection: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.xs,
+  },
+  pageTitle: {
+    fontSize: FontSize.xl,
+    fontWeight: '800',
+    color: Colors.textPrimary,
+  },
+  section: {
+    paddingHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    gap: Spacing.md,
+  },
+  formGroup: {
+    gap: Spacing.xs,
+  },
+  label: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+  },
+  input: {
+    backgroundColor: Colors.white,
+    borderWidth: 1.5,
+    borderColor: Colors.inputBorder,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.md,
+    height: 48,
+    fontSize: FontSize.base,
+    color: Colors.textPrimary,
+  },
+  row: {
+    flexDirection: 'row',
+    gap: Spacing.md,
+  },
+  stepperContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.white,
+    borderWidth: 1.5,
+    borderColor: Colors.inputBorder,
+    borderRadius: BorderRadius.md,
+    height: 48,
+    paddingHorizontal: Spacing.xs,
+  },
+  stepperBtn: {
+    width: 32,
+    height: 32,
+    backgroundColor: Colors.blue50,
+    borderRadius: BorderRadius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperBtnText: {
+    fontSize: FontSize.base,
+    fontWeight: '700',
+    color: Colors.blue500,
+  },
+  stepperValueContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stepperValue: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  selectedHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionTitle: {
+    fontSize: FontSize.base,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  addBtn: {
+    paddingVertical: Spacing.xs,
+  },
+  addBtnText: {
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    color: Colors.blue500,
+  },
+  placesScroll: {
+    marginTop: Spacing.xs,
+  },
+  placesContainer: {
+    gap: Spacing.sm,
+  },
+  placeCard: {
+    width: 100,
+    height: 100,
+    borderRadius: BorderRadius.md,
+    overflow: 'hidden',
+    position: 'relative',
+    ...Shadow.card,
+  },
+  placeImage: {
+    width: '100%',
+    height: '100%',
+  },
+  deleteBtn: {
+    position: 'absolute',
+    top: Spacing.xs,
+    right: Spacing.xs,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeName: {
+    position: 'absolute',
+    bottom: Spacing.xs,
+    left: Spacing.xs,
+    right: Spacing.xs,
+    color: Colors.white,
+    fontSize: FontSize.xs,
+    fontWeight: '700',
+    textShadowColor: 'rgba(0, 0, 0, 0.75)',
+    textShadowOffset: { width: -1, height: 1 },
+    textShadowRadius: 10,
+  },
+  cardSection: {
+    backgroundColor: Colors.white,
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.md,
+    borderWidth: 1,
+    borderColor: Colors.separator,
+    ...Shadow.card,
+  },
+  cardSectionTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: Colors.textPrimary,
+  },
+  cardSectionSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  needsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+  },
+  needCard: {
+    width: '48%',
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: BorderRadius.md,
+    backgroundColor: Colors.white,
+  },
+  needCardChecked: {
+    borderColor: Colors.blue500,
+    backgroundColor: '#F0F7FF',
+  },
+  needCardLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  needIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  needIconWrapChecked: {
+    backgroundColor: '#E0F2FE',
+  },
+  needCardText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#1E293B',
+  },
+  needCardTextChecked: {
+    color: '#0052B4',
+    fontWeight: '700',
+  },
+  needCardSubtext: {
+    fontSize: 10,
+    color: '#64748B',
+    marginTop: 1,
+  },
+  needCardSubtextChecked: {
+    color: '#0284C7',
+  },
+  checkbox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: Colors.inputBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.white,
+    marginLeft: 4,
+  },
+  checkboxChecked: {
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
+  },
+  stylesWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  styleChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.sm,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1.5,
+    borderColor: Colors.inputBorder,
+    backgroundColor: Colors.white,
+  },
+  styleChipSelected: {
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
+  },
+  styleChipText: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+  },
+  styleChipTextSelected: {
+    color: Colors.white,
+  },
+  budgetHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  budgetValue: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: Colors.blue600,
+  },
+  sliderTrackContainer: {
+    height: 30,
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  sliderTrack: {
+    height: 6,
+    backgroundColor: Colors.blue100,
+    borderRadius: 3,
+    width: '100%',
+  },
+  sliderActiveTrack: {
+    height: 6,
+    backgroundColor: Colors.blue500,
+    borderRadius: 3,
+    position: 'absolute',
+  },
+  sliderThumb: {
+    position: 'absolute',
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: Colors.blue500,
+    marginLeft: -10,
+    ...Shadow.button,
+  },
+  sliderLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  sliderLabelText: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: Colors.blue300,
+  },
+
+  footer: {
+    paddingHorizontal: Spacing.lg,
+    marginTop: Spacing.lg,
+  },
+  submitBtn: {
+    height: 48,
+    backgroundColor: Colors.blue500,
+    borderRadius: BorderRadius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadow.button,
+  },
+  submitBtnText: {
+    color: Colors.white,
+    fontSize: FontSize.base,
+    fontWeight: '700',
+  },
+  emptyPlacesCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderStyle: 'dashed',
+    padding: 14,
+    marginTop: 8,
+    gap: 10,
+  },
+  emptyPlacesIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#EFF6FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyPlacesTitle: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  emptyPlacesSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  searchModalSafe: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+  },
+  searchModalHeader: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  searchModalTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  searchModalTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  searchModalSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  searchModalCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  searchBarInput: {
+    flex: 1,
+    fontSize: FontSize.sm,
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  searchResultsList: {
+    padding: Spacing.md,
+    gap: 10,
+  },
+  emptySearchContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 50,
+    gap: 10,
+  },
+  emptySearchTitle: {
+    fontSize: FontSize.sm + 1,
+    fontWeight: '700',
+    color: '#334155',
+  },
+  emptySearchDesc: {
+    fontSize: FontSize.xs,
+    color: '#94A3B8',
+    textAlign: 'center',
+    paddingHorizontal: 30,
+  },
+  searchResultCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 12,
+  },
+  searchResultCardSelected: {
+    borderColor: '#0052B4',
+    backgroundColor: '#F0F7FF',
+  },
+  searchResultThumb: {
+    width: 56,
+    height: 56,
+    borderRadius: 10,
+    backgroundColor: '#F1F5F9',
+  },
+  searchResultInfo: {
+    flex: 1,
+    gap: 3,
+  },
+  searchResultName: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  searchResultAddressRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  searchResultAddress: {
+    fontSize: FontSize.xs - 1,
+    color: '#64748B',
+    flex: 1,
+  },
+  searchResultRatingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  searchResultRatingText: {
+    fontSize: FontSize.xs - 1,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  searchResultCheckCol: {
+    paddingRight: 4,
+  },
+  searchModalFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    backgroundColor: '#FFFFFF',
+  },
+  selectedCountText: {
+    fontSize: FontSize.sm,
+    color: '#475569',
+  },
+  searchModalDoneBtn: {
+    backgroundColor: '#0052B4',
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  searchModalDoneBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  quickDateRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  quickDateChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  quickDateChipActive: {
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
+  },
+  quickDateChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#334155',
+  },
+  quickDateChipTextActive: {
+    color: '#FFFFFF',
+  },
+  customDateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EFF6FF',
+    borderColor: '#BFDBFE',
+  },
+  advancedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 2,
+  },
+  advancedTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  advancedSubtitle: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 2,
+  },
+  advancedTimeContent: {
+    marginTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 10,
+  },
+  timeInputsRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  timeCol: {
+    flex: 1,
+  },
+  timeLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#334155',
+    marginBottom: 4,
+  },
+  timeInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: '#0F172A',
+    backgroundColor: '#F8FAFC',
+  },
+  quickTimeRow: {
+    flexDirection: 'row',
+    gap: 4,
+    marginTop: 6,
+  },
+  quickTimeChip: {
+    paddingVertical: 3,
+    paddingHorizontal: 6,
+    borderRadius: 6,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  quickTimeChipActive: {
+    backgroundColor: Colors.blue500,
+    borderColor: Colors.blue500,
+  },
+  quickTimeText: {
+    fontSize: 10,
+    color: '#475569',
+    fontWeight: '600',
+  },
+  quickTimeTextActive: {
+    color: '#FFFFFF',
+  },
+  timeHint: {
+    fontSize: 11,
+    color: '#64748B',
+    marginTop: 8,
+    fontStyle: 'italic',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: Spacing.lg,
+  },
+  calendarModalContent: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: Spacing.md,
+    ...Shadow.card,
+  },
+  calendarHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  calendarNavBtn: {
+    padding: 6,
+    borderRadius: 8,
+    backgroundColor: '#EFF6FF',
+  },
+  calendarMonthTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  calendarWeekDaysRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 8,
+  },
+  calendarWeekDayText: {
+    width: 38,
+    textAlign: 'center',
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  calendarDaysGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calendarDayCell: {
+    width: '14.28%',
+    aspectRatio: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginVertical: 2,
+    borderRadius: 19,
+  },
+  calendarDayCellSelected: {
+    backgroundColor: Colors.blue500,
+  },
+  calendarDayText: {
+    fontSize: 13,
+    color: '#0F172A',
+    fontWeight: '500',
+  },
+  calendarDayTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  calendarCloseBtn: {
+    marginTop: 12,
+    alignItems: 'center',
+    paddingVertical: 10,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 10,
+  },
+  calendarCloseBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#475569',
+  },
+});

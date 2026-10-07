@@ -13,10 +13,9 @@
     "target": "ES2023",
     "sourceMap": true,
     "outDir": "./dist",
-    "rootDir": "./src",
     "incremental": true,
-    // Để cùng chỗ với dist: `nest build` xoá dist thì cache cũng bị xoá theo.
-    // Nếu để ngoài, một lần build lỗi sẽ khiến lần build sau emit thiếu file.
+    // Keep it alongside dist: `nest build` deletes dist, so the cache gets deleted too.
+    // If kept outside, one failed build would cause the next build to emit missing files.
     "tsBuildInfoFile": "./dist/.tsbuildinfo",
     "skipLibCheck": true,
     "strict": true,
