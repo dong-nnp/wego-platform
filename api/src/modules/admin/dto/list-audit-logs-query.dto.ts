@@ -21,6 +21,16 @@ export class ListAuditLogsQueryDto {
   @Max(100)
   limit = 20;
 
+  @ApiPropertyOptional({
+    description: 'Case-insensitive substring search by administrator full name or email',
+    maxLength: 255,
+  })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(255)
+  search?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @Type(() => Number)

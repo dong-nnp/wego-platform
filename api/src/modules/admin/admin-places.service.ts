@@ -47,7 +47,6 @@ export class AdminPlacesService {
         ? [
             { name: { contains: search, mode: 'insensitive' } },
             { formattedAddress: { contains: search, mode: 'insensitive' } },
-            { googlePlaceId: { contains: search, mode: 'insensitive' } },
           ]
         : undefined,
     };
@@ -256,14 +255,12 @@ export class AdminPlacesService {
       status: query.status,
       reason: query.reason,
       createdAt,
-      placeCache: search
-        ? {
-            OR: [
-              { name: { contains: search, mode: 'insensitive' } },
-              { formattedAddress: { contains: search, mode: 'insensitive' } },
-              { googlePlaceId: { contains: search, mode: 'insensitive' } },
-            ],
-          }
+      OR: search
+        ? [
+            { placeCache: { name: { contains: search, mode: 'insensitive' } } },
+            { placeCache: { formattedAddress: { contains: search, mode: 'insensitive' } } },
+            { reporter: { email: { contains: search, mode: 'insensitive' } } },
+          ]
         : undefined,
     };
     const orderBy =

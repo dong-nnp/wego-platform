@@ -79,6 +79,123 @@ describe('AdminPlacesService', () => {
     );
   });
 
+  it.each(['Museum', 'Hanoi', 'google-10'])(
+    'searches only place names and addresses for %s',
+    async (search) => {
+      prisma.placeCache.count.mockResolvedValue(0);
+      prisma.placeCache.findMany.mockResolvedValue([]);
+
+      await service.listPlaces({
+        page: 2,
+        limit: 10,
+        search: `  ${search}  `,
+        businessStatus: BusinessStatus.OPERATIONAL,
+        isCurated: true,
+        sort: 'updated_desc',
+      });
+
+      const where = {
+        businessStatus: BusinessStatus.OPERATIONAL,
+        isCurated: true,
+        OR: [
+          { name: { contains: search, mode: 'insensitive' } },
+          { formattedAddress: { contains: search, mode: 'insensitive' } },
+        ],
+      };
+      expect(prisma.placeCache.count).toHaveBeenCalledWith({ where });
+      expect(prisma.placeCache.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where, skip: 10, take: 10 }),
+      );
+    },
+  );
+
+  it.each(['Museum', 'Hanoi', 'REPORTER@example.com', 'google-10'])(
+    'searches closure reports by place name, address, or reporter email for %s',
+    async (search) => {
+      const createdAt = new Date('2026-10-02T00:00:00.000Z');
+      const latestReport = {
+        id: 50,
+        placeCacheId: 10,
+        reason: ClosureReportReason.CLOSED_TEMPORARILY,
+        createdAt,
+        reporter: { id: 2, fullName: 'Reporter', email: 'reporter@example.com' },
+      };
+      prisma.placeClosureReport.groupBy.mockResolvedValueOnce([{ placeCacheId: 10 }]);
+      prisma.placeClosureReport.groupBy.mockResolvedValueOnce([
+        { placeCacheId: 10, _count: { _all: 1 }, _max: { createdAt } },
+      ]);
+      prisma.placeCache.findMany.mockResolvedValue([{ id: 10, name: 'Museum' }]);
+      prisma.placeClosureReport.findMany.mockResolvedValue([latestReport]);
+
+      const result = await service.listClosureReports({
+        page: 2,
+        limit: 10,
+        search: `  ${search}  `,
+        status: ClosureReportStatus.PENDING,
+        reason: ClosureReportReason.CLOSED_TEMPORARILY,
+        from: '2026-10-01T00:00:00.000Z',
+        to: '2026-10-03T00:00:00.000Z',
+        sort: 'most_reported',
+      });
+
+      const where = {
+        status: ClosureReportStatus.PENDING,
+        reason: ClosureReportReason.CLOSED_TEMPORARILY,
+        createdAt: {
+          gte: new Date('2026-10-01T00:00:00.000Z'),
+          lte: new Date('2026-10-03T00:00:00.000Z'),
+        },
+        OR: [
+          { placeCache: { name: { contains: search, mode: 'insensitive' } } },
+          { placeCache: { formattedAddress: { contains: search, mode: 'insensitive' } } },
+          { reporter: { email: { contains: search, mode: 'insensitive' } } },
+        ],
+      };
+      expect(prisma.placeClosureReport.groupBy).toHaveBeenNthCalledWith(1, {
+        by: ['placeCacheId'],
+        where,
+      });
+      expect(prisma.placeClosureReport.groupBy).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ where, skip: 10, take: 10 }),
+      );
+      expect(prisma.placeClosureReport.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { ...where, placeCacheId: { in: [10] } } }),
+      );
+      expect(result.meta).toEqual({ total: 1, page: 2, limit: 10, totalPages: 1 });
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({
+          reportCount: 1,
+          reasonCounts: { CLOSED_TEMPORARILY: 1, CLOSED_PERMANENTLY: 0 },
+          latestReport,
+        }),
+      );
+    },
+  );
+
+  it.each([undefined, '', '   '])('omits empty place and closure search: %s', async (search) => {
+    prisma.placeCache.count.mockResolvedValue(0);
+    prisma.placeCache.findMany.mockResolvedValue([]);
+    prisma.placeClosureReport.groupBy.mockResolvedValue([]);
+    prisma.placeClosureReport.findMany.mockResolvedValue([]);
+
+    await service.listPlaces({ page: 1, limit: 20, search, sort: 'updated_desc' });
+    await service.listClosureReports({
+      page: 1,
+      limit: 20,
+      search,
+      status: ClosureReportStatus.PENDING,
+      sort: 'most_reported',
+    });
+
+    expect(prisma.placeCache.count).toHaveBeenCalledWith({
+      where: expect.objectContaining({ OR: undefined }),
+    });
+    expect(prisma.placeClosureReport.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ OR: undefined }) }),
+    );
+  });
+
   it('lists filtered places with standard pagination metadata', async () => {
     prisma.placeCache.count.mockResolvedValue(1);
     prisma.placeCache.findMany.mockResolvedValue([
