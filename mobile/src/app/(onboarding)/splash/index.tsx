@@ -72,13 +72,6 @@ export default function SplashScreen() {
               Đã có tài khoản? <Text style={styles.loginLinkBold}>Đăng nhập</Text>
             </Text>
           </Pressable>
-
-          {/* Decorative bottom dots */}
-          <View style={styles.bottomDots}>
-            {[0.3, 0.6, 1, 0.6, 0.3].map((op, i) => (
-              <View key={i} style={[styles.decorDot, { opacity: op }]} />
-            ))}
-          </View>
         </Animated.View>
       </SafeAreaView>
     </LinearGradient>
@@ -160,16 +153,5 @@ const styles = StyleSheet.create({
   loginLinkBold: {
     color: Colors.white,
     fontWeight: '700',
-  },
-  bottomDots: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: Spacing.xs,
-  },
-  decorDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.white,
   },
 });
