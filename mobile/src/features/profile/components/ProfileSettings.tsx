@@ -1,7 +1,19 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
 
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { getRefreshToken } from '@/lib/storage';
@@ -15,6 +27,25 @@ export function ProfileSettings() {
   const { user, logout } = useAuth();
   const [darkMode, setDarkMode] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [showLogoutModal, setShowLogoutModal] = useState(false);
+
+  const handleConfirmLogout = async () => {
+    setLoggingOut(true);
+    try {
+      const refreshToken = await getRefreshToken();
+      if (refreshToken) {
+        await authApi.logout(refreshToken).catch(() => null);
+      }
+    } catch {
+      // ignore
+    } finally {
+      await logout();
+      setLoggingOut(false);
+      setShowLogoutModal(false);
+      toast.info('Đã đăng xuất thành công.');
+      router.replace('/(auth)/login' as never);
+    }
+  };
 
   const handleItemPress = async (id: string) => {
     if (id === 'edit-profile') {
@@ -29,37 +60,36 @@ export function ProfileSettings() {
       router.push('/(main)/notifications' as never);
       return;
     }
+    if (id === 'privacy') {
+      toast.info(
+        'Thông tin cá nhân và lịch trình của bạn được bảo mật theo tiêu chuẩn WeGo Security.',
+        'Quyền riêng tư',
+      );
+      return;
+    }
+    if (id === 'support') {
+      toast.info(
+        'Vui lòng liên hệ support@wego.vn hoặc hotline 1900-WEGO để được hỗ trợ 24/7.',
+        'Trợ giúp & Hỗ trợ',
+      );
+      return;
+    }
+    if (id === 'language') {
+      toast.info('Hiện tại ứng dụng hỗ trợ Tiếng Việt làm ngôn ngữ mặc định.', 'Ngôn ngữ');
+      return;
+    }
     if (id === 'logout') {
-      Alert.alert('Đăng xuất', 'Bạn có chắc chắn muốn đăng xuất?', [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Đăng xuất',
-          style: 'destructive',
-          onPress: async () => {
-            setLoggingOut(true);
-            try {
-              const refreshToken = await getRefreshToken();
-              if (refreshToken) {
-                await authApi.logout(refreshToken).catch(() => null);
-              }
-            } finally {
-              await logout();
-              setLoggingOut(false);
-              toast.info('Đã đăng xuất thành công.');
-              router.replace('/(auth)/login' as never);
-            }
-          },
-        },
-      ]);
+      setShowLogoutModal(true);
     }
   };
 
   return (
-    <ScrollView
-      style={styles.scrollView}
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.content}
-    >
+    <View style={styles.container}>
+      <ScrollView
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.content}
+      >
       <View style={styles.hero}>
         <View style={styles.avatarWrap}>
           <UserAvatar size={96} style={styles.avatar} />
@@ -125,10 +155,57 @@ export function ProfileSettings() {
         <Text style={styles.footerText}>© 2026 WEGO Travel Co.</Text>
       </View>
     </ScrollView>
-  );
+
+    {/* Logout Confirmation Modal */}
+    <Modal
+      visible={showLogoutModal}
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => !loggingOut && setShowLogoutModal(false)}
+    >
+      <View style={styles.modalOverlay}>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => !loggingOut && setShowLogoutModal(false)}
+        />
+        <View style={styles.modalCard}>
+          <View style={styles.modalIconWrap}>
+            <Ionicons name="log-out-outline" size={28} color="#DC2626" />
+          </View>
+          <Text style={styles.modalTitle}>Đăng xuất tài khoản?</Text>
+          <Text style={styles.modalDescription}>
+            Bạn có chắc chắn muốn đăng xuất khỏi ứng dụng WeGo? Bạn sẽ cần đăng nhập lại để tiếp tục sử dụng các tính năng cá nhân hóa.
+          </Text>
+          <View style={styles.modalActionsRow}>
+            <Pressable
+              style={styles.cancelModalBtn}
+              onPress={() => setShowLogoutModal(false)}
+              disabled={loggingOut}
+            >
+              <Text style={styles.cancelModalBtnText}>Hủy</Text>
+            </Pressable>
+            <Pressable
+              style={styles.confirmLogoutBtn}
+              onPress={handleConfirmLogout}
+              disabled={loggingOut}
+            >
+              {loggingOut ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.confirmLogoutBtnText}>Đăng xuất</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  </View>
+);
 }
 
 const styles = StyleSheet.create({
+  container: { flex: 1, width: '100%' },
   scrollView: { flex: 1, width: '100%' },
   content: { padding: Spacing.lg, paddingBottom: Spacing.xxl, gap: Spacing.lg },
   hero: { alignItems: 'center', paddingVertical: Spacing.sm },
@@ -204,4 +281,84 @@ const styles = StyleSheet.create({
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: Colors.separator },
   footer: { alignItems: 'center', gap: 4, paddingTop: Spacing.md },
   footerText: { fontSize: FontSize.xs, color: Colors.textMuted },
+
+  // Modal styles
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+  },
+  modalBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    ...Shadow.card,
+    elevation: 8,
+  },
+  modalIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#FEE2E2',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.md,
+  },
+  modalTitle: {
+    fontSize: FontSize.lg,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: Spacing.xs,
+    textAlign: 'center',
+  },
+  modalDescription: {
+    fontSize: FontSize.sm,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: Spacing.lg,
+  },
+  modalActionsRow: {
+    flexDirection: 'row',
+    gap: Spacing.md,
+    width: '100%',
+  },
+  cancelModalBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: BorderRadius.md,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelModalBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  confirmLogoutBtn: {
+    flex: 1.2,
+    paddingVertical: 12,
+    borderRadius: BorderRadius.md,
+    backgroundColor: '#DC2626',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmLogoutBtnText: {
+    fontSize: FontSize.sm,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
 });

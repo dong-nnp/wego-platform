@@ -25,6 +25,7 @@ import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { toast } from '@/components/ui/Toast';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
 import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
@@ -208,6 +209,20 @@ export default function TripPlanDetailScreen() {
   const [copySuccess, setCopySuccess] = useState(false);
   const [copyTokenSuccess, setCopyTokenSuccess] = useState(false);
 
+  // Custom Confirm Modal & Header Menu
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+  const [confirmModalLoading, setConfirmModalLoading] = useState(false);
+  const [headerMenuVisible, setHeaderMenuVisible] = useState(false);
+
   const realPlacePhotos = useMemo(() => {
     if (!trip || !trip.days) return [];
     const list: string[] = [];
@@ -387,22 +402,28 @@ export default function TripPlanDetailScreen() {
 
   const handleDeleteExpense = (expenseId: number, title: string) => {
     if (!tripId) return;
-    Alert.alert('Xóa khoản chi', `Bạn có chắc muốn xóa "${title}"?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await tripsApi.deleteExpense(tripId, expenseId);
-            setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
-            toast.success('Đã xóa khoản chi.');
-          } catch (err: any) {
-            toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa khoản chi.');
-          }
-        },
+    setConfirmModal({
+      visible: true,
+      title: 'Xóa khoản chi',
+      message: `Bạn có chắc muốn xóa "${title}"? Thao tác này sẽ cập nhật lại tổng ngân sách.`,
+      confirmText: 'Xóa',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'trash-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          await tripsApi.deleteExpense(tripId, expenseId);
+          setExpenses((prev) => prev.filter((e) => e.id !== expenseId));
+          toast.success('Đã xóa khoản chi.');
+          setConfirmModal(null);
+        } catch (err: any) {
+          toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa khoản chi.');
+        } finally {
+          setConfirmModalLoading(false);
+        }
       },
-    ]);
+    });
   };
 
   const getTripEndDate = (t: TripDetailResponse): Date | null => {
@@ -423,21 +444,21 @@ export default function TripPlanDetailScreen() {
       setCompleting(true);
       const updated = await tripsApi.completeTrip(trip.id);
       setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
-      Alert.alert(
-        '🎉 Chúc mừng!',
-        'Bạn đã hoàn thành chuyến đi thành công. Bạn có muốn chia sẻ chuyến đi lên Cộng đồng WEGO ngay bây giờ không?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          {
-            text: 'Chia sẻ chuyến đi',
-            onPress: () => {
-              setPostTitle(trip.title);
-              setPostContent('');
-              setShareModalVisible(true);
-            },
-          },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: '🎉 Chúc mừng!',
+        message: 'Bạn đã hoàn thành chuyến đi thành công. Bạn có muốn chia sẻ trải nghiệm này lên Cộng đồng WEGO ngay bây giờ không?',
+        confirmText: 'Chia sẻ ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'share-social-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          setPostTitle(trip.title);
+          setPostContent('');
+          setShareModalVisible(true);
+        },
+      });
     } catch (err: any) {
       toast.error(
         getFriendlyErrorMessage(err) || err?.message || 'Không thể hoàn thành chuyến đi.',
@@ -516,33 +537,37 @@ export default function TripPlanDetailScreen() {
       if (todayStr < endStr) {
         // Trước ngày kết thúc
         const dayFormatted = `${String(tripEndDate.getDate()).padStart(2, '0')}/${String(tripEndDate.getMonth() + 1).padStart(2, '0')}`;
-        Alert.alert(
-          'Xác nhận hoàn thành',
-          `Theo kế hoạch, chuyến đi kết thúc ngày ${dayFormatted}. Bạn vẫn muốn đánh dấu đã hoàn thành?`,
-          [
-            { text: 'Hủy', style: 'cancel' },
-            {
-              text: 'Sửa ngày',
-              onPress: handleOpenEditDateModal,
-            },
-            {
-              text: 'Hoàn thành',
-              onPress: executeCompleteTrip,
-            },
-          ],
-        );
+        setConfirmModal({
+          visible: true,
+          title: 'Xác nhận hoàn thành',
+          message: `Theo kế hoạch, chuyến đi kết thúc ngày ${dayFormatted}. Bạn vẫn muốn đánh dấu chuyến đi này đã hoàn thành?`,
+          confirmText: 'Hoàn thành ngay',
+          cancelText: 'Đóng',
+          variant: 'primary',
+          icon: 'calendar-outline',
+          onConfirm: () => {
+            setConfirmModal(null);
+            executeCompleteTrip();
+          },
+        });
         return;
       }
     }
 
     // Đúng hoặc sau ngày kết thúc (hoặc không có ngày)
-    Alert.alert('Hoàn thành chuyến đi', 'Bạn muốn đánh dấu chuyến đi đã hoàn thành?', [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Hoàn thành',
-        onPress: executeCompleteTrip,
+    setConfirmModal({
+      visible: true,
+      title: 'Hoàn thành chuyến đi',
+      message: 'Bạn muốn đánh dấu chuyến đi đã hoàn thành để lưu lại kỷ niệm và chia sẻ cùng cộng đồng?',
+      confirmText: 'Hoàn thành',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'checkmark-circle-outline',
+      onConfirm: () => {
+        setConfirmModal(null);
+        executeCompleteTrip();
       },
-    ]);
+    });
   };
 
   const handleOpenShareModal = () => {
@@ -552,14 +577,19 @@ export default function TripPlanDetailScreen() {
       return;
     }
     if (trip.status !== 'COMPLETED') {
-      Alert.alert(
-        'Chưa hoàn thành',
-        'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Bạn có muốn đánh dấu hoàn thành chuyến đi này ngay không?',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          { text: 'Hoàn thành ngay', onPress: handleCompleteTrip },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Chưa hoàn thành',
+        message: 'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Bạn có muốn đánh dấu hoàn thành chuyến đi này ngay không?',
+        confirmText: 'Hoàn thành ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'checkmark-circle-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          handleCompleteTrip();
+        },
+      });
       return;
     }
     setPostTitle(trip.title);
@@ -694,47 +724,55 @@ export default function TripPlanDetailScreen() {
     const isMemberLeader = m.role === 'OWNER';
 
     if (isOwner && !isMemberLeader) {
-      Alert.alert(
-        m.user?.fullName || 'Thành viên',
-        `Bạn có muốn xóa ${m.user?.fullName || 'thành viên này'} khỏi chuyến đi không?`,
-        [
-          { text: 'Hủy', style: 'cancel' },
-          {
-            text: 'Xóa khỏi đoàn',
-            style: 'destructive',
-            onPress: async () => {
-              try {
-                await tripsApi.removeMember(trip.id, m.id);
-                toast.success('Đã xóa thành viên khỏi chuyến đi.');
-                fetchMembersAndSuggestions();
-              } catch (err: any) {
-                toast.error(
-                  getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa thành viên.',
-                );
-              }
-            },
-          },
-        ],
-      );
-    } else if (!isOwner && isSelf) {
-      Alert.alert('Rời chuyến đi', 'Bạn có chắc chắn muốn rời khỏi chuyến đi này không?', [
-        { text: 'Ở lại', style: 'cancel' },
-        {
-          text: 'Rời đi',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await tripsApi.leaveTrip(trip.id);
-              toast.info('Bạn đã rời khỏi chuyến đi.');
-              router.replace('/(main)/trip' as any);
-            } catch (err: any) {
-              toast.error(
-                getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.',
-              );
-            }
-          },
+      setConfirmModal({
+        visible: true,
+        title: 'Xóa thành viên',
+        message: `Bạn có muốn xóa ${m.user?.fullName || 'thành viên này'} khỏi chuyến đi không?`,
+        confirmText: 'Xóa khỏi đoàn',
+        cancelText: 'Hủy',
+        variant: 'danger',
+        icon: 'person-remove-outline',
+        onConfirm: async () => {
+          try {
+            setConfirmModalLoading(true);
+            await tripsApi.removeMember(trip.id, m.id);
+            toast.success('Đã xóa thành viên khỏi chuyến đi.');
+            fetchMembersAndSuggestions();
+            setConfirmModal(null);
+          } catch (err: any) {
+            toast.error(
+              getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa thành viên.',
+            );
+          } finally {
+            setConfirmModalLoading(false);
+          }
         },
-      ]);
+      });
+    } else if (!isOwner && isSelf) {
+      setConfirmModal({
+        visible: true,
+        title: 'Rời chuyến đi',
+        message: 'Bạn có chắc chắn muốn rời khỏi chuyến đi này không?',
+        confirmText: 'Rời đi',
+        cancelText: 'Ở lại',
+        variant: 'danger',
+        icon: 'exit-outline',
+        onConfirm: async () => {
+          try {
+            setConfirmModalLoading(true);
+            await tripsApi.leaveTrip(trip.id);
+            toast.info('Bạn đã rời khỏi chuyến đi.');
+            setConfirmModal(null);
+            router.replace('/(main)/trip' as any);
+          } catch (err: any) {
+            toast.error(
+              getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.',
+            );
+          } finally {
+            setConfirmModalLoading(false);
+          }
+        },
+      });
     } else {
       toast.info(
         `Vai trò: ${isMemberLeader ? 'Trưởng nhóm 👑' : 'Thành viên'}`,
@@ -778,22 +816,28 @@ export default function TripPlanDetailScreen() {
 
   const handleDeleteSuggestion = (suggestionId: number) => {
     if (!tripId) return;
-    Alert.alert('Rút lại góp ý', 'Bạn có chắc muốn rút lại góp ý này?', [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Rút lại',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await tripsApi.deleteSuggestion(tripId, suggestionId);
-            setSuggestions((prev) => prev.filter((s) => s.id !== suggestionId));
-            toast.success('Đã rút lại góp ý thành công.');
-          } catch (err: any) {
-            toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa góp ý.');
-          }
-        },
+    setConfirmModal({
+      visible: true,
+      title: 'Rút lại góp ý',
+      message: 'Bạn có chắc muốn rút lại góp ý này không?',
+      confirmText: 'Rút lại',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'trash-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          await tripsApi.deleteSuggestion(tripId, suggestionId);
+          setSuggestions((prev) => prev.filter((s) => s.id !== suggestionId));
+          toast.success('Đã rút lại góp ý thành công.');
+          setConfirmModal(null);
+        } catch (err: any) {
+          toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa góp ý.');
+        } finally {
+          setConfirmModalLoading(false);
+        }
       },
-    ]);
+    });
   };
 
   const handleSendSuggestionToAi = (item: TripSuggestionItem) => {
@@ -820,30 +864,30 @@ export default function TripPlanDetailScreen() {
       return;
     }
 
-    Alert.alert(
-      'Chốt kế hoạch',
-      'Bạn có chắc muốn chốt kế hoạch này để bắt đầu chuẩn bị chuyến đi?',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Chốt ngay',
-          onPress: async () => {
-            try {
-              setConfirming(true);
-              const updated = await tripsApi.confirmPlan(trip.id);
-              setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
-              toast.success('Lịch trình đã được chốt chính thức!');
-            } catch (err: any) {
-              toast.error(
-                getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.',
-              );
-            } finally {
-              setConfirming(false);
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Chốt kế hoạch',
+      message: 'Bạn có chắc muốn chốt kế hoạch này để bắt đầu chuẩn bị chuyến đi?',
+      confirmText: 'Chốt ngay',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'checkmark-done-circle-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          const updated = await tripsApi.confirmPlan(trip.id);
+          setTrip((prev) => (prev ? { ...prev, status: updated.status } : null));
+          toast.success('Lịch trình đã được chốt chính thức!');
+          setConfirmModal(null);
+        } catch (err: any) {
+          toast.error(
+            getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.',
+          );
+        } finally {
+          setConfirmModalLoading(false);
+        }
+      },
+    });
   };
 
   const handleDeletePlace = (placeId: number, placeName: string) => {
@@ -852,48 +896,60 @@ export default function TripPlanDetailScreen() {
       toast.info('Chỉ chủ kế hoạch mới có quyền xóa địa điểm khỏi lịch trình.');
       return;
     }
-    Alert.alert('Xóa địa điểm', `Bạn có chắc muốn xóa "${placeName}" khỏi lịch trình?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await tripsApi.deletePlace(trip.id, placeId);
-            const fresh = await tripsApi.getTripDetail(trip.id);
-            setTrip(fresh);
-            toast.success('Đã xóa địa điểm khỏi lịch trình.');
-          } catch (err: any) {
-            const errorMsg =
-              err?.body?.message ||
-              err?.message ||
-              err?.response?.data?.message ||
-              'Không thể xóa địa điểm.';
-            toast.error(typeof errorMsg === 'string' ? errorMsg : 'Không thể xóa địa điểm.');
-          }
-        },
+    setConfirmModal({
+      visible: true,
+      title: 'Xóa địa điểm',
+      message: `Bạn có chắc muốn xóa "${placeName}" khỏi lịch trình?`,
+      confirmText: 'Xóa',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'trash-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          await tripsApi.deletePlace(trip.id, placeId);
+          const fresh = await tripsApi.getTripDetail(trip.id);
+          setTrip(fresh);
+          toast.success('Đã xóa địa điểm khỏi lịch trình.');
+          setConfirmModal(null);
+        } catch (err: any) {
+          const errorMsg =
+            err?.body?.message ||
+            err?.message ||
+            err?.response?.data?.message ||
+            'Không thể xóa địa điểm.';
+          toast.error(typeof errorMsg === 'string' ? errorMsg : 'Không thể xóa địa điểm.');
+        } finally {
+          setConfirmModalLoading(false);
+        }
       },
-    ]);
+    });
   };
 
   const handleDeleteTrip = () => {
     if (!trip) return;
-    Alert.alert('Xóa chuyến đi', `Bạn có chắc chắn muốn xóa toàn bộ chuyến đi "${trip.title}"?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa vĩnh viễn',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            await tripsApi.deleteTrip(trip.id);
-            toast.success('Chuyến đi đã được xóa thành công.');
-            router.replace('/(main)/trip' as any);
-          } catch (err: any) {
-            toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa chuyến đi.');
-          }
-        },
+    setConfirmModal({
+      visible: true,
+      title: 'Xóa chuyến đi',
+      message: `Bạn có chắc chắn muốn xóa toàn bộ chuyến đi "${trip.title}"? Dữ liệu lịch trình và chi tiêu sẽ bị xóa vĩnh viễn.`,
+      confirmText: 'Xóa vĩnh viễn',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'trash-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          await tripsApi.deleteTrip(trip.id);
+          toast.success('Chuyến đi đã được xóa thành công.');
+          setConfirmModal(null);
+          router.replace('/(main)/trip' as any);
+        } catch (err: any) {
+          toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể xóa chuyến đi.');
+        } finally {
+          setConfirmModalLoading(false);
+        }
       },
-    ]);
+    });
   };
 
   if (loading) {
@@ -982,23 +1038,7 @@ export default function TripPlanDetailScreen() {
 
         <Pressable
           style={styles.headerBtn}
-          onPress={() => {
-            Alert.alert('Tùy chọn', trip.title, [
-              {
-                text: 'Trò chuyện AI hỗ trợ',
-                onPress: () =>
-                  router.push({
-                    pathname: '/trip-ai-chat' as any,
-                    params: {
-                      tripId: String(trip.id),
-                      destination: params.destination || trip.title,
-                    },
-                  }),
-              },
-              { text: 'Xóa chuyến đi', style: 'destructive', onPress: handleDeleteTrip },
-              { text: 'Đóng', style: 'cancel' },
-            ]);
-          }}
+          onPress={() => setHeaderMenuVisible(true)}
           hitSlop={10}
         >
           <Ionicons name="ellipsis-vertical" size={22} color="#0058A8" />
@@ -1404,19 +1444,11 @@ export default function TripPlanDetailScreen() {
                             {trip.isOwner && (
                               <Pressable
                                 style={styles.itemMenuBtn}
-                                onPress={() =>
-                                  Alert.alert('Tùy chọn', displayName, [
-                                    {
-                                      text: 'Xóa địa điểm',
-                                      style: 'destructive',
-                                      onPress: () => handleDeletePlace(place.id, displayName),
-                                    },
-                                    { text: 'Đóng', style: 'cancel' },
-                                  ])
-                                }
+                                onPress={() => handleDeletePlace(place.id, displayName)}
                                 hitSlop={8}
+                                accessibilityLabel={`Xóa địa điểm ${displayName}`}
                               >
-                                <Ionicons name="ellipsis-vertical" size={16} color="#94A3B8" />
+                                <Ionicons name="trash-outline" size={16} color="#94A3B8" />
                               </Pressable>
                             )}
                           </View>
@@ -2704,11 +2736,157 @@ export default function TripPlanDetailScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* Header Menu Options Modal */}
+      <Modal
+        visible={headerMenuVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setHeaderMenuVisible(false)}
+      >
+        <Pressable
+          style={styles.menuOverlay}
+          onPress={() => setHeaderMenuVisible(false)}
+        >
+          <Pressable style={styles.menuCard} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.menuHeader}>
+              <Text style={styles.menuTitle}>Tùy chọn chuyến đi</Text>
+              <Pressable
+                onPress={() => setHeaderMenuVisible(false)}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <Pressable
+              style={styles.menuItem}
+              onPress={() => {
+                setHeaderMenuVisible(false);
+                router.push({
+                  pathname: '/trip-ai-chat' as any,
+                  params: {
+                    tripId: String(trip.id),
+                    destination: params.destination || trip.title,
+                  },
+                });
+              }}
+            >
+              <View style={[styles.menuItemIcon, { backgroundColor: '#EFF6FF' }]}>
+                <Ionicons name="chatbubbles-outline" size={20} color="#0058A8" />
+              </View>
+              <View style={styles.menuItemContent}>
+                <Text style={styles.menuItemLabel}>Trò chuyện AI hỗ trợ</Text>
+                <Text style={styles.menuItemHint}>Hỏi đáp lịch trình, gợi ý điểm đến</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+            </Pressable>
+
+            {trip.isOwner && (
+              <Pressable
+                style={styles.menuItem}
+                onPress={() => {
+                  setHeaderMenuVisible(false);
+                  handleDeleteTrip();
+                }}
+              >
+                <View style={[styles.menuItemIcon, { backgroundColor: '#FEE2E2' }]}>
+                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
+                </View>
+                <View style={styles.menuItemContent}>
+                  <Text style={[styles.menuItemLabel, { color: '#DC2626' }]}>Xóa chuyến đi</Text>
+                  <Text style={styles.menuItemHint}>Xóa vĩnh viễn toàn bộ dữ liệu</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+              </Pressable>
+            )}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Global Confirm Modal */}
+      {confirmModal && (
+        <ConfirmModal
+          visible={confirmModal.visible}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          cancelText={confirmModal.cancelText}
+          variant={confirmModal.variant}
+          icon={confirmModal.icon}
+          loading={confirmModalLoading}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={() => {
+            if (!confirmModalLoading) setConfirmModal(null);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  menuOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 24,
+  },
+  menuCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.15,
+    shadowRadius: 16,
+    elevation: 8,
+    gap: 12,
+  },
+  menuHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  menuTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: 12,
+    gap: 12,
+  },
+  menuItemIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  menuItemContent: {
+    flex: 1,
+  },
+  menuItemLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  menuItemHint: {
+    fontSize: 12,
+    color: '#64748B',
+    marginTop: 2,
+  },
   safe: {
     flex: 1,
     backgroundColor: '#F8FAFC',

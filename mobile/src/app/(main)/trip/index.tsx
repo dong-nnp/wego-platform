@@ -32,6 +32,7 @@ import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.typ
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { TRAVEL_NEEDS, TRAVEL_COMPANIONS, TRANSPORTATION_OPTIONS } from './data';
 import { TripListSkeleton } from '@/components/ui/SkeletonPlaceholder';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 
 function formatDisplayDate(dateStr: string): string {
   try {
@@ -135,6 +136,20 @@ export default function TripScreen() {
   const [joinModalVisible, setJoinModalVisible] = useState(false);
   const [joinInput, setJoinInput] = useState('');
   const [joiningTrip, setJoiningTrip] = useState(false);
+
+  // --- CUSTOM CONFIRM MODAL ---
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    loading?: boolean;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+  const [confirmModalLoading, setConfirmModalLoading] = useState(false);
 
   // --- CREATE TRIP STATE ---
   const [tripName, setTripName] = useState('');
@@ -468,26 +483,28 @@ export default function TripScreen() {
   };
 
   const handleDeleteTrip = (tripId: number, title: string) => {
-    Alert.alert(
-      'Xóa chuyến đi?',
-      `Bạn có chắc chắn muốn xóa chuyến đi "${title}"? Thao tác này không thể hoàn tác.`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xác nhận xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await tripsApi.deleteTrip(tripId);
-              setMyTrips((prev) => prev.filter((t) => t.id !== tripId));
-              toast.success('Đã xóa chuyến đi thành công!');
-            } catch (err) {
-              toast.error(getFriendlyErrorMessage(err));
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Xóa chuyến đi?',
+      message: `Bạn có chắc chắn muốn xóa chuyến đi "${title}"? Thao tác này không thể hoàn tác.`,
+      confirmText: 'Xác nhận xóa',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'trash-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          await tripsApi.deleteTrip(tripId);
+          setMyTrips((prev) => prev.filter((t) => t.id !== tripId));
+          toast.success('Đã xóa chuyến đi thành công!');
+          setConfirmModal(null);
+        } catch (err) {
+          toast.error(getFriendlyErrorMessage(err));
+        } finally {
+          setConfirmModalLoading(false);
+        }
+      },
+    });
   };
 
   const removePlace = (id: string | number) => {
@@ -585,22 +602,36 @@ export default function TripScreen() {
     }
 
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để tạo chuyến đi bằng AI.', [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-      ]);
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập tài khoản WEGO để tạo chuyến đi tự động bằng AI.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
     if ((user.remainingTrips ?? 0) <= 0) {
-      Alert.alert(
-        'Hết lượt tạo chuyến đi AI',
-        'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt tạo chuyến đi AI',
+        message: 'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
+        confirmText: 'Xem gói dịch vụ',
+        cancelText: 'Để sau',
+        variant: 'warning',
+        icon: 'flash-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/pricing' as never);
+        },
+      });
       return;
     }
 
@@ -654,14 +685,19 @@ export default function TripScreen() {
     } catch (err) {
       const msg = getFriendlyErrorMessage(err);
       if (msg.includes('Không đủ lượt tạo trip') || msg.includes('credit')) {
-        Alert.alert(
-          'Hết lượt tạo chuyến đi AI',
-          'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
-          [
-            { text: 'Để sau', style: 'cancel' },
-            { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
-          ],
-        );
+        setConfirmModal({
+          visible: true,
+          title: 'Hết lượt tạo chuyến đi AI',
+          message: 'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
+          confirmText: 'Xem gói dịch vụ',
+          cancelText: 'Để sau',
+          variant: 'warning',
+          icon: 'flash-outline',
+          onConfirm: () => {
+            setConfirmModal(null);
+            router.push('/pricing' as never);
+          },
+        });
       } else {
         toast.error(msg, 'Không thể tạo chuyến đi');
       }
@@ -1792,6 +1828,24 @@ export default function TripScreen() {
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Global Confirm Modal */}
+      {confirmModal && (
+        <ConfirmModal
+          visible={confirmModal.visible}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          cancelText={confirmModal.cancelText}
+          variant={confirmModal.variant}
+          icon={confirmModal.icon}
+          loading={confirmModalLoading}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={() => {
+            if (!confirmModalLoading) setConfirmModal(null);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }

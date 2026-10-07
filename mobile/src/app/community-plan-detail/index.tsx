@@ -25,6 +25,7 @@ import { communityApi } from '@/features/community/api/community.api';
 import type { CommentItem, CommunityPostDetail } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { toast } from '@/components/ui/Toast';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 
@@ -54,6 +55,19 @@ export default function CommunityPlanDetailScreen() {
   const [likesCountNum, setLikesCountNum] = useState(0);
   const [isSaved, setIsSaved] = useState(false);
   const [cloning, setCloning] = useState(false);
+
+  // Custom modals
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    onConfirm: () => void;
+  } | null>(null);
+  const [optionsModalVisible, setOptionsModalVisible] = useState(false);
 
   // Check saved state from AsyncStorage
   useEffect(() => {
@@ -126,14 +140,19 @@ export default function CommunityPlanDetailScreen() {
   const handleToggleLike = async () => {
     if (!postId) return;
     if (!user) {
-      Alert.alert(
-        'Yêu cầu đăng nhập',
-        'Vui lòng đăng nhập để bày tỏ cảm xúc với bài viết này.',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập tài khoản WEGO để bày tỏ cảm xúc với bài viết này.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'heart-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -155,10 +174,19 @@ export default function CommunityPlanDetailScreen() {
   const handleAddComment = async () => {
     if (!postId) return;
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập tài khoản để có thể để lại bình luận.', [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-      ]);
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập tài khoản WEGO để có thể bình luận và giao lưu cùng cộng đồng.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'chatbubble-ellipses-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -225,14 +253,19 @@ export default function CommunityPlanDetailScreen() {
   const handleCloneTrip = async () => {
     if (!postId) return;
     if (!user) {
-      Alert.alert(
-        'Yêu cầu đăng nhập',
-        'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'copy-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -282,13 +315,7 @@ export default function CommunityPlanDetailScreen() {
 
         <Pressable
           style={styles.headerBtn}
-          onPress={() => {
-            Alert.alert('Tùy chọn bài viết', tourTitle, [
-              { text: isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết', onPress: handleSavePlan },
-              { text: 'Chia sẻ bài viết', onPress: handleShare },
-              { text: 'Đóng', style: 'cancel' },
-            ]);
-          }}
+          onPress={() => setOptionsModalVisible(true)}
           hitSlop={10}
         >
           <Ionicons name="ellipsis-vertical" size={22} color="#0058A8" />
@@ -646,6 +673,37 @@ export default function CommunityPlanDetailScreen() {
           <Ionicons name="share-social-outline" size={20} color="#0058A8" />
         </Pressable>
       </View>
+
+      {/* Options Modal */}
+      <ConfirmModal
+        visible={optionsModalVisible}
+        title="Tùy chọn bài viết"
+        message={tourTitle}
+        confirmText={isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}
+        cancelText="Đóng"
+        variant="primary"
+        icon={isSaved ? 'bookmark' : 'bookmark-outline'}
+        onConfirm={() => {
+          setOptionsModalVisible(false);
+          handleSavePlan();
+        }}
+        onCancel={() => setOptionsModalVisible(false)}
+      />
+
+      {/* Global Confirm Modal */}
+      {confirmModal && (
+        <ConfirmModal
+          visible={confirmModal.visible}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          cancelText={confirmModal.cancelText}
+          variant={confirmModal.variant}
+          icon={confirmModal.icon}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={() => setConfirmModal(null)}
+        />
+      )}
     </SafeAreaView>
   );
 }
