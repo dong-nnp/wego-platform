@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useLocalSearchParams } from 'expo-router';
@@ -6,6 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 
 export default function ReviewSuccessScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     googlePlaceId?: string;
     placeName?: string;
@@ -32,7 +36,7 @@ export default function ReviewSuccessScreen() {
         {/* Large Checkmark Icon */}
         <View style={styles.checkmarkOuter}>
           <View style={styles.checkmarkInner}>
-            <Ionicons name="checkmark" size={36} color="#FFFFFF" />
+            <Ionicons name="checkmark" size={36} color={themeColor('#FFFFFF')} />
           </View>
         </View>
 
@@ -49,7 +53,7 @@ export default function ReviewSuccessScreen() {
         {/* Success Card */}
         <View style={styles.rewardCard}>
           <View style={styles.rewardIconWrapper}>
-            <Ionicons name="sparkles" size={24} color="#0060A9" />
+            <Ionicons name="sparkles" size={24} color={themeColor('#0060A9')} />
           </View>
           <View style={styles.rewardTextInfo}>
             <Text style={styles.rewardPoints}>Ghi nhận đóng góp</Text>
@@ -64,7 +68,12 @@ export default function ReviewSuccessScreen() {
           {params.googlePlaceId ? (
             <>
               <Pressable style={styles.primaryBtn} onPress={handleBackToPlace}>
-                <Ionicons name="location-outline" size={18} color="#FFFFFF" style={{ marginRight: 6 }} />
+                <Ionicons
+                  name="location-outline"
+                  size={18}
+                  color={themeColor('#FFFFFF')}
+                  style={{ marginRight: 6 }}
+                />
                 <Text style={styles.primaryBtnText}>Xem lại địa điểm</Text>
               </Pressable>
 
@@ -89,7 +98,7 @@ export default function ReviewSuccessScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   container: {
     flex: 1,

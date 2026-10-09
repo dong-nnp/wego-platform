@@ -1,3 +1,4 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import {
@@ -12,6 +13,9 @@ import {
   Text,
   TextInput,
   View,
+  KeyboardAvoidingView,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -73,6 +77,7 @@ interface EditProfileFormProps {
   saving?: boolean;
   error?: string;
   onSave?: () => void;
+  onAvatarUploadChange?: (uploading: boolean) => void;
 }
 
 export function EditProfileForm({
@@ -90,12 +95,17 @@ export function EditProfileForm({
   saving,
   error,
   onSave,
+  onAvatarUploadChange,
 }: EditProfileFormProps) {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+
   const [pickerVisible, setPickerVisible] = useState(false);
   const [customUrlInput, setCustomUrlInput] = useState('');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
 
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const navigation = useNavigation();
 
   // Hide Bottom Tab Bar while avatar picker bottom sheet is open
@@ -127,6 +137,8 @@ export function EditProfileForm({
 
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.85,
@@ -137,7 +149,12 @@ export function EditProfileForm({
       }
 
       const asset = result.assets[0];
+      if (asset.fileSize && asset.fileSize > 5 * 1024 * 1024) {
+        toast.warning('Ảnh đại diện phải nhỏ hơn hoặc bằng 5 MB.');
+        return;
+      }
       setIsUploadingAvatar(true);
+      onAvatarUploadChange?.(true);
 
       const fileInput = sanitizeMediaFileInput(
         asset.uri,
@@ -151,14 +168,14 @@ export function EditProfileForm({
       if (setAvatarUrl) {
         setAvatarUrl(res.url);
       }
-      toast.success('Đã tải ảnh đại diện lên thành công!');
+      toast.success('Đã tải ảnh lên. Bấm Lưu để cập nhật tài khoản.');
       setPickerVisible(false);
-    } catch (err: any) {
-      const msg =
-        getFriendlyErrorMessage(err) || err?.message || 'Không thể tải ảnh đại diện lên máy chủ.';
+    } catch (err: unknown) {
+      const msg = getFriendlyErrorMessage(err);
       toast.error(msg, 'Lỗi tải ảnh đại diện');
     } finally {
       setIsUploadingAvatar(false);
+      onAvatarUploadChange?.(false);
     }
   };
 
@@ -191,15 +208,17 @@ export function EditProfileForm({
       )}
 
       <View style={styles.avatarSection}>
-        <UserAvatar url={avatarUrl} name={fullName} size={92} style={styles.avatar} />
-        <Pressable
-          accessibilityLabel="Đổi ảnh đại diện"
-          accessibilityRole="button"
-          onPress={() => setPickerVisible(true)}
-          style={styles.editAvatarButton}
-        >
-          <Ionicons name="camera" size={16} color={Colors.white} />
-        </Pressable>
+        <View style={styles.avatarWrap}>
+          <UserAvatar url={avatarUrl} name={fullName} size={92} style={styles.avatar} />
+          <Pressable
+            accessibilityLabel="Đổi ảnh đại diện"
+            accessibilityRole="button"
+            onPress={() => setPickerVisible(true)}
+            style={styles.editAvatarButton}
+          >
+            <Ionicons name="camera" size={16} color={themeColor(Colors.white)} />
+          </Pressable>
+        </View>
       </View>
 
       <View style={styles.fieldGroup}>
@@ -208,7 +227,7 @@ export function EditProfileForm({
           value={fullName}
           onChangeText={setFullName}
           placeholder="Nhập họ và tên"
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={themeColor(Colors.textMuted)}
           style={styles.input}
         />
       </View>
@@ -219,7 +238,7 @@ export function EditProfileForm({
           value={bio}
           onChangeText={setBio}
           placeholder="Mô tả ngắn gọn về bản thân hoặc châm ngôn du lịch"
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={themeColor(Colors.textMuted)}
           multiline
           numberOfLines={3}
           style={[styles.input, styles.bioInput]}
@@ -266,7 +285,7 @@ export function EditProfileForm({
                   <Ionicons
                     name={item.icon as never}
                     size={20}
-                    color={selected ? Colors.white : Colors.blue600}
+                    color={themeColor(selected ? Colors.white : Colors.blue600)}
                   />
                 </View>
                 <View style={styles.travelCopy}>
@@ -304,7 +323,7 @@ export function EditProfileForm({
           </ImageBackground>
         ) : (
           <View style={styles.emptyDestination}>
-            <Ionicons name="compass-outline" size={28} color={Colors.textMuted} />
+            <Ionicons name="compass-outline" size={28} color={themeColor(Colors.textMuted)} />
             <Text style={styles.emptyDestinationTitle}>Chưa có điểm đến yêu thích</Text>
             <Text style={styles.emptyDestinationSubtitle}>
               Hoàn thành chuyến đi đầu tiên để hệ thống tự động ghi nhận điểm đến yêu thích của bạn!
@@ -320,7 +339,7 @@ export function EditProfileForm({
           style={[styles.saveBtn, saving && { opacity: 0.7 }]}
         >
           {saving ? (
-            <ActivityIndicator size="small" color={Colors.white} />
+            <ActivityIndicator size="small" color={themeColor(Colors.white)} />
           ) : (
             <Text style={styles.saveBtnText}>Lưu thay đổi</Text>
           )}
@@ -335,121 +354,154 @@ export function EditProfileForm({
         statusBarTranslucent
         onRequestClose={() => setPickerVisible(false)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setPickerVisible(false)}>
-          <Pressable
-            style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 20) + 8 }]}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Chọn ảnh đại diện</Text>
-              <Pressable onPress={() => setPickerVisible(false)} hitSlop={10}>
-                <Ionicons name="close" size={22} color={Colors.textPrimary} />
-              </Pressable>
-            </View>
-
-            {/* Nút chọn ảnh từ thiết bị */}
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          style={{ flex: 1 }}
+        >
+          <Pressable style={styles.modalBackdrop} onPress={() => setPickerVisible(false)}>
             <Pressable
-              style={[styles.uploadDeviceBtn, isUploadingAvatar && styles.uploadDeviceBtnDisabled]}
-              onPress={handlePickAvatarFromDevice}
-              disabled={isUploadingAvatar}
-              accessibilityLabel="Tải ảnh từ thiết bị"
-              accessibilityRole="button"
+              style={[
+                styles.modalContent,
+                {
+                  height: Math.min(windowHeight - insets.top - 16, 640),
+                  maxHeight: windowHeight - insets.top - 16,
+                  flexShrink: 1,
+                },
+              ]}
+              onPress={(e) => e.stopPropagation()}
             >
-              {isUploadingAvatar ? (
-                <View style={styles.uploadDeviceLoadingRow}>
-                  <ActivityIndicator size="small" color="#0058A8" />
-                  <Text style={styles.uploadDeviceLoadingText}>Đang tải ảnh lên máy chủ...</Text>
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{
+                  gap: Spacing.md,
+                  paddingBottom: Math.max(insets.bottom, 20) + 8,
+                }}
+              >
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Chọn ảnh đại diện</Text>
+                  <Pressable onPress={() => setPickerVisible(false)} hitSlop={10}>
+                    <Ionicons name="close" size={22} color={themeColor(Colors.textPrimary)} />
+                  </Pressable>
                 </View>
-              ) : (
-                <View style={styles.uploadDeviceContentRow}>
-                  <View style={styles.uploadDeviceIconWrap}>
-                    <Ionicons name="cloud-upload" size={20} color="#0058A8" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.uploadDeviceTitle}>Tải ảnh từ máy của bạn</Text>
-                    <Text style={styles.uploadDeviceSubtitle}>
-                      Chọn từ thư viện ảnh và cắt vuông làm ảnh đại diện
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
-                </View>
-              )}
-            </Pressable>
 
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>HOẶC CHỌN ẢNH CÓ SẴN</Text>
-              <View style={styles.dividerLine} />
-            </View>
-
-            <Text style={styles.modalSubtitle}>Hình đại diện du lịch gợi ý:</Text>
-            <View style={styles.presetsGrid}>
-              {AVATAR_PRESETS.map((preset) => (
+                {/* Nút chọn ảnh từ thiết bị */}
                 <Pressable
-                  key={preset.id}
-                  style={[styles.presetItem, avatarUrl === preset.url && styles.presetItemSelected]}
+                  style={[
+                    styles.uploadDeviceBtn,
+                    isUploadingAvatar && styles.uploadDeviceBtnDisabled,
+                  ]}
+                  onPress={handlePickAvatarFromDevice}
+                  disabled={isUploadingAvatar}
+                  accessibilityLabel="Tải ảnh từ thiết bị"
+                  accessibilityRole="button"
+                >
+                  {isUploadingAvatar ? (
+                    <View style={styles.uploadDeviceLoadingRow}>
+                      <ActivityIndicator size="small" color={themeColor('#0058A8')} />
+                      <Text style={styles.uploadDeviceLoadingText}>
+                        Đang tải ảnh lên máy chủ...
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={styles.uploadDeviceContentRow}>
+                      <View style={styles.uploadDeviceIconWrap}>
+                        <Ionicons name="cloud-upload" size={20} color={themeColor('#0058A8')} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.uploadDeviceTitle}>Tải ảnh từ máy của bạn</Text>
+                        <Text style={styles.uploadDeviceSubtitle}>
+                          Chọn từ thư viện ảnh và cắt vuông làm ảnh đại diện
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={themeColor('#94A3B8')} />
+                    </View>
+                  )}
+                </Pressable>
+
+                <View style={styles.dividerRow}>
+                  <View style={styles.dividerLine} />
+                  <Text style={styles.dividerText}>HOẶC CHỌN ẢNH CÓ SẴN</Text>
+                  <View style={styles.dividerLine} />
+                </View>
+
+                <Text style={styles.modalSubtitle}>Hình đại diện du lịch gợi ý:</Text>
+                <View style={styles.presetsGrid}>
+                  {AVATAR_PRESETS.map((preset) => (
+                    <Pressable
+                      key={preset.id}
+                      style={[
+                        styles.presetItem,
+                        avatarUrl === preset.url && styles.presetItemSelected,
+                      ]}
+                      onPress={() => {
+                        if (setAvatarUrl) setAvatarUrl(preset.url);
+                        setPickerVisible(false);
+                      }}
+                    >
+                      <Image source={{ uri: preset.url }} style={styles.presetImage} />
+                      <Text style={styles.presetLabel} numberOfLines={1}>
+                        {preset.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.modalSubtitle}>Hoặc dán URL ảnh trực tiếp:</Text>
+                <View style={styles.customUrlRow}>
+                  <TextInput
+                    value={customUrlInput}
+                    onChangeText={setCustomUrlInput}
+                    placeholder="https://example.com/avatar.jpg"
+                    placeholderTextColor={themeColor(Colors.textMuted)}
+                    style={[styles.input, styles.customUrlInput]}
+                    autoCapitalize="none"
+                  />
+                  <Pressable
+                    style={styles.applyUrlBtn}
+                    onPress={() => {
+                      const trimmed = customUrlInput.trim();
+                      if (!/^https:\/\/[^\s]+$/i.test(trimmed)) {
+                        toast.warning('Vui lòng nhập URL ảnh HTTPS hợp lệ.');
+                        return;
+                      }
+                      if (trimmed && setAvatarUrl) {
+                        setAvatarUrl(trimmed);
+                        setCustomUrlInput('');
+                        setPickerVisible(false);
+                      }
+                    }}
+                  >
+                    <Text style={styles.applyUrlBtnText}>Áp dụng</Text>
+                  </Pressable>
+                </View>
+
+                <Pressable
+                  style={styles.resetAvatarBtn}
                   onPress={() => {
-                    if (setAvatarUrl) setAvatarUrl(preset.url);
+                    if (setAvatarUrl) setAvatarUrl(null);
                     setPickerVisible(false);
                   }}
                 >
-                  <Image source={{ uri: preset.url }} style={styles.presetImage} />
-                  <Text style={styles.presetLabel} numberOfLines={1}>
-                    {preset.label}
-                  </Text>
+                  <Ionicons name="refresh-outline" size={16} color={themeColor(Colors.blue600)} />
+                  <Text style={styles.resetAvatarBtnText}>Đặt lại ảnh mặc định của WEGO</Text>
                 </Pressable>
-              ))}
-            </View>
-
-            <Text style={styles.modalSubtitle}>Hoặc dán URL ảnh trực tiếp:</Text>
-            <View style={styles.customUrlRow}>
-              <TextInput
-                value={customUrlInput}
-                onChangeText={setCustomUrlInput}
-                placeholder="https://example.com/avatar.jpg"
-                placeholderTextColor={Colors.textMuted}
-                style={[styles.input, styles.customUrlInput]}
-                autoCapitalize="none"
-              />
-              <Pressable
-                style={styles.applyUrlBtn}
-                onPress={() => {
-                  const trimmed = customUrlInput.trim();
-                  if (trimmed && setAvatarUrl) {
-                    setAvatarUrl(trimmed);
-                    setCustomUrlInput('');
-                    setPickerVisible(false);
-                  }
-                }}
-              >
-                <Text style={styles.applyUrlBtnText}>Áp dụng</Text>
-              </Pressable>
-            </View>
-
-            <Pressable
-              style={styles.resetAvatarBtn}
-              onPress={() => {
-                if (setAvatarUrl) setAvatarUrl(null);
-                setPickerVisible(false);
-              }}
-            >
-              <Ionicons name="refresh-outline" size={16} color={Colors.blue600} />
-              <Text style={styles.resetAvatarBtnText}>Đặt lại ảnh mặc định của WEGO</Text>
+              </ScrollView>
             </Pressable>
           </Pressable>
-        </Pressable>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   scrollView: { flex: 1 },
   content: { paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xxl * 2, gap: Spacing.lg },
   intro: { paddingTop: Spacing.sm },
   title: { fontSize: FontSize.lg, fontWeight: '800', color: Colors.textPrimary },
   description: { marginTop: 4, fontSize: FontSize.xs, color: Colors.textMuted, lineHeight: 18 },
   avatarSection: { alignItems: 'center', marginTop: Spacing.xs },
+  avatarWrap: { width: 92, height: 92 },
   avatar: { width: 92, height: 92, borderRadius: 46 },
   fallbackAvatar: {
     backgroundColor: Colors.blue500,
@@ -459,7 +511,7 @@ const styles = StyleSheet.create({
   fallbackInitial: { color: '#FFFFFF', fontSize: 36, fontWeight: '700' },
   editAvatarButton: {
     position: 'absolute',
-    right: '37%',
+    right: -2,
     bottom: -2,
     width: 32,
     height: 32,
@@ -519,7 +571,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.blue50,
   },
   travelIconSelected: { backgroundColor: Colors.blue600 },
-  travelCopy: { marginLeft: Spacing.md },
+  travelCopy: { marginLeft: Spacing.md, flex: 1, minWidth: 0 },
   travelTitle: { fontSize: FontSize.base, fontWeight: '700', color: Colors.textPrimary },
   travelSubtitle: { marginTop: 2, fontSize: FontSize.xs, color: Colors.textMuted },
   destination: { height: 150, justifyContent: 'flex-end' },
@@ -736,4 +788,9 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     fontSize: FontSize.xs,
   },
+});
+
+const compactStyles = StyleSheet.create({
+  content: { paddingHorizontal: 16 },
+  modalContent: { padding: 16 },
 });

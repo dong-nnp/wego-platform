@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -11,6 +12,9 @@ interface ProfileScreenHeaderProps {
 }
 
 export function ProfileScreenHeader({ title, actionLabel, onAction }: ProfileScreenHeaderProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   return (
     <View style={styles.header}>
       <Pressable
@@ -20,7 +24,7 @@ export function ProfileScreenHeader({ title, actionLabel, onAction }: ProfileScr
         onPress={() => router.back()}
         style={styles.backButton}
       >
-        <Ionicons name="chevron-back" size={24} color={Colors.textPrimary} />
+        <Ionicons name="chevron-back" size={24} color={themeColor(Colors.textPrimary)} />
       </Pressable>
       <Text style={styles.title} numberOfLines={1}>
         {title}
@@ -36,7 +40,7 @@ export function ProfileScreenHeader({ title, actionLabel, onAction }: ProfileScr
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   header: {
     minHeight: 56,
     paddingHorizontal: Spacing.md,
@@ -53,6 +57,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   title: {
+    minWidth: 0,
     flex: 1,
     textAlign: 'center',
     fontSize: FontSize.md,
@@ -60,6 +65,7 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   action: {
+    flexShrink: 0,
     minWidth: 40,
     minHeight: 40,
     alignItems: 'flex-end',

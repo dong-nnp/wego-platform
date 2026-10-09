@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, {
   createContext,
   useCallback,
@@ -7,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Animated, Dimensions, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors } from '@/lib/theme';
@@ -95,6 +96,9 @@ const THEME_CONFIG: Record<
 };
 
 function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string) => void }) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const animY = useRef(new Animated.Value(-40)).current;
   const animOpacity = useRef(new Animated.Value(0)).current;
   const config = THEME_CONFIG[item.type] || THEME_CONFIG.info;
@@ -147,20 +151,23 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: strin
       style={[
         styles.toastCard,
         {
-          backgroundColor: config.bgColor,
-          borderColor: config.borderColor,
+          backgroundColor: themeColor(config.bgColor, 'background'),
+          borderColor: themeColor(config.borderColor, 'border'),
           transform: [{ translateY: animY }],
           opacity: animOpacity,
         },
       ]}
     >
       <View style={styles.iconContainer}>
-        <Ionicons name={config.icon} size={22} color={config.iconColor} />
+        <Ionicons name={config.icon} size={22} color={themeColor(config.iconColor)} />
       </View>
 
       <View style={styles.textContainer}>
         {!!title && (
-          <Text style={[styles.toastTitle, { color: config.titleColor }]} numberOfLines={1}>
+          <Text
+            style={[styles.toastTitle, { color: themeColor(config.titleColor) }]}
+            numberOfLines={1}
+          >
             {title}
           </Text>
         )}
@@ -174,13 +181,15 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: strin
         style={styles.closeBtn}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
-        <Ionicons name="close" size={16} color="#64748B" />
+        <Ionicons name="close" size={16} color={themeColor('#64748B')} />
       </Pressable>
     </Animated.View>
   );
 }
 
 export function ToastProvider({ children }: { children?: React.ReactNode }) {
+  const styles = useAppStyles(baseStyles);
+
   const insets = useSafeAreaInsets();
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
@@ -336,21 +345,19 @@ export const showToast = (
   else toast.info(message, titleOrOptions);
 };
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const TOAST_MAX_WIDTH = 440;
-const TOAST_WIDTH = Math.min(SCREEN_WIDTH - 32, TOAST_MAX_WIDTH);
-
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     position: 'absolute',
     left: 0,
     right: 0,
     alignItems: 'center',
+    paddingHorizontal: 16,
     zIndex: 99999,
     elevation: 99999,
   },
   toastCard: {
-    width: TOAST_WIDTH,
+    width: '100%',
+    maxWidth: 440,
     flexDirection: 'row',
     alignItems: 'center',
     borderRadius: 14,

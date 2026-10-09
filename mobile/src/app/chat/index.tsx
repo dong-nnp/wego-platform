@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
@@ -18,7 +19,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { aiApi } from '@/features/ai/api/ai.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { router } from '@/lib/navigation';
-import { FontSize, Spacing } from '@/lib/theme';
+import { Colors, FontSize, Spacing } from '@/lib/theme';
 import type { ConversationMessageItem } from '@/lib/types/api.types';
 import { toast } from '@/components/ui/Toast';
 import { SUGGESTION_CARDS, type ChatSuggestion } from './data';
@@ -31,6 +32,9 @@ import {
 } from '@/features/ai/components';
 
 export default function ChatScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ conversationId?: string }>();
   const [conversationId, setConversationId] = useState<number | null>(
@@ -368,13 +372,13 @@ export default function ChatScreen() {
         style={styles.headerGradient}
       >
         <Pressable style={styles.headerGlassBtn} onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+          <Ionicons name="arrow-back" size={22} color={themeColor('#FFFFFF')} />
         </Pressable>
 
         {/* Avatar La bàn dẫn đường du lịch với viền Glow nhẹ */}
         <View style={styles.avatarGlowContainer}>
           <LinearGradient colors={['#38BDF8', '#0284C7', '#0369A1']} style={styles.avatarGradient}>
-            <Ionicons name="compass-outline" size={20} color="#FFFFFF" />
+            <Ionicons name="compass-outline" size={20} color={themeColor('#FFFFFF')} />
           </LinearGradient>
         </View>
 
@@ -392,7 +396,7 @@ export default function ChatScreen() {
           onPress={() => router.push('/chat-history' as any)}
           hitSlop={8}
         >
-          <Ionicons name="time-outline" size={22} color="#FFFFFF" />
+          <Ionicons name="time-outline" size={22} color={themeColor('#FFFFFF')} />
         </Pressable>
       </LinearGradient>
 
@@ -404,7 +408,7 @@ export default function ChatScreen() {
       >
         {initialLoading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#0060A9" />
+            <ActivityIndicator size="large" color={themeColor('#0060A9')} />
             <Text style={styles.loadingText}>Đang tải nội dung hội thoại...</Text>
           </View>
         ) : (
@@ -420,15 +424,24 @@ export default function ChatScreen() {
                 {/* Illustration minh họa du lịch 3D/Flat tông xanh */}
                 <View style={styles.illustrationHero}>
                   <LinearGradient
-                    colors={['#E0F2FE', '#BAE6FD', '#7DD3FC']}
+                    colors={[
+                      themeColor('#E0F2FE', 'background'),
+                      themeColor('#BAE6FD', 'background'),
+                      themeColor('#7DD3FC', 'background'),
+                    ]}
                     style={styles.illustrationCircle}
                   >
-                    <Ionicons name="airplane" size={38} color="#0060A9" style={styles.planeIcon} />
+                    <Ionicons
+                      name="airplane"
+                      size={38}
+                      color={themeColor('#0060A9')}
+                      style={styles.planeIcon}
+                    />
                     <View style={styles.miniGlobeBadge}>
-                      <Ionicons name="earth" size={18} color="#0284C7" />
+                      <Ionicons name="earth" size={18} color={themeColor('#0284C7')} />
                     </View>
                     <View style={styles.miniSparkleBadge}>
-                      <Ionicons name="sparkles" size={14} color="#F59E0B" />
+                      <Ionicons name="sparkles" size={14} color={themeColor('#F59E0B')} />
                     </View>
                   </LinearGradient>
                 </View>
@@ -454,8 +467,13 @@ export default function ChatScreen() {
                         ]}
                         onPress={() => handleSend(item.prompt)}
                       >
-                        <View style={[styles.gridIconWrap, { backgroundColor: item.badgeBg }]}>
-                          <Ionicons name={item.icon} size={20} color={item.iconColor} />
+                        <View
+                          style={[
+                            styles.gridIconWrap,
+                            { backgroundColor: themeColor(item.badgeBg, 'background') },
+                          ]}
+                        >
+                          <Ionicons name={item.icon} size={20} color={themeColor(item.iconColor)} />
                         </View>
                         <Text style={styles.gridCardTitle}>{item.title}</Text>
                         <Text style={styles.gridCardSubtitle} numberOfLines={2}>
@@ -491,7 +509,7 @@ export default function ChatScreen() {
                   <View key={msg.id} style={styles.aiMessageWrapper}>
                     <View style={styles.aiMessageContainer}>
                       <View style={styles.aiMessageAvatar}>
-                        <Ionicons name="compass-outline" size={14} color="#FFFFFF" />
+                        <Ionicons name="compass-outline" size={14} color={themeColor('#FFFFFF')} />
                       </View>
                       <View style={styles.aiBubble}>
                         <ChatBubbleContent content={msg.content} />
@@ -522,7 +540,7 @@ export default function ChatScreen() {
 
             {sending && (
               <View style={styles.aiTypingContainer}>
-                <ActivityIndicator size="small" color="#0060A9" />
+                <ActivityIndicator size="small" color={themeColor('#0060A9')} />
                 <Text style={styles.aiTypingText}>
                   {streamingStatus || 'WeGo AI đang suy nghĩ câu trả lời...'}
                 </Text>
@@ -543,7 +561,7 @@ export default function ChatScreen() {
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 0 }}
                   >
-                    <Ionicons name="calendar-outline" size={18} color="#FFFFFF" />
+                    <Ionicons name="calendar-outline" size={18} color={themeColor('#FFFFFF')} />
                     <View style={styles.buildTripBtnContent}>
                       <Text style={styles.buildTripBtnText}>
                         {buildingTrip ? 'Đang chuẩn bị form...' : 'Tiếp tục tạo lịch trình'}
@@ -562,7 +580,7 @@ export default function ChatScreen() {
         {/* Banner thử lại nếu bị mất mạng hoặc lỗi stream */}
         {failedMessage && !sending && (
           <View style={styles.retryBanner}>
-            <Ionicons name="cloud-offline-outline" size={16} color="#DC2626" />
+            <Ionicons name="cloud-offline-outline" size={16} color={themeColor('#DC2626')} />
             <Text style={styles.retryBannerText} numberOfLines={1}>
               Mất kết nối với AI. Nhấn để tiếp tục:
             </Text>
@@ -581,7 +599,7 @@ export default function ChatScreen() {
             <TextInput
               style={styles.pillTextInput}
               placeholder="Hỏi về địa điểm, tour, ẩm thực..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={themeColor(Colors.textMuted)}
               value={input}
               onChangeText={setInput}
               multiline
@@ -599,7 +617,7 @@ export default function ChatScreen() {
               }
               hitSlop={6}
             >
-              <Ionicons name="mic-outline" size={21} color="#64748B" />
+              <Ionicons name="mic-outline" size={21} color={themeColor('#64748B')} />
             </Pressable>
           </View>
 
@@ -613,7 +631,7 @@ export default function ChatScreen() {
               colors={!input.trim() || sending ? ['#CBD5E1', '#94A3B8'] : ['#0058A8', '#0284C7']}
               style={styles.sendBtnGradient}
             >
-              <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
+              <Ionicons name="arrow-up" size={20} color={themeColor('#FFFFFF')} />
             </LinearGradient>
           </Pressable>
         </View>
@@ -622,7 +640,7 @@ export default function ChatScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#F5F9FF', // Nền xanh rất nhạt đồng bộ tông màu WeGo
@@ -673,6 +691,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerInfo: {
+    minWidth: 0,
     flex: 1,
   },
   headerTitle: {

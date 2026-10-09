@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
@@ -22,6 +23,9 @@ import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { toast } from '@/components/ui/Toast';
 
 export default function ResetPasswordScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{ resetToken?: string; email?: string }>();
   const resetToken = params.resetToken || '';
 
@@ -72,7 +76,7 @@ export default function ResetPasswordScreen() {
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={20} color="#1E293B" />
+            <Ionicons name="arrow-back" size={20} color={themeColor('#1E293B')} />
           </Pressable>
 
           <View style={styles.logoSection}>
@@ -81,7 +85,7 @@ export default function ResetPasswordScreen() {
 
           <View style={styles.card}>
             <View style={styles.iconWrapper}>
-              <Ionicons name="key-outline" size={32} color="#1E293B" />
+              <Ionicons name="key-outline" size={32} color={themeColor('#1E293B')} />
             </View>
 
             <Text style={styles.title}>Đặt mật khẩu mới</Text>
@@ -120,7 +124,7 @@ export default function ResetPasswordScreen() {
                       style={[
                         styles.strengthBar,
                         {
-                          backgroundColor:
+                          backgroundColor: themeColor(
                             password.length >= level * 2
                               ? level <= 2
                                 ? '#EF4444'
@@ -128,6 +132,8 @@ export default function ResetPasswordScreen() {
                                   ? '#F59E0B'
                                   : Colors.success
                               : Colors.inputBorder,
+                            'background',
+                          ),
                         },
                       ]}
                     />
@@ -158,7 +164,7 @@ export default function ResetPasswordScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xl },
   backBtn: {

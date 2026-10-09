@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 /* eslint-disable react-hooks/immutability */
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
@@ -23,6 +24,9 @@ export function PrimaryButton({
   variant = 'gradient',
   fullWidth = true,
 }: PrimaryButtonProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => ({
@@ -55,7 +59,7 @@ export function PrimaryButton({
         disabled={isDisabled}
       >
         {loading ? (
-          <ActivityIndicator color={Colors.blue500} size="small" />
+          <ActivityIndicator color={themeColor(Colors.blue500)} size="small" />
         ) : (
           <Text style={styles.outlineLabel}>{label}</Text>
         )}
@@ -92,7 +96,7 @@ export function PrimaryButton({
         style={[styles.base, styles.gradient, Shadow.button]}
       >
         {loading ? (
-          <ActivityIndicator color={Colors.white} size="small" />
+          <ActivityIndicator color={themeColor(Colors.white)} size="small" />
         ) : (
           <Text style={styles.gradientLabel}>{label}</Text>
         )}
@@ -101,7 +105,7 @@ export function PrimaryButton({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   base: {
     height: 52,
     borderRadius: BorderRadius.full,

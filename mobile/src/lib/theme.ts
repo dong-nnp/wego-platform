@@ -14,7 +14,7 @@ export const Colors = {
   black: '#000000',
   // Text
   textPrimary: '#001B2B',
-  textMuted: '#5A7A99',
+  textMuted: '#526B84',
   textWhite: '#FFFFFF',
   // UI
   inputBorder: '#CAD8EF',

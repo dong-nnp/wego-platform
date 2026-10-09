@@ -27,6 +27,10 @@ export function getFriendlyErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     const msg = err.message;
     if (msg.includes('Invalid email or password')) return 'Email hoặc mật khẩu không chính xác.';
+    if (msg.includes('Log in with your password, then link'))
+      return 'Email này đã có tài khoản WeGo. Vui lòng đăng nhập bằng email và mật khẩu trước.';
+    if (msg.includes('Invalid Google credential'))
+      return 'Không xác minh được tài khoản Google. Vui lòng thử lại.';
     if (msg.includes('Email is already in use') || msg.includes('Email already registered'))
       return 'Email này đã được sử dụng.';
     if (msg.includes('Password must be at least 8 characters'))

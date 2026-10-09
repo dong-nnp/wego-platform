@@ -1,3 +1,4 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
@@ -107,6 +108,9 @@ export interface SelectedTripPlace {
 }
 
 export default function TripScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+
   const { user, updateUser } = useAuth();
   const params = useLocalSearchParams<{
     destination?: string;
@@ -682,7 +686,8 @@ export default function TripScreen() {
       setConfirmModal({
         visible: true,
         title: 'Hết lượt tạo chuyến đi AI',
-        message: 'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
+        message:
+          'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
         confirmText: 'Xem gói dịch vụ',
         cancelText: 'Để sau',
         variant: 'warning',
@@ -748,7 +753,8 @@ export default function TripScreen() {
         setConfirmModal({
           visible: true,
           title: 'Hết lượt tạo chuyến đi AI',
-          message: 'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
+          message:
+            'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
           confirmText: 'Xem gói dịch vụ',
           cancelText: 'Để sau',
           variant: 'warning',
@@ -769,17 +775,17 @@ export default function TripScreen() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'DRAFT':
-        return { label: 'Bản thảo', bg: '#FEF3C7', color: '#92400E' };
+        return { label: 'Bản thảo', bg: '#FEF3C7', color: themeColor('#92400E') };
       case 'PLANNING':
-        return { label: 'Đang lên kế hoạch', bg: '#DBEAFE', color: '#1E40AF' };
+        return { label: 'Đang lên kế hoạch', bg: '#DBEAFE', color: themeColor('#1E40AF') };
       case 'CONFIRMED':
-        return { label: 'Đã chốt', bg: '#D1FAE5', color: '#065F46' };
+        return { label: 'Đã chốt', bg: '#D1FAE5', color: themeColor('#065F46') };
       case 'COMPLETED':
-        return { label: 'Đã hoàn thành', bg: '#DCFCE7', color: '#15803D' };
+        return { label: 'Đã hoàn thành', bg: '#DCFCE7', color: themeColor('#15803D') };
       case 'CANCELLED':
-        return { label: 'Đã hủy', bg: '#FEE2E2', color: '#991B1B' };
+        return { label: 'Đã hủy', bg: '#FEE2E2', color: themeColor('#991B1B') };
       default:
-        return { label: status, bg: '#F1F5F9', color: '#475569' };
+        return { label: status, bg: '#F1F5F9', color: themeColor('#475569') };
     }
   };
 
@@ -795,9 +801,9 @@ export default function TripScreen() {
             onPress={() => router.push('/chat')}
             style={styles.iconBtn}
           >
-            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+            <Ionicons name="chatbox-outline" size={18} color={themeColor('#1E293B')} />
           </Pressable>
-          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
+          <NotificationBell size={18} color={themeColor('#1E293B')} style={styles.iconBtn} />
           <Pressable
             accessibilityLabel="Hồ sơ cá nhân"
             accessibilityRole="button"
@@ -817,7 +823,7 @@ export default function TripScreen() {
           <Ionicons
             name="map-outline"
             size={16}
-            color={viewMode === 'my-trips' ? '#FFFFFF' : '#475569'}
+            color={themeColor(viewMode === 'my-trips' ? '#FFFFFF' : '#475569')}
           />
           <Text style={[styles.modeTabText, viewMode === 'my-trips' && styles.modeTabTextActive]}>
             Chuyến đi của tôi
@@ -831,7 +837,7 @@ export default function TripScreen() {
           <Ionicons
             name="sparkles-outline"
             size={16}
-            color={viewMode === 'create' ? '#FFFFFF' : '#475569'}
+            color={themeColor(viewMode === 'create' ? '#FFFFFF' : '#475569')}
           />
           <Text style={[styles.modeTabText, viewMode === 'create' && styles.modeTabTextActive]}>
             + Tạo chuyến mới
@@ -885,7 +891,7 @@ export default function TripScreen() {
                 setJoinModalVisible(true);
               }}
             >
-              <Ionicons name="key-outline" size={13} color="#0058A8" />
+              <Ionicons name="key-outline" size={13} color={themeColor('#0058A8')} />
               <Text style={styles.joinTripHeaderBtnText}>+ Nhập mã mời</Text>
             </Pressable>
           </View>
@@ -900,8 +906,14 @@ export default function TripScreen() {
                 paddingHorizontal: Spacing.lg,
               }}
             >
-              <Ionicons name="alert-circle-outline" size={40} color={Colors.error} />
-              <Text style={{ marginTop: Spacing.sm, color: Colors.error, textAlign: 'center' }}>
+              <Ionicons name="alert-circle-outline" size={40} color={themeColor(Colors.error)} />
+              <Text
+                style={{
+                  marginTop: Spacing.sm,
+                  color: themeColor(Colors.error),
+                  textAlign: 'center',
+                }}
+              >
                 {tripsError}
               </Text>
               <Pressable
@@ -909,12 +921,12 @@ export default function TripScreen() {
                   marginTop: Spacing.md,
                   paddingVertical: 8,
                   paddingHorizontal: 16,
-                  backgroundColor: Colors.blue600,
+                  backgroundColor: themeColor(Colors.blue600, 'background'),
                   borderRadius: 8,
                 }}
                 onPress={fetchTrips}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Thử lại</Text>
+                <Text style={{ color: themeColor('#FFFFFF'), fontWeight: '600' }}>Thử lại</Text>
               </Pressable>
             </View>
           ) : myTrips.length === 0 ? (
@@ -925,13 +937,13 @@ export default function TripScreen() {
                 paddingHorizontal: Spacing.xl,
               }}
             >
-              <Ionicons name="compass-outline" size={54} color="#CBD5E1" />
+              <Ionicons name="compass-outline" size={54} color={themeColor('#CBD5E1')} />
               <Text
                 style={{
                   marginTop: Spacing.md,
                   fontSize: 17,
                   fontWeight: '700',
-                  color: Colors.textPrimary,
+                  color: themeColor(Colors.textPrimary),
                 }}
               >
                 {roleFilter === 'MEMBER'
@@ -941,7 +953,7 @@ export default function TripScreen() {
               <Text
                 style={{
                   marginTop: 6,
-                  color: Colors.textMuted,
+                  color: themeColor(Colors.textMuted),
                   textAlign: 'center',
                   lineHeight: 20,
                 }}
@@ -990,21 +1002,33 @@ export default function TripScreen() {
                           gap: 8,
                         }}
                       >
-                        <View style={[styles.badgePill, { backgroundColor: statusBadge.bg }]}>
-                          <Text style={[styles.badgePillText, { color: statusBadge.color }]}>
+                        <View
+                          style={[
+                            styles.badgePill,
+                            { backgroundColor: themeColor(statusBadge.bg, 'background') },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.badgePillText, { color: themeColor(statusBadge.color) }]}
+                          >
                             {statusBadge.label}
                           </Text>
                         </View>
                         <View
                           style={[
                             styles.badgePill,
-                            { backgroundColor: trip.isOwner ? '#EFF6FF' : '#F1F5F9' },
+                            {
+                              backgroundColor: themeColor(
+                                trip.isOwner ? '#EFF6FF' : '#F1F5F9',
+                                'background',
+                              ),
+                            },
                           ]}
                         >
                           <Text
                             style={[
                               styles.badgePillText,
-                              { color: trip.isOwner ? '#1D4ED8' : '#475569' },
+                              { color: themeColor(trip.isOwner ? '#1D4ED8' : '#475569') },
                             ]}
                           >
                             {trip.isOwner ? 'Chủ chuyến đi' : 'Thành viên'}
@@ -1018,17 +1042,25 @@ export default function TripScreen() {
 
                       <View style={styles.tripCardMetaRow}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons name="calendar-outline" size={13} color="#64748B" />
+                          <Ionicons
+                            name="calendar-outline"
+                            size={13}
+                            color={themeColor('#64748B')}
+                          />
                           <Text style={styles.tripCardMetaText}>{trip.totalDays} ngày</Text>
                         </View>
 
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Ionicons
+                            name="location-outline"
+                            size={13}
+                            color={themeColor('#64748B')}
+                          />
                           <Text style={styles.tripCardMetaText}>{trip.totalPlaces} địa điểm</Text>
                         </View>
 
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons name="people-outline" size={13} color="#64748B" />
+                          <Ionicons name="people-outline" size={13} color={themeColor('#64748B')} />
                           <Text style={styles.tripCardMetaText}>{trip.memberCount} thành viên</Text>
                         </View>
                       </View>
@@ -1040,8 +1072,18 @@ export default function TripScreen() {
                             hitSlop={8}
                             onPress={() => handleDeleteTrip(trip.id, trip.title)}
                           >
-                            <Ionicons name="trash-outline" size={15} color="#EF4444" />
-                            <Text style={{ fontSize: 12, color: '#EF4444', fontWeight: '600' }}>
+                            <Ionicons
+                              name="trash-outline"
+                              size={15}
+                              color={themeColor('#EF4444')}
+                            />
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                color: themeColor('#EF4444'),
+                                fontWeight: '600',
+                              }}
+                            >
                               Xóa chuyến đi
                             </Text>
                           </Pressable>
@@ -1078,25 +1120,31 @@ export default function TripScreen() {
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    backgroundColor: (user.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
+                    backgroundColor: themeColor(
+                      (user.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
+                      'background',
+                    ),
                     paddingHorizontal: 10,
                     paddingVertical: 5,
                     borderRadius: 16,
                     borderWidth: 1,
-                    borderColor: (user.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
+                    borderColor: themeColor(
+                      (user.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
+                      'border',
+                    ),
                     gap: 4,
                   }}
                 >
                   <Ionicons
                     name="flash"
                     size={13}
-                    color={(user.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626'}
+                    color={themeColor((user.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626')}
                   />
                   <Text
                     style={{
                       fontSize: 12,
                       fontWeight: '700',
-                      color: (user.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626',
+                      color: themeColor((user.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626'),
                     }}
                   >
                     {(user.remainingTrips ?? 0) > 0
@@ -1110,23 +1158,23 @@ export default function TripScreen() {
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    backgroundColor: '#F1F5F9',
+                    backgroundColor: themeColor('#F1F5F9', 'background'),
                     paddingHorizontal: 10,
                     paddingVertical: 5,
                     borderRadius: 16,
                     borderWidth: 1,
-                    borderColor: '#CBD5E1',
+                    borderColor: themeColor('#CBD5E1', 'border'),
                     gap: 4,
                   }}
                 >
-                  <Ionicons name="log-in-outline" size={13} color="#475569" />
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>
+                  <Ionicons name="log-in-outline" size={13} color={themeColor('#475569')} />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: themeColor('#475569') }}>
                     Đăng nhập
                   </Text>
                 </Pressable>
               )}
             </View>
-            <Text style={{ color: Colors.textMuted, fontSize: 13, marginTop: 2 }}>
+            <Text style={{ color: themeColor(Colors.textMuted), fontSize: 13, marginTop: 2 }}>
               Điền nhu cầu để AI tối ưu hóa lịch trình và điểm đến cho bạn
             </Text>
           </View>
@@ -1138,26 +1186,26 @@ export default function TripScreen() {
               style={{
                 marginHorizontal: Spacing.lg,
                 marginBottom: Spacing.md,
-                backgroundColor: '#FFFBEB',
+                backgroundColor: themeColor('#FFFBEB', 'background'),
                 borderRadius: 12,
                 padding: Spacing.md,
                 borderWidth: 1,
-                borderColor: '#FDE68A',
+                borderColor: themeColor('#FDE68A', 'border'),
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 10,
               }}
             >
-              <Ionicons name="information-circle" size={24} color="#D97706" />
+              <Ionicons name="information-circle" size={24} color={themeColor('#D97706')} />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: themeColor('#92400E') }}>
                   Bạn đã sử dụng hết lượt tạo chuyến đi AI
                 </Text>
-                <Text style={{ fontSize: 12, color: '#B45309', marginTop: 2 }}>
+                <Text style={{ fontSize: 12, color: themeColor('#B45309'), marginTop: 2 }}>
                   Nhấn vào đây để xem các gói dịch vụ và mua thêm lượt tạo.
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color="#D97706" />
+              <Ionicons name="chevron-forward" size={16} color={themeColor('#D97706')} />
             </Pressable>
           )}
 
@@ -1170,7 +1218,7 @@ export default function TripScreen() {
                 value={tripName}
                 onChangeText={setTripName}
                 placeholder="Ví dụ: Đà Lạt, Phú Quốc, Hạ Long..."
-                placeholderTextColor={Colors.blue200}
+                placeholderTextColor={themeColor(Colors.textMuted)}
               />
             </View>
 
@@ -1189,7 +1237,7 @@ export default function TripScreen() {
                     <Ionicons
                       name="calendar-outline"
                       size={15}
-                      color="#1E293B"
+                      color={themeColor('#1E293B')}
                       style={{ marginRight: 4 }}
                     />
                     <Text style={styles.stepperValue}>{numberOfDays} ngày</Text>
@@ -1218,7 +1266,7 @@ export default function TripScreen() {
                     <Ionicons
                       name="people-outline"
                       size={15}
-                      color="#1E293B"
+                      color={themeColor('#1E293B')}
                       style={{ marginRight: 4 }}
                     />
                     <Text style={styles.stepperValue}>{peopleCount}</Text>
@@ -1245,7 +1293,7 @@ export default function TripScreen() {
                 }}
               >
                 <Text style={styles.label}>Ngày khởi hành</Text>
-                <Text style={{ fontSize: 11, color: '#0052B4', fontWeight: '600' }}>
+                <Text style={{ fontSize: 11, color: themeColor('#0052B4'), fontWeight: '600' }}>
                   {formatDisplayDate(startDateStr)}
                 </Text>
               </View>
@@ -1289,8 +1337,10 @@ export default function TripScreen() {
                   style={[styles.quickDateChip, styles.customDateBtn]}
                   onPress={() => setShowDatePicker(true)}
                 >
-                  <Ionicons name="calendar-outline" size={12} color="#0052B4" />
-                  <Text style={[styles.quickDateChipText, { color: '#0052B4' }]}>Chọn ngày</Text>
+                  <Ionicons name="calendar-outline" size={12} color={themeColor('#0052B4')} />
+                  <Text style={[styles.quickDateChipText, { color: themeColor('#0052B4') }]}>
+                    Chọn ngày
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -1302,7 +1352,11 @@ export default function TripScreen() {
               <Text style={styles.sectionTitle}>Địa điểm gợi ý</Text>
               <Pressable style={styles.addBtn} onPress={handleAddPlace} hitSlop={6}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons name="add-circle-outline" size={16} color={Colors.blue500} />
+                  <Ionicons
+                    name="add-circle-outline"
+                    size={16}
+                    color={themeColor(Colors.blue500)}
+                  />
                   <Text style={styles.addBtnText}>Thêm mới</Text>
                 </View>
               </Pressable>
@@ -1311,7 +1365,7 @@ export default function TripScreen() {
             {selectedPlaces.length === 0 ? (
               <Pressable style={styles.emptyPlacesCard} onPress={handleAddPlace}>
                 <View style={styles.emptyPlacesIconWrap}>
-                  <Ionicons name="location-outline" size={20} color="#0052B4" />
+                  <Ionicons name="location-outline" size={20} color={themeColor('#0052B4')} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.emptyPlacesTitle}>Chưa có địa điểm ưu tiên</Text>
@@ -1319,7 +1373,7 @@ export default function TripScreen() {
                     {'Nhấn "Thêm mới" để tìm và gắn địa điểm chắc chắn có trong lịch trình'}
                   </Text>
                 </View>
-                <Ionicons name="add-circle" size={22} color="#0052B4" />
+                <Ionicons name="add-circle" size={22} color={themeColor('#0052B4')} />
               </Pressable>
             ) : (
               <ScrollView
@@ -1343,7 +1397,7 @@ export default function TripScreen() {
                       style={styles.deleteBtn}
                       hitSlop={6}
                     >
-                      <Ionicons name="close" size={13} color="#FFFFFF" />
+                      <Ionicons name="close" size={13} color={themeColor('#FFFFFF')} />
                     </Pressable>
                     <Text style={styles.placeName} numberOfLines={1}>
                       {place.name}
@@ -1376,7 +1430,7 @@ export default function TripScreen() {
                         <Ionicons
                           name={need.icon}
                           size={17}
-                          color={checked ? '#0066CC' : '#64748B'}
+                          color={themeColor(checked ? '#0066CC' : '#64748B')}
                         />
                       </View>
                       <View style={{ flex: 1 }}>
@@ -1401,7 +1455,9 @@ export default function TripScreen() {
                     </View>
 
                     <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-                      {checked && <Ionicons name="checkmark" size={12} color="#FFFFFF" />}
+                      {checked && (
+                        <Ionicons name="checkmark" size={12} color={themeColor('#FFFFFF')} />
+                      )}
                     </View>
                   </Pressable>
                 );
@@ -1424,7 +1480,7 @@ export default function TripScreen() {
                     <Ionicons
                       name={item.icon}
                       size={15}
-                      color={selected ? '#FFFFFF' : '#475569'}
+                      color={themeColor(selected ? '#FFFFFF' : '#475569')}
                       style={{ marginRight: 5 }}
                     />
                     <Text style={[styles.styleChipText, selected && styles.styleChipTextSelected]}>
@@ -1451,7 +1507,7 @@ export default function TripScreen() {
                     <Ionicons
                       name={item.icon}
                       size={15}
-                      color={selected ? '#FFFFFF' : '#475569'}
+                      color={themeColor(selected ? '#FFFFFF' : '#475569')}
                       style={{ marginRight: 5 }}
                     />
                     <Text style={[styles.styleChipText, selected && styles.styleChipTextSelected]}>
@@ -1471,7 +1527,7 @@ export default function TripScreen() {
             >
               <View style={{ flex: 1 }}>
                 <View style={styles.advancedTitleRow}>
-                  <Ionicons name="time" size={17} color="#0052B4" />
+                  <Ionicons name="time" size={17} color={themeColor('#0052B4')} />
                   <Text style={styles.cardSectionTitle}>Khung giờ di chuyển (Tùy chọn)</Text>
                 </View>
                 <Text style={styles.advancedSubtitle}>
@@ -1483,7 +1539,7 @@ export default function TripScreen() {
               <Ionicons
                 name={showAdvancedTimes ? 'chevron-up' : 'chevron-down'}
                 size={18}
-                color="#64748B"
+                color={themeColor('#64748B')}
               />
             </Pressable>
 
@@ -1497,7 +1553,7 @@ export default function TripScreen() {
                       value={arrivalTime}
                       onChangeText={setArrivalTime}
                       placeholder="VD: 10:30"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={themeColor(Colors.textMuted)}
                     />
                     <View style={styles.quickTimeRow}>
                       {['08:00', '10:30', '13:00'].map((t) => (
@@ -1529,7 +1585,7 @@ export default function TripScreen() {
                       value={returnDepartureTime}
                       onChangeText={setReturnDepartureTime}
                       placeholder="VD: 16:00"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={themeColor(Colors.textMuted)}
                     />
                     <View style={styles.quickTimeRow}>
                       {['14:00', '16:00', '19:00'].map((t) => (
@@ -1628,10 +1684,7 @@ export default function TripScreen() {
                     onPress={() => setBudget(presetVal)}
                   >
                     <Text
-                      style={[
-                        styles.budgetChipText,
-                        isSelected && styles.budgetChipTextActive,
-                      ]}
+                      style={[styles.budgetChipText, isSelected && styles.budgetChipTextActive]}
                     >
                       {presetVal}tr
                     </Text>
@@ -1649,11 +1702,11 @@ export default function TripScreen() {
               onPress={handleSubmitPlan}
             >
               {isSubmitting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Text style={styles.submitBtnText}>Khởi tạo lịch trình AI</Text>
-                  <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+                  <Ionicons name="sparkles" size={16} color={themeColor('#FFFFFF')} />
                 </View>
               )}
             </Pressable>
@@ -1684,22 +1737,22 @@ export default function TripScreen() {
                 onPress={() => setSearchModalVisible(false)}
                 hitSlop={8}
               >
-                <Ionicons name="close" size={22} color="#0F172A" />
+                <Ionicons name="close" size={22} color={themeColor('#0F172A')} />
               </Pressable>
             </View>
 
             <View style={styles.searchBar}>
-              <Ionicons name="search-outline" size={18} color="#64748B" />
+              <Ionicons name="search-outline" size={18} color={themeColor('#64748B')} />
               <TextInput
                 style={styles.searchBarInput}
                 placeholder="Tìm địa điểm (vd: Cầu Vàng, Bà Nà Hills)..."
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={themeColor(Colors.textMuted)}
                 value={searchQuery}
                 onChangeText={handleSearchPlaces}
                 autoCorrect={false}
                 clearButtonMode="while-editing"
               />
-              {searchLoading && <ActivityIndicator size="small" color="#0052B4" />}
+              {searchLoading && <ActivityIndicator size="small" color={themeColor('#0052B4')} />}
             </View>
           </View>
 
@@ -1712,7 +1765,7 @@ export default function TripScreen() {
             ListEmptyComponent={
               !searchLoading ? (
                 <View style={styles.emptySearchContainer}>
-                  <Ionicons name="map-outline" size={44} color="#CBD5E1" />
+                  <Ionicons name="map-outline" size={44} color={themeColor('#CBD5E1')} />
                   <Text style={styles.emptySearchTitle}>
                     {searchQuery.trim()
                       ? 'Không tìm thấy địa điểm phù hợp'
@@ -1753,7 +1806,7 @@ export default function TripScreen() {
                     </Text>
                     {item.formattedAddress ? (
                       <View style={styles.searchResultAddressRow}>
-                        <Ionicons name="location-outline" size={12} color="#64748B" />
+                        <Ionicons name="location-outline" size={12} color={themeColor('#64748B')} />
                         <Text style={styles.searchResultAddress} numberOfLines={1}>
                           {item.formattedAddress}
                         </Text>
@@ -1761,7 +1814,7 @@ export default function TripScreen() {
                     ) : null}
                     {item.rating ? (
                       <View style={styles.searchResultRatingRow}>
-                        <Ionicons name="star" size={12} color="#F59E0B" />
+                        <Ionicons name="star" size={12} color={themeColor('#F59E0B')} />
                         <Text style={styles.searchResultRatingText}>{item.rating.toFixed(1)}</Text>
                       </View>
                     ) : null}
@@ -1770,7 +1823,7 @@ export default function TripScreen() {
                     <Ionicons
                       name={isSelected ? 'checkmark-circle' : 'add-circle-outline'}
                       size={24}
-                      color={isSelected ? '#0052B4' : '#94A3B8'}
+                      color={themeColor(isSelected ? '#0052B4' : '#94A3B8')}
                     />
                   </View>
                 </Pressable>
@@ -1781,7 +1834,9 @@ export default function TripScreen() {
           <View style={styles.searchModalFooter}>
             <Text style={styles.selectedCountText}>
               Đã chọn:{' '}
-              <Text style={{ fontWeight: '700', color: '#0052B4' }}>{selectedPlaces.length}</Text>
+              <Text style={{ fontWeight: '700', color: themeColor('#0052B4') }}>
+                {selectedPlaces.length}
+              </Text>
               /10 địa điểm
             </Text>
             <Pressable
@@ -1809,7 +1864,7 @@ export default function TripScreen() {
                 disabled={calendarMonthOffset === 0}
                 style={[styles.calendarNavBtn, calendarMonthOffset === 0 && { opacity: 0.3 }]}
               >
-                <Ionicons name="chevron-back" size={18} color="#0052B4" />
+                <Ionicons name="chevron-back" size={18} color={themeColor('#0052B4')} />
               </Pressable>
               <Text style={styles.calendarMonthTitle}>
                 {getCalendarMonthTitle(calendarMonthOffset)}
@@ -1818,7 +1873,7 @@ export default function TripScreen() {
                 onPress={() => setCalendarMonthOffset((m) => Math.min(11, m + 1))}
                 style={styles.calendarNavBtn}
               >
-                <Ionicons name="chevron-forward" size={18} color="#0052B4" />
+                <Ionicons name="chevron-forward" size={18} color={themeColor('#0052B4')} />
               </Pressable>
             </View>
 
@@ -1856,7 +1911,8 @@ export default function TripScreen() {
                       style={[
                         styles.calendarDayText,
                         isSelected && styles.calendarDayTextSelected,
-                        dayObj.isToday && !isSelected && { color: '#0052B4', fontWeight: '700' },
+                        dayObj.isToday &&
+                          !isSelected && { color: themeColor('#0052B4'), fontWeight: '700' },
                       ]}
                     >
                       {dayObj.dayNum}
@@ -1887,14 +1943,14 @@ export default function TripScreen() {
           <View style={styles.joinModalCard}>
             <View style={styles.joinModalHeader}>
               <View style={styles.joinModalIconCircle}>
-                <Ionicons name="key" size={20} color="#0052B4" />
+                <Ionicons name="key" size={20} color={themeColor('#0052B4')} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.joinModalTitle}>Tham gia chuyến đi</Text>
                 <Text style={styles.joinModalSubtitle}>Nhập mã mời hoặc dán liên kết</Text>
               </View>
               <Pressable onPress={() => setJoinModalVisible(false)} hitSlop={8}>
-                <Ionicons name="close" size={22} color="#64748B" />
+                <Ionicons name="close" size={22} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
@@ -1905,7 +1961,7 @@ export default function TripScreen() {
                 value={joinInput}
                 onChangeText={setJoinInput}
                 placeholder="Ví dụ: d83c21a4-921d... hoặc link /join/..."
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={themeColor(Colors.textMuted)}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
@@ -1928,10 +1984,10 @@ export default function TripScreen() {
                   disabled={joiningTrip}
                 >
                   {joiningTrip ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                   ) : (
                     <>
-                      <Ionicons name="enter-outline" size={16} color="#FFFFFF" />
+                      <Ionicons name="enter-outline" size={16} color={themeColor('#FFFFFF')} />
                       <Text style={styles.joinSubmitBtnText}>Tham gia ngay</Text>
                     </>
                   )}
@@ -1963,7 +2019,7 @@ export default function TripScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scrollContent: {
     paddingBottom: Spacing.lg,
@@ -2028,6 +2084,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   roleFilterRow: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     paddingHorizontal: Spacing.lg,
     justifyContent: 'space-between',
@@ -2195,9 +2253,10 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   tripCardMetaRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 8,
   },
   tripCardMetaText: {
     fontSize: 12,
@@ -2400,6 +2459,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F0F7FF',
   },
   needCardLeft: {
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -2417,6 +2477,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E0F2FE',
   },
   needCardText: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '600',
     color: '#1E293B',
@@ -2426,6 +2487,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   needCardSubtext: {
+    flexShrink: 1,
     fontSize: 10,
     color: '#64748B',
     marginTop: 1,
@@ -2825,6 +2887,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   quickTimeRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     gap: 4,
     marginTop: 6,
@@ -2892,7 +2955,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   calendarWeekDayText: {
-    width: 38,
+    width: '14.28%',
     textAlign: 'center',
     fontSize: 11,
     fontWeight: '700',
@@ -2934,4 +2997,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#475569',
   },
+});
+
+const compactStyles = StyleSheet.create({
+  header: { paddingHorizontal: 16 },
+  row: { flexDirection: 'column' },
+  timeInputsRow: { flexDirection: 'column' },
+  needCard: { width: '100%' },
+  cardSection: { marginHorizontal: 16 },
+  modeSwitcher: { marginHorizontal: 16 },
+  budgetHeader: { flexDirection: 'column', alignItems: 'flex-start', gap: 8 },
 });

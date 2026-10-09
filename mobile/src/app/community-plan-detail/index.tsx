@@ -1,3 +1,5 @@
+import { getTripPlaceDetailHref } from '@/lib/place-navigation';
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -32,6 +34,9 @@ import { SmartImage } from '@/components/SmartImage';
 const SAVED_POSTS_STORAGE_KEY = '@saved_community_posts';
 
 export default function CommunityPlanDetailScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     id?: string;
     title?: string;
@@ -96,7 +101,8 @@ export default function CommunityPlanDetailScreen() {
       setPostDetail(detail);
       setIsLiked(detail.isLiked);
       setLikesCountNum(detail.likeCount);
-      const totalComments = detail.commentCount ?? commentsRes.total ?? commentsRes.data?.length ?? 0;
+      const totalComments =
+        detail.commentCount ?? commentsRes.total ?? commentsRes.data?.length ?? 0;
       setCommentCount(totalComments);
       setComments(commentsRes.data || []);
       setCommentPage(1);
@@ -177,7 +183,8 @@ export default function CommunityPlanDetailScreen() {
       setConfirmModal({
         visible: true,
         title: 'Yêu cầu đăng nhập',
-        message: 'Vui lòng đăng nhập tài khoản WEGO để có thể bình luận và giao lưu cùng cộng đồng.',
+        message:
+          'Vui lòng đăng nhập tài khoản WEGO để có thể bình luận và giao lưu cùng cộng đồng.',
         confirmText: 'Đăng nhập ngay',
         cancelText: 'Để sau',
         variant: 'primary',
@@ -308,7 +315,7 @@ export default function CommunityPlanDetailScreen() {
       {/* 1. Header */}
       <View style={styles.header}>
         <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
-          <Ionicons name="arrow-back" size={24} color="#0058A8" />
+          <Ionicons name="arrow-back" size={24} color={themeColor('#0058A8')} />
         </Pressable>
 
         <Text style={styles.headerBrandTitle}>WEGO</Text>
@@ -318,7 +325,7 @@ export default function CommunityPlanDetailScreen() {
           onPress={() => setOptionsModalVisible(true)}
           hitSlop={10}
         >
-          <Ionicons name="ellipsis-vertical" size={22} color="#0058A8" />
+          <Ionicons name="ellipsis-vertical" size={22} color={themeColor('#0058A8')} />
         </Pressable>
       </View>
 
@@ -337,12 +344,36 @@ export default function CommunityPlanDetailScreen() {
               <CommunityCardSkeleton />
             </View>
           ) : !postDetail ? (
-            <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center', paddingHorizontal: Spacing.lg }}>
-              <Ionicons name="document-text-outline" size={48} color={Colors.textMuted} />
-              <Text style={{ marginTop: Spacing.md, fontSize: 16, fontWeight: '700', color: Colors.textPrimary }}>
+            <View
+              style={{
+                paddingVertical: Spacing.xxl * 2,
+                alignItems: 'center',
+                paddingHorizontal: Spacing.lg,
+              }}
+            >
+              <Ionicons
+                name="document-text-outline"
+                size={48}
+                color={themeColor(Colors.textMuted)}
+              />
+              <Text
+                style={{
+                  marginTop: Spacing.md,
+                  fontSize: 16,
+                  fontWeight: '700',
+                  color: themeColor(Colors.textPrimary),
+                }}
+              >
                 Không tìm thấy bài viết
               </Text>
-              <Text style={{ marginTop: 6, fontSize: 13, color: Colors.textMuted, textAlign: 'center' }}>
+              <Text
+                style={{
+                  marginTop: 6,
+                  fontSize: 13,
+                  color: themeColor(Colors.textMuted),
+                  textAlign: 'center',
+                }}
+              >
                 Bài viết này không tồn tại hoặc đã bị gỡ bỏ.
               </Text>
               <Pressable
@@ -350,12 +381,14 @@ export default function CommunityPlanDetailScreen() {
                   marginTop: Spacing.lg,
                   paddingHorizontal: 20,
                   paddingVertical: 10,
-                  backgroundColor: Colors.blue600,
+                  backgroundColor: themeColor(Colors.blue600, 'background'),
                   borderRadius: 10,
                 }}
                 onPress={() => router.back()}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>Quay lại</Text>
+                <Text style={{ color: themeColor('#FFFFFF'), fontWeight: '700', fontSize: 14 }}>
+                  Quay lại
+                </Text>
               </Pressable>
             </View>
           ) : (
@@ -381,6 +414,7 @@ export default function CommunityPlanDetailScreen() {
                   <Text style={styles.heroTitle}>{tourTitle}</Text>
                   <View style={styles.creatorRow}>
                     <UserAvatar
+                      userId={postDetail?.user?.id ?? null}
                       url={authorAvatar}
                       name={authorName}
                       size={36}
@@ -402,7 +436,7 @@ export default function CommunityPlanDetailScreen() {
                     <Ionicons
                       name={isLiked ? 'heart' : 'heart-outline'}
                       size={22}
-                      color={isLiked ? '#EF4444' : '#1E293B'}
+                      color={themeColor(isLiked ? '#EF4444' : '#1E293B')}
                     />
                     <Text style={styles.statText}>{likesCountNum} Yêu thích</Text>
                   </Pressable>
@@ -411,7 +445,7 @@ export default function CommunityPlanDetailScreen() {
 
                   {/* Comments Col */}
                   <View style={styles.statCol}>
-                    <Ionicons name="chatbubble-outline" size={20} color="#0066CC" />
+                    <Ionicons name="chatbubble-outline" size={20} color={themeColor('#0066CC')} />
                     <Text style={styles.statText}>{commentCount} Bình luận</Text>
                   </View>
 
@@ -419,7 +453,7 @@ export default function CommunityPlanDetailScreen() {
 
                   {/* Share Col */}
                   <Pressable style={styles.statCol} onPress={handleShare}>
-                    <Ionicons name="share-social-outline" size={20} color="#0066CC" />
+                    <Ionicons name="share-social-outline" size={20} color={themeColor('#0066CC')} />
                     <Text style={styles.statText}>Chia sẻ</Text>
                   </Pressable>
                 </View>
@@ -438,7 +472,7 @@ export default function CommunityPlanDetailScreen() {
                 <View style={styles.tripSection}>
                   <View style={styles.tripHeaderRow}>
                     <View style={styles.tripHeaderIcon}>
-                      <Ionicons name="map" size={16} color="#0058A8" />
+                      <Ionicons name="map" size={16} color={themeColor('#0058A8')} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.tripHeading}>Lịch trình: {postDetail.trip.title}</Text>
@@ -492,29 +526,14 @@ export default function CommunityPlanDetailScreen() {
                                   key={pIdx}
                                   style={({ pressed }) => [
                                     styles.placeItemRow,
-                                    pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
+                                    pressed && {
+                                      opacity: 0.88,
+                                      backgroundColor: themeColor('#F8FAFC', 'background'),
+                                    },
                                   ]}
                                   onPress={() => {
-                                    const googlePlaceId = place.placeCache?.googlePlaceId;
-                                    if (googlePlaceId) {
-                                      router.push({
-                                        pathname: '/place-detail',
-                                        params: {
-                                          googlePlaceId,
-                                          id: place.placeCacheId
-                                            ? String(place.placeCacheId)
-                                            : undefined,
-                                          name: pName,
-                                        },
-                                      });
-                                    } else {
-                                      router.push({
-                                        pathname: '/(main)/search',
-                                        params: {
-                                          query: pName,
-                                        },
-                                      });
-                                    }
+                                    const href = getTripPlaceDetailHref(place);
+                                    if (href) router.push(href);
                                   }}
                                 >
                                   <SmartImage
@@ -569,7 +588,7 @@ export default function CommunityPlanDetailScreen() {
               {/* 6. Comments Section */}
               <View style={styles.commentsSection}>
                 <View style={styles.commentsHeaderRow}>
-                  <Ionicons name="chatbubbles-outline" size={20} color="#0066CC" />
+                  <Ionicons name="chatbubbles-outline" size={20} color={themeColor('#0066CC')} />
                   <Text style={styles.commentsHeading}>Bình luận ({commentCount})</Text>
                 </View>
 
@@ -578,7 +597,7 @@ export default function CommunityPlanDetailScreen() {
                   <TextInput
                     style={styles.commentTextInput}
                     placeholder="Viết bình luận của bạn..."
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={themeColor(Colors.textMuted)}
                     value={newComment}
                     onChangeText={setNewComment}
                   />
@@ -588,9 +607,9 @@ export default function CommunityPlanDetailScreen() {
                     onPress={handleAddComment}
                   >
                     {submittingComment ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                     ) : (
-                      <Ionicons name="send" size={16} color="#FFFFFF" />
+                      <Ionicons name="send" size={16} color={themeColor('#FFFFFF')} />
                     )}
                   </Pressable>
                 </View>
@@ -605,7 +624,8 @@ export default function CommunityPlanDetailScreen() {
                     {comments.map((comment) => (
                       <View key={comment.id} style={styles.commentItem}>
                         <UserAvatar
-                          url={comment.user?.avatarUrl}
+                          userId={comment.user?.id ?? null}
+                          url={comment.user?.avatarUrl ?? null}
                           name={comment.user?.fullName}
                           size={32}
                           style={styles.commentAvatar}
@@ -625,7 +645,7 @@ export default function CommunityPlanDetailScreen() {
                         disabled={loadingMoreComments}
                       >
                         {loadingMoreComments ? (
-                          <ActivityIndicator size="small" color="#0058A8" />
+                          <ActivityIndicator size="small" color={themeColor('#0058A8')} />
                         ) : (
                           <Text style={styles.loadMoreCommentsText}>Xem thêm bình luận</Text>
                         )}
@@ -649,10 +669,10 @@ export default function CommunityPlanDetailScreen() {
           disabled={cloning}
         >
           {cloning ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
           ) : (
             <>
-              <Ionicons name="copy-outline" size={17} color="#FFFFFF" />
+              <Ionicons name="copy-outline" size={17} color={themeColor('#FFFFFF')} />
               <Text style={styles.cloneBtnText}>Sao chép lịch trình này</Text>
             </>
           )}
@@ -665,12 +685,12 @@ export default function CommunityPlanDetailScreen() {
           <Ionicons
             name={isSaved ? 'bookmark' : 'bookmark-outline'}
             size={20}
-            color={isSaved ? '#10B981' : '#64748B'}
+            color={themeColor(isSaved ? '#10B981' : '#64748B')}
           />
         </Pressable>
 
         <Pressable style={styles.shareBtn} onPress={handleShare}>
-          <Ionicons name="share-social-outline" size={20} color="#0058A8" />
+          <Ionicons name="share-social-outline" size={20} color={themeColor('#0058A8')} />
         </Pressable>
       </View>
 
@@ -708,7 +728,7 @@ export default function CommunityPlanDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   header: {
     flexDirection: 'row',

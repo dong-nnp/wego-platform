@@ -1,3 +1,4 @@
+import { useResponsiveStyles } from '@/lib/theme-provider';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
 import {
@@ -21,6 +22,8 @@ import { useAuth } from '@/lib/auth-store';
 import { toast } from '@/components/ui/Toast';
 
 export default function RegisterScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+
   const { login } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -158,7 +161,7 @@ export default function RegisterScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xl },
   logoSection: {
@@ -215,4 +218,9 @@ const styles = StyleSheet.create({
   loginRow: { alignItems: 'center' },
   loginText: { fontSize: FontSize.sm, color: Colors.textMuted },
   loginLink: { color: Colors.blue500, fontWeight: '700' },
+});
+
+const compactStyles = StyleSheet.create({
+  scroll: { paddingHorizontal: 16 },
+  card: { padding: 16 },
 });

@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
@@ -24,7 +25,9 @@ import { router } from '@/lib/navigation';
 import { toast } from '@/components/ui/Toast';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { PlaceDetailSkeleton } from '@/components/ui/SkeletonPlaceholder';
-import type { PlaceCacheItem, ReviewItem } from '@/lib/types/api.types';
+import type { PlaceCacheItem, ReviewItem, PlaceSearchResultItem } from '@/lib/types/api.types';
+import { findExactPlaceMatch } from '@/lib/place-navigation';
+import { getFriendlyErrorMessage } from '@/lib/api-client';
 
 const PLACE_TYPE_VIETNAMESE: Record<string, string> = {
   cafe: 'Quán Cafe',
@@ -99,11 +102,16 @@ function formatSpendingRange(range?: string | null): string | null {
 }
 
 export default function PlaceDetailScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     id?: string;
     placeId?: string;
     googlePlaceId?: string;
     name?: string;
+    destination?: string;
+    address?: string;
     expActivityTitle?: string;
     expCategory?: string;
     expVenueName?: string;
@@ -131,7 +139,7 @@ export default function PlaceDetailScreen() {
     }
   }
 
-  const googlePlaceId = params.googlePlaceId || params.id || params.placeId || '';
+  const placeIdentifier = params.googlePlaceId || params.id || params.placeId || '';
 
   const { width: windowWidth } = useWindowDimensions();
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
@@ -139,37 +147,56 @@ export default function PlaceDetailScreen() {
   const [lightboxIndex, setLightboxIndex] = useState(0);
 
   const [place, setPlace] = useState<PlaceCacheItem | null>(null);
+  const googlePlaceId = place?.googlePlaceId || placeIdentifier;
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [candidates, setCandidates] = useState<PlaceSearchResultItem[]>([]);
   const [isBookmarked, setIsBookmarked] = useState(false);
   const [showMoreDesc, setShowMoreDesc] = useState(false);
 
   const fetchDetail = useCallback(async () => {
-    if (!googlePlaceId) {
-      setError('Không tìm thấy mã địa điểm.');
-      setLoading(false);
-      return;
-    }
-
     try {
       setLoading(true);
       setError(null);
+      setCandidates([]);
+      let identifier = placeIdentifier;
+      if (!identifier && params.name) {
+        const results = await placesApi.searchPlaces({
+          q: [params.name, params.address || params.destination].filter(Boolean).join(' '),
+          limit: 10,
+        });
+        const exact = findExactPlaceMatch(results, params.name, params.destination);
+        if (!exact) {
+          setCandidates(results);
+          setError(
+            results.length
+              ? 'Chọn đúng địa điểm để xem chi tiết.'
+              : 'Chưa tìm thấy địa điểm này trong dữ liệu.',
+          );
+          return;
+        }
+        identifier = exact.googlePlaceId || String(exact.id);
+      }
+      if (!identifier) {
+        setError('Không tìm thấy mã địa điểm.');
+        return;
+      }
 
       const [placeData, reviewsData] = await Promise.all([
-        placesApi.getPlaceDetail(googlePlaceId),
-        reviewsApi.getReviews(googlePlaceId, 1, 3).catch(() => ({ data: [] })),
+        placesApi.getPlaceDetail(identifier),
+        reviewsApi.getReviews(identifier, 1, 3).catch(() => ({ data: [] })),
       ]);
 
       setPlace(placeData);
       setIsBookmarked(Boolean(placeData.isFavorited));
       setReviews(reviewsData.data || []);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || 'Không thể tải thông tin địa điểm.');
+    } catch (err: unknown) {
+      setError(getFriendlyErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [googlePlaceId]);
+  }, [placeIdentifier, params.name, params.address, params.destination]);
 
   useEffect(() => {
     fetchDetail();
@@ -210,12 +237,13 @@ export default function PlaceDetailScreen() {
   };
 
   const toggleBookmark = async () => {
-    if (!googlePlaceId) return;
+    const identifier = place?.googlePlaceId || googlePlaceId;
+    if (!identifier) return;
     const prev = isBookmarked;
     const next = !prev;
     setIsBookmarked(next);
     try {
-      const res = await placesApi.toggleFavorite(googlePlaceId);
+      const res = await placesApi.toggleFavorite(identifier);
       setIsBookmarked(res.favorited);
       if (res.favorited) {
         toast.success('Đã lưu địa điểm vào danh sách yêu thích.');
@@ -246,17 +274,37 @@ export default function PlaceDetailScreen() {
   if (error || !place) {
     return (
       <SafeAreaView style={styles.errorSafe}>
-        <View style={styles.errorContainer}>
-          <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
-          <Text style={styles.errorTitle}>Lỗi tải dữ liệu</Text>
+        <ScrollView contentContainerStyle={[styles.errorContainer, { flexGrow: 1 }]}>
+          <Ionicons name="alert-circle-outline" size={48} color={themeColor('#EF4444')} />
+          <Text style={styles.errorTitle}>
+            {!googlePlaceId && params.name ? params.name : 'Lỗi tải dữ liệu'}
+          </Text>
           <Text style={styles.errorSubtitle}>{error || 'Không tìm thấy địa điểm này.'}</Text>
+          {candidates.map((candidate) => (
+            <Pressable
+              key={candidate.id}
+              style={[styles.retryBtn, { width: '100%' }]}
+              onPress={() =>
+                router.replace({
+                  pathname: '/place-detail',
+                  params: {
+                    googlePlaceId: candidate.googlePlaceId || String(candidate.id),
+                    name: candidate.name,
+                  },
+                })
+              }
+            >
+              <Text style={styles.retryBtnText}>{candidate.name}</Text>
+              <Text style={styles.retryBtnText}>{candidate.formattedAddress}</Text>
+            </Pressable>
+          ))}
           <Pressable style={styles.retryBtn} onPress={fetchDetail}>
             <Text style={styles.retryBtnText}>Thử lại</Text>
           </Pressable>
           <Pressable style={styles.backLink} onPress={() => router.back()}>
             <Text style={styles.backLinkText}>Quay lại</Text>
           </Pressable>
-        </View>
+        </ScrollView>
       </SafeAreaView>
     );
   }
@@ -345,7 +393,12 @@ export default function PlaceDetailScreen() {
           {/* Badge đếm số ảnh khi có nhiều ảnh: 📷 1 / 4 */}
           {candidatePhotos.length > 1 && (
             <View style={styles.photoCountBadge} pointerEvents="none">
-              <Ionicons name="images" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
+              <Ionicons
+                name="images"
+                size={12}
+                color={themeColor('#FFFFFF')}
+                style={{ marginRight: 4 }}
+              />
               <Text style={styles.photoCountText}>
                 {activePhotoIdx + 1} / {candidatePhotos.length}
               </Text>
@@ -355,7 +408,7 @@ export default function PlaceDetailScreen() {
           <SafeAreaView style={styles.heroSafe} pointerEvents="box-none">
             <View style={styles.heroActions}>
               <Pressable style={styles.actionBtn} onPress={() => router.back()}>
-                <Ionicons name="arrow-back" size={20} color="#1E293B" />
+                <Ionicons name="arrow-back" size={20} color={themeColor('#1E293B')} />
               </Pressable>
               <View style={{ flexDirection: 'row', gap: Spacing.xs }}>
                 <Pressable
@@ -367,11 +420,11 @@ export default function PlaceDetailScreen() {
                   <Ionicons
                     name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
                     size={20}
-                    color={isBookmarked ? '#EF4444' : '#1E293B'}
+                    color={themeColor(isBookmarked ? '#EF4444' : '#1E293B')}
                   />
                 </Pressable>
                 <Pressable style={styles.actionBtn} onPress={handleShare}>
-                  <Ionicons name="share-outline" size={20} color="#1E293B" />
+                  <Ionicons name="share-outline" size={20} color={themeColor('#1E293B')} />
                 </Pressable>
               </View>
             </View>
@@ -385,7 +438,12 @@ export default function PlaceDetailScreen() {
                 ) : null}
                 {place.rating ? (
                   <View style={styles.heroRatingBadge}>
-                    <Ionicons name="star" size={11} color="#F59E0B" style={{ marginRight: 3 }} />
+                    <Ionicons
+                      name="star"
+                      size={11}
+                      color={themeColor('#F59E0B')}
+                      style={{ marginRight: 3 }}
+                    />
                     <Text style={styles.heroRatingText}>{place.rating.toFixed(1)}</Text>
                   </View>
                 ) : null}
@@ -393,7 +451,11 @@ export default function PlaceDetailScreen() {
               <Text style={styles.placeTitle}>{place.name}</Text>
               {place.formattedAddress ? (
                 <View style={styles.locationRow}>
-                  <Ionicons name="location-outline" size={14} color="rgba(255,255,255,0.9)" />
+                  <Ionicons
+                    name="location-outline"
+                    size={14}
+                    color={themeColor('rgba(255,255,255,0.9)')}
+                  />
                   <Text style={styles.placeLocation} numberOfLines={1}>
                     {place.formattedAddress}
                   </Text>
@@ -436,7 +498,7 @@ export default function PlaceDetailScreen() {
             <View style={styles.expFeaturedCard}>
               <View style={styles.expFeaturedHeader}>
                 <View style={styles.expFeaturedBadgeWrap}>
-                  <Ionicons name="sparkles" size={13} color="#7C3AED" />
+                  <Ionicons name="sparkles" size={13} color={themeColor('#7C3AED')} />
                   <Text style={styles.expFeaturedSubTitle}>TRẢI NGHIỆM ĐẶC SẮC TẠI ĐÂY</Text>
                 </View>
                 {params.expBadge ? (
@@ -452,8 +514,8 @@ export default function PlaceDetailScreen() {
               <View style={styles.expFeaturedMetaRow}>
                 {params.expDuration ? (
                   <View style={styles.expFeaturedMetaChip}>
-                    <Ionicons name="time-outline" size={13} color="#4338CA" />
-                    <Text style={[styles.expFeaturedMetaText, { color: '#4338CA' }]}>
+                    <Ionicons name="time-outline" size={13} color={themeColor('#4338CA')} />
+                    <Text style={[styles.expFeaturedMetaText, { color: themeColor('#4338CA') }]}>
                       {params.expDuration}
                     </Text>
                   </View>
@@ -461,14 +523,14 @@ export default function PlaceDetailScreen() {
 
                 {params.expPriceRange ? (
                   <View style={styles.expFeaturedPriceChip}>
-                    <Ionicons name="pricetag-outline" size={13} color="#059669" />
+                    <Ionicons name="pricetag-outline" size={13} color={themeColor('#059669')} />
                     <Text style={styles.expFeaturedPriceText}>{params.expPriceRange}</Text>
                   </View>
                 ) : null}
 
                 {params.expDistrict || params.expCity ? (
                   <View style={styles.expFeaturedMetaChip}>
-                    <Ionicons name="location-outline" size={13} color="#64748B" />
+                    <Ionicons name="location-outline" size={13} color={themeColor('#64748B')} />
                     <Text style={styles.expFeaturedMetaText}>
                       {params.expDistrict || params.expCity}
                     </Text>
@@ -498,11 +560,15 @@ export default function PlaceDetailScreen() {
                       }}
                       style={styles.expSourceLinkItem}
                     >
-                      <Ionicons name="newspaper-outline" size={13} color={Colors.blue600} />
+                      <Ionicons
+                        name="newspaper-outline"
+                        size={13}
+                        color={themeColor(Colors.blue600)}
+                      />
                       <Text style={styles.expSourceLinkText} numberOfLines={1}>
                         {src.title || 'Xem bài viết giới thiệu'}
                       </Text>
-                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                      <Ionicons name="open-outline" size={12} color={themeColor(Colors.blue600)} />
                     </Pressable>
                   ))}
                 </View>
@@ -564,7 +630,7 @@ export default function PlaceDetailScreen() {
                   >
                     <Image source={getSafeImageSource(img)} style={styles.galleryImage} />
                     <View style={styles.thumbZoomIcon}>
-                      <Ionicons name="expand" size={12} color="#FFFFFF" />
+                      <Ionicons name="expand" size={12} color={themeColor('#FFFFFF')} />
                     </View>
                   </Pressable>
                 ))}
@@ -594,8 +660,10 @@ export default function PlaceDetailScreen() {
                   }
                   hitSlop={8}
                 >
-                  <Ionicons name="create-outline" size={14} color="#0060A9" />
-                  <Text style={[styles.seeAll, { color: '#0060A9' }]}>Viết đánh giá</Text>
+                  <Ionicons name="create-outline" size={14} color={themeColor('#0060A9')} />
+                  <Text style={[styles.seeAll, { color: themeColor('#0060A9') }]}>
+                    Viết đánh giá
+                  </Text>
                 </Pressable>
                 <Pressable
                   onPress={() =>
@@ -644,7 +712,7 @@ export default function PlaceDetailScreen() {
                     <View style={styles.reviewItemHeader}>
                       <Text style={styles.reviewAuthor}>{rev.user?.fullName || 'Du khách'}</Text>
                       <View style={styles.reviewRatingRow}>
-                        <Ionicons name="star" size={12} color="#F59E0B" />
+                        <Ionicons name="star" size={12} color={themeColor('#F59E0B')} />
                         <Text style={styles.reviewRatingNum}>{rev.rating}</Text>
                       </View>
                     </View>
@@ -657,8 +725,10 @@ export default function PlaceDetailScreen() {
                           marginVertical: 3,
                         }}
                       >
-                        <Ionicons name="wallet-outline" size={12} color="#059669" />
-                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#059669' }}>
+                        <Ionicons name="wallet-outline" size={12} color={themeColor('#059669')} />
+                        <Text
+                          style={{ fontSize: 11, fontWeight: '600', color: themeColor('#059669') }}
+                        >
                           Chi tiêu: {spending}
                         </Text>
                       </View>
@@ -686,7 +756,7 @@ export default function PlaceDetailScreen() {
                   })
                 }
               >
-                <Ionicons name="create-outline" size={16} color="#0060A9" />
+                <Ionicons name="create-outline" size={16} color={themeColor('#0060A9')} />
                 <Text style={styles.addReviewBottomBtnText}>Viết đánh giá của bạn</Text>
               </Pressable>
             )}
@@ -708,7 +778,7 @@ export default function PlaceDetailScreen() {
           <Ionicons
             name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
             size={22}
-            color={isBookmarked ? Colors.white : Colors.blue500}
+            color={themeColor(isBookmarked ? Colors.white : Colors.blue500)}
           />
         </Pressable>
       </View>
@@ -728,7 +798,7 @@ export default function PlaceDetailScreen() {
               </Text>
             </View>
             <Pressable style={styles.lightboxCloseBtn} onPress={() => setLightboxVisible(false)}>
-              <Ionicons name="close" size={24} color="#FFFFFF" />
+              <Ionicons name="close" size={24} color={themeColor('#FFFFFF')} />
             </Pressable>
           </SafeAreaView>
 
@@ -770,7 +840,7 @@ export default function PlaceDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Colors.background },
   centerContainer: {
     flex: 1,

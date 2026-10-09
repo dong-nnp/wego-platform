@@ -1,3 +1,4 @@
+import { useResponsiveStyles } from '@/lib/theme-provider';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
 import {
@@ -17,14 +18,18 @@ import { WegoLogo } from '@/components/WegoLogo';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import { LOGIN_PLACEHOLDER } from './data';
 import { authApi } from '@/features/auth/api/auth.api';
+import { signInWithGoogle } from '@/features/auth/api/google-sign-in';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-store';
 import { toast } from '@/components/ui/Toast';
 
 export default function LoginScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [emailError, setEmailError] = useState('');
   const [passwordError, setPasswordError] = useState('');
 
@@ -52,6 +57,7 @@ export default function LoginScreen() {
   };
 
   const handleLogin = async () => {
+    if (loading || googleLoading) return;
     if (!validate()) return;
     setLoading(true);
     setGeneralError('');
@@ -74,8 +80,23 @@ export default function LoginScreen() {
 
   const handleForgotPassword = () => router.push('/(auth)/forgot-password');
   const handleRegister = () => router.push('/(auth)/register');
-  const handleSocial = (_provider: string) => {
-    // Handle social login
+  const handleGoogleLogin = async () => {
+    if (loading || googleLoading) return;
+    setGoogleLoading(true);
+    setGeneralError('');
+    try {
+      const response = await signInWithGoogle();
+      if (!response) return;
+      await login(response);
+      toast.success('Đăng nhập thành công!');
+      router.replace('/home');
+    } catch (error) {
+      const message = getFriendlyErrorMessage(error);
+      setGeneralError(message);
+      toast.error(message);
+    } finally {
+      setGoogleLoading(false);
+    }
   };
 
   return (
@@ -124,7 +145,13 @@ export default function LoginScreen() {
                 rightAction={{ label: 'Quên mật khẩu?', onPress: handleForgotPassword }}
               />
 
-              <PrimaryButton label="Đăng nhập" onPress={handleLogin} loading={loading} fullWidth />
+              <PrimaryButton
+                label="Đăng nhập"
+                onPress={handleLogin}
+                loading={loading}
+                disabled={googleLoading}
+                fullWidth
+              />
             </View>
 
             {/* OR separator */}
@@ -136,8 +163,12 @@ export default function LoginScreen() {
 
             {/* Social buttons */}
             <View style={styles.socialRow}>
-              <SocialButton provider="google" onPress={() => handleSocial('google')} />
-              <SocialButton provider="facebook" onPress={() => handleSocial('facebook')} />
+              <SocialButton
+                provider="google"
+                onPress={handleGoogleLogin}
+                loading={googleLoading}
+                disabled={loading}
+              />
             </View>
 
             {/* Register link */}
@@ -153,7 +184,7 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -208,7 +239,7 @@ const styles = StyleSheet.create({
   separatorText: {
     fontSize: FontSize.xs,
     fontWeight: '600',
-    color: Colors.blue200,
+    color: Colors.textMuted,
     letterSpacing: 1,
   },
   socialRow: {
@@ -241,4 +272,10 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontWeight: '600',
   },
+});
+
+const compactStyles = StyleSheet.create({
+  scroll: { paddingHorizontal: 16 },
+  card: { padding: 16 },
+  logoSection: { paddingTop: 24, paddingBottom: 24 },
 });

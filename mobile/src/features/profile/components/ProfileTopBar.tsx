@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet, View } from 'react-native';
 
@@ -8,6 +9,9 @@ import { NotificationBell } from '@/components/NotificationBell';
 import { Colors, Spacing } from '@/lib/theme';
 
 export function ProfileTopBar() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   return (
     <View style={styles.topBar}>
       <WegoLogo variant="blue" size="md" />
@@ -18,9 +22,9 @@ export function ProfileTopBar() {
           hitSlop={8}
           onPress={() => router.push('/chat' as never)}
         >
-          <Ionicons name="chatbox-outline" size={20} color={Colors.blue600} />
+          <Ionicons name="chatbox-outline" size={20} color={themeColor(Colors.blue600)} />
         </Pressable>
-        <NotificationBell size={20} color={Colors.blue600} />
+        <NotificationBell size={20} color={themeColor(Colors.blue600)} />
         <Pressable
           accessibilityLabel="Hồ sơ cá nhân"
           accessibilityRole="button"
@@ -33,7 +37,7 @@ export function ProfileTopBar() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   topBar: {
     height: 64,
     paddingHorizontal: 20,

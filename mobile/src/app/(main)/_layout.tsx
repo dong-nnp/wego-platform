@@ -1,7 +1,8 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Tabs } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { FontSize } from '@/lib/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface TabIconProps {
   name: keyof typeof Ionicons.glyphMap;
@@ -11,7 +12,10 @@ interface TabIconProps {
 }
 
 function TabIcon({ name, nameActive, label, focused }: TabIconProps) {
-  const iconColor = focused ? '#0060A9' : '#414751';
+  const styles = useAppStyles(baseStyles);
+
+  const themeColor = useThemeColor();
+  const iconColor = themeColor(focused ? '#0060A9' : '#414751');
   return (
     <View style={[styles.tabItem, focused && styles.tabItemActive]}>
       <Ionicons name={focused ? nameActive : name} size={22} color={iconColor} />
@@ -26,14 +30,20 @@ function TabIcon({ name, nameActive, label, focused }: TabIconProps) {
 }
 
 export default function MainLayout() {
+  const insets = useSafeAreaInsets();
+  const styles = useAppStyles(baseStyles);
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarStyle: styles.tabBar,
+        tabBarStyle: [
+          styles.tabBar,
+          { height: 68 + insets.bottom, paddingBottom: Math.max(insets.bottom, 8) },
+        ],
         tabBarShowLabel: false,
         tabBarIconStyle: {
-          width: 70,
+          width: '100%',
           height: 60,
         },
       }}
@@ -127,7 +137,7 @@ export default function MainLayout() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   tabBar: {
     backgroundColor: '#F8F9FF',
     borderTopWidth: 0,
@@ -143,10 +153,11 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   tabItem: {
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
-    width: 68,
+    width: '100%',
     height: 56,
     gap: 3,
   },
@@ -154,7 +165,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#C2DAFF',
   },
   tabLabel: {
-    fontSize: FontSize.xs - 2,
+    fontSize: 10,
     marginTop: 1,
   },
 });

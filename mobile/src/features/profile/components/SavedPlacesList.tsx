@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -20,6 +21,9 @@ import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import type { FavoritePlaceItem } from '@/lib/types/api.types';
 
 export function SavedPlacesList() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [favorites, setFavorites] = useState<FavoritePlaceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,9 +61,7 @@ export function SavedPlacesList() {
       toast.info('Đã bỏ lưu địa điểm.');
       setTargetItem(null);
     } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message || 'Không thể lưu địa điểm. Vui lòng thử lại.',
-      );
+      toast.error(err?.response?.data?.message || 'Không thể lưu địa điểm. Vui lòng thử lại.');
     } finally {
       setIsDeleting(false);
     }
@@ -87,11 +89,11 @@ export function SavedPlacesList() {
       </View>
 
       <View style={styles.searchBar}>
-        <Ionicons name="search-outline" size={19} color={Colors.textMuted} />
+        <Ionicons name="search-outline" size={19} color={themeColor(Colors.textMuted)} />
         <TextInput
           onChangeText={setQuery}
           placeholder="Tìm kiếm địa điểm đã lưu..."
-          placeholderTextColor={Colors.textMuted}
+          placeholderTextColor={themeColor(Colors.textMuted)}
           returnKeyType="search"
           style={styles.searchInput}
           value={query}
@@ -107,7 +109,7 @@ export function SavedPlacesList() {
           <SearchPlacesSkeleton count={3} />
         ) : error ? (
           <View style={styles.centerContainer}>
-            <Ionicons name="alert-circle-outline" size={32} color="#EF4444" />
+            <Ionicons name="alert-circle-outline" size={32} color={themeColor('#EF4444')} />
             <Text style={styles.errorText}>{error}</Text>
             <Pressable style={styles.retryBtn} onPress={fetchFavorites}>
               <Text style={styles.retryBtnText}>Thử lại</Text>
@@ -115,7 +117,7 @@ export function SavedPlacesList() {
           </View>
         ) : filteredPlaces.length === 0 ? (
           <View style={styles.emptyContainer}>
-            <Ionicons name="bookmark-outline" size={48} color="#CBD5E1" />
+            <Ionicons name="bookmark-outline" size={48} color={themeColor('#CBD5E1')} />
             <Text style={styles.emptyTitle}>
               {query ? 'Không tìm thấy địa điểm nào' : 'Chưa có địa điểm nào được lưu'}
             </Text>
@@ -165,7 +167,11 @@ export function SavedPlacesList() {
                       </Text>
                       {fav.place.formattedAddress ? (
                         <View style={styles.locationRow}>
-                          <Ionicons name="location-outline" size={14} color={Colors.textMuted} />
+                          <Ionicons
+                            name="location-outline"
+                            size={14}
+                            color={themeColor(Colors.textMuted)}
+                          />
                           <Text style={styles.location} numberOfLines={1}>
                             {fav.place.formattedAddress}
                           </Text>
@@ -179,7 +185,7 @@ export function SavedPlacesList() {
                       style={styles.deleteButton}
                       onPress={() => handleDeleteFavorite(fav)}
                     >
-                      <Ionicons name="trash-outline" size={19} color={Colors.error} />
+                      <Ionicons name="trash-outline" size={19} color={themeColor(Colors.error)} />
                     </Pressable>
                   </View>
                 </Pressable>
@@ -206,7 +212,7 @@ export function SavedPlacesList() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: '#F8FAFC' },
   content: { padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl },
   title: { fontSize: FontSize.lg, fontWeight: '800', color: '#0F172A' },

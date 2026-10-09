@@ -6,7 +6,10 @@ export default function OnboardingLayout() {
       screenOptions={{
         headerShown: false,
         animation: 'fade',
+        statusBarStyle: 'light',
       }}
-    />
+    >
+      <Stack.Screen name="splash/index" options={{ statusBarStyle: 'dark' }} />
+    </Stack>
   );
 }

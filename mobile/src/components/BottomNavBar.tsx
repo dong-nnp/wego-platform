@@ -1,7 +1,8 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { FontSize } from '@/lib/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface BottomNavBarProps {
   activeTab?: 'home' | 'search' | 'trip' | 'community' | 'profile';
@@ -54,11 +55,15 @@ const TABS: TabItemConfig[] = [
 ];
 
 export default function BottomNavBar({ activeTab = 'trip' }: BottomNavBarProps) {
+  const styles = useAppStyles(baseStyles);
+  const insets = useSafeAreaInsets();
+  const themeColor = useThemeColor();
+
   return (
-    <View style={styles.tabBar}>
+    <View style={[styles.tabBar, { height: 68 + insets.bottom, paddingBottom: 6 + insets.bottom }]}>
       {TABS.map((tab) => {
         const focused = tab.key === activeTab;
-        const iconColor = focused ? '#0058A8' : '#94A3B8';
+        const iconColor = themeColor(focused ? '#0058A8' : '#94A3B8');
 
         return (
           <TouchableOpacity
@@ -81,7 +86,7 @@ export default function BottomNavBar({ activeTab = 'trip' }: BottomNavBarProps) 
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   tabBar: {
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
@@ -100,10 +105,12 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   tabItem: {
+    minWidth: 0,
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 14,
-    width: 68,
+    width: undefined,
     height: 52,
     gap: 3,
   },
@@ -111,7 +118,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#DCEBFC',
   },
   tabLabel: {
-    fontSize: FontSize.xs - 2,
+    fontSize: 10,
     marginTop: 1,
   },
 });

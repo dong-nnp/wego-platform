@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
@@ -30,6 +31,9 @@ function formatDate(dateStr?: string | null): string {
 }
 
 export default function JoinTripScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{ token?: string }>();
   const token = params.token?.trim() || '';
 
@@ -103,7 +107,7 @@ export default function JoinTripScreen() {
           onPress={() => router.replace('/(main)/trip' as any)}
           hitSlop={10}
         >
-          <Ionicons name="close" size={24} color="#0F172A" />
+          <Ionicons name="close" size={24} color={themeColor('#0F172A')} />
         </Pressable>
         <Text style={styles.headerTitle}>Lời mời tham gia chuyến đi</Text>
         <View style={{ width: 40 }} />
@@ -112,13 +116,13 @@ export default function JoinTripScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {loading ? (
           <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color="#0058A8" />
+            <ActivityIndicator size="large" color={themeColor('#0058A8')} />
             <Text style={styles.loadingText}>Đang tải thông tin chuyến đi...</Text>
           </View>
         ) : error ? (
           <View style={styles.centerContainer}>
             <View style={styles.errorIconCircle}>
-              <Ionicons name="alert-circle-outline" size={42} color="#EF4444" />
+              <Ionicons name="alert-circle-outline" size={42} color={themeColor('#EF4444')} />
             </View>
             <Text style={styles.errorTitle}>Không thể mở lời mời</Text>
             <Text style={styles.errorSubtitle}>{error}</Text>
@@ -139,7 +143,7 @@ export default function JoinTripScreen() {
               style={styles.banner}
             >
               <View style={styles.bannerIconWrap}>
-                <Ionicons name="airplane" size={26} color="#FFFFFF" />
+                <Ionicons name="airplane" size={26} color={themeColor('#FFFFFF')} />
               </View>
               <Text style={styles.bannerHeading}>Bạn được mời vào chuyến đi!</Text>
               <Text style={styles.bannerSubheading}>
@@ -158,7 +162,7 @@ export default function JoinTripScreen() {
               {/* Creator row */}
               <View style={styles.ownerRow}>
                 <UserAvatar
-                  url={preview.owner?.avatarUrl}
+                  url={preview.owner?.avatarUrl ?? null}
                   name={preview.owner?.fullName}
                   size={44}
                   style={styles.ownerAvatar}
@@ -172,7 +176,7 @@ export default function JoinTripScreen() {
               {/* Specs grid */}
               <View style={styles.specsGrid}>
                 <View style={styles.specItem}>
-                  <Ionicons name="calendar-outline" size={16} color="#0058A8" />
+                  <Ionicons name="calendar-outline" size={16} color={themeColor('#0058A8')} />
                   <Text style={styles.specLabel}>Thời gian</Text>
                   <Text style={styles.specValue}>
                     {preview.numberOfDays ? `${preview.numberOfDays} ngày` : 'Linh hoạt'}
@@ -183,7 +187,7 @@ export default function JoinTripScreen() {
                 </View>
 
                 <View style={styles.specItem}>
-                  <Ionicons name="people-outline" size={16} color="#0284C7" />
+                  <Ionicons name="people-outline" size={16} color={themeColor('#0284C7')} />
                   <Text style={styles.specLabel}>Thành viên</Text>
                   <Text style={styles.specValue}>{preview.memberCount} người tham gia</Text>
                   {preview.numberOfPeople ? (
@@ -195,7 +199,7 @@ export default function JoinTripScreen() {
               {/* Expiry note */}
               {preview.expiredAt ? (
                 <View style={styles.expiryRow}>
-                  <Ionicons name="time-outline" size={14} color="#64748B" />
+                  <Ionicons name="time-outline" size={14} color={themeColor('#64748B')} />
                   <Text style={styles.expiryText}>
                     Lời mời có hiệu lực đến: {formatDate(preview.expiredAt)}
                   </Text>
@@ -209,10 +213,10 @@ export default function JoinTripScreen() {
                 disabled={joining}
               >
                 {joining ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
-                    <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                    <Ionicons name="checkmark-circle" size={18} color={themeColor('#FFFFFF')} />
                     <Text style={styles.acceptBtnText}>Tham gia chuyến đi ngay</Text>
                   </>
                 )}
@@ -233,7 +237,7 @@ export default function JoinTripScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#F8FAFC',

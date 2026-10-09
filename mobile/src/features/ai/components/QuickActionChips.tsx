@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +17,9 @@ interface QuickActionChipsProps {
 }
 
 export const QuickActionChips: React.FC<QuickActionChipsProps> = ({ chips }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   if (!chips || chips.length === 0) return null;
 
   return (
@@ -35,7 +39,7 @@ export const QuickActionChips: React.FC<QuickActionChipsProps> = ({ chips }) => 
                   end={{ x: 1, y: 0 }}
                   style={styles.primaryGradient}
                 >
-                  <Ionicons name={chip.iconName} size={15} color="#FFFFFF" />
+                  <Ionicons name={chip.iconName} size={15} color={themeColor('#FFFFFF')} />
                   <Text style={styles.primaryChipText}>{chip.label}</Text>
                 </LinearGradient>
               </Pressable>
@@ -44,7 +48,7 @@ export const QuickActionChips: React.FC<QuickActionChipsProps> = ({ chips }) => 
 
           return (
             <Pressable key={chip.id} style={styles.secondaryChipBtn} onPress={chip.onPress}>
-              <Ionicons name={chip.iconName} size={14} color="#0060A9" />
+              <Ionicons name={chip.iconName} size={14} color={themeColor('#0060A9')} />
               <Text style={styles.secondaryChipText}>{chip.label}</Text>
             </Pressable>
           );
@@ -56,7 +60,7 @@ export const QuickActionChips: React.FC<QuickActionChipsProps> = ({ chips }) => 
 
 export default QuickActionChips;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     marginVertical: 8,
     width: '100%',

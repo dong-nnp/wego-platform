@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from '@/lib/navigation';
@@ -9,6 +10,9 @@ import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { SPLASH_CONTENT } from './data';
 
 export default function SplashScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [logoOpacity] = useState(() => new Animated.Value(0));
   const [logoScale] = useState(() => new Animated.Value(0.85));
   const [taglineOpacity] = useState(() => new Animated.Value(0));
@@ -34,7 +38,11 @@ export default function SplashScreen() {
 
   return (
     <LinearGradient
-      colors={['#FFFFFF', '#F0F6FE', '#E1EEFD']}
+      colors={[
+        themeColor('#FFFFFF', 'background'),
+        themeColor('#F0F6FE', 'background'),
+        themeColor('#E1EEFD', 'background'),
+      ]}
       locations={[0, 0.45, 1]}
       style={styles.container}
     >
@@ -61,7 +69,7 @@ export default function SplashScreen() {
             >
               <View style={styles.btnContentRow}>
                 <Text style={styles.primaryBtnText}>Khởi đầu</Text>
-                <Ionicons name="arrow-forward" size={19} color="#FFFFFF" />
+                <Ionicons name="arrow-forward" size={19} color={themeColor('#FFFFFF')} />
               </View>
             </LinearGradient>
           </Pressable>
@@ -77,7 +85,7 @@ export default function SplashScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
   },

@@ -3,6 +3,7 @@ import type {
   AuthResponse,
   MessageResponse,
   TokenPairResponse,
+  UserProfile,
   VerifyOtpResponse,
 } from '@/lib/types/api.types';
 
@@ -32,6 +33,24 @@ export interface ResetPasswordPayload {
 }
 
 export const authApi = {
+  async loginWithGoogle(idToken: string): Promise<AuthResponse> {
+    // Google login returns a minimal user; load the profile before storing the session.
+    const tokens = await apiFetch<TokenPairResponse>(
+      '/api/v1/auth/google',
+      {
+        method: 'POST',
+        body: JSON.stringify({ idToken, platform: 'ANDROID' }),
+      },
+      { skipAuth: true },
+    );
+    const user = await apiFetch<UserProfile>(
+      '/api/v1/users/me',
+      { headers: { Authorization: `Bearer ${tokens.accessToken}` } },
+      { skipAuth: true },
+    );
+    return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, user };
+  },
+
   register(payload: RegisterPayload): Promise<AuthResponse> {
     return apiFetch<AuthResponse>(
       '/api/v1/auth/register',

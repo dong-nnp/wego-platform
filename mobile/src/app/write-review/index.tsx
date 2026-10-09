@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
@@ -31,6 +32,9 @@ const SPENDING_RANGES = [
 ];
 
 export default function WriteReviewScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     googlePlaceId?: string;
     placeId?: string;
@@ -160,7 +164,10 @@ export default function WriteReviewScreen() {
       if (uploadedUrls.length > 0) {
         setPhotos((prev) => [...prev, ...uploadedUrls].slice(0, 6));
         if (failCount > 0) {
-          toast.warning(`Đã tải lên ${uploadedUrls.length} ảnh (${failCount} ảnh bị lỗi).`, 'Tải ảnh');
+          toast.warning(
+            `Đã tải lên ${uploadedUrls.length} ảnh (${failCount} ảnh bị lỗi).`,
+            'Tải ảnh',
+          );
         } else {
           toast.success(`Đã thêm ${uploadedUrls.length} ảnh vào đánh giá.`);
         }
@@ -259,7 +266,7 @@ export default function WriteReviewScreen() {
             }
           }}
         >
-          <Ionicons name="arrow-back" size={20} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color={themeColor('#1E293B')} />
         </Pressable>
         <Text style={styles.headerTitle}>Viết đánh giá</Text>
         <View style={{ width: 40 }} />
@@ -279,7 +286,7 @@ export default function WriteReviewScreen() {
               {placeInfo.name}
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 }}>
-              <Ionicons name="location-outline" size={13} color={Colors.textMuted} />
+              <Ionicons name="location-outline" size={13} color={themeColor(Colors.textMuted)} />
               <Text style={styles.restaurantLocation} numberOfLines={1}>
                 {placeInfo.location}
               </Text>
@@ -301,7 +308,7 @@ export default function WriteReviewScreen() {
                 <Ionicons
                   name={star <= rating ? 'star' : 'star-outline'}
                   size={36}
-                  color={star <= rating ? '#F59E0B' : '#CBD5E1'}
+                  color={themeColor(star <= rating ? '#F59E0B' : '#CBD5E1')}
                 />
               </Pressable>
             ))}
@@ -316,7 +323,7 @@ export default function WriteReviewScreen() {
             value={comment}
             onChangeText={setComment}
             placeholder="Chia sẻ trải nghiệm thực tế, món ăn hoặc không gian tại đây..."
-            placeholderTextColor={Colors.blue200}
+            placeholderTextColor={themeColor(Colors.textMuted)}
             multiline
             numberOfLines={6}
             textAlignVertical="top"
@@ -328,7 +335,7 @@ export default function WriteReviewScreen() {
         <View style={styles.spendingSection}>
           <View style={styles.spendingHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Ionicons name="wallet-outline" size={16} color="#0060A9" />
+              <Ionicons name="wallet-outline" size={16} color={themeColor('#0060A9')} />
               <Text style={styles.inputLabel}>Chi tiêu trung bình / người</Text>
             </View>
             <Text style={styles.spendingOptional}>Tùy chọn</Text>
@@ -390,12 +397,14 @@ export default function WriteReviewScreen() {
             >
               {uploadingPhotos ? (
                 <View style={{ alignItems: 'center', justifyContent: 'center' }}>
-                  <ActivityIndicator size="small" color="#0060A9" />
-                  <Text style={[styles.addPhotoText, { fontSize: 9, marginTop: 4 }]}>Đang tải...</Text>
+                  <ActivityIndicator size="small" color={themeColor('#0060A9')} />
+                  <Text style={[styles.addPhotoText, { fontSize: 9, marginTop: 4 }]}>
+                    Đang tải...
+                  </Text>
                 </View>
               ) : (
                 <>
-                  <Ionicons name="camera-outline" size={24} color="#94A3B8" />
+                  <Ionicons name="camera-outline" size={24} color={themeColor('#94A3B8')} />
                   <Text style={styles.addPhotoText}>Thêm</Text>
                 </>
               )}
@@ -409,7 +418,7 @@ export default function WriteReviewScreen() {
                   onPress={() => removePhoto(idx)}
                   disabled={submitting || uploadingPhotos}
                 >
-                  <Ionicons name="close" size={12} color="#FFFFFF" />
+                  <Ionicons name="close" size={12} color={themeColor('#FFFFFF')} />
                 </Pressable>
               </View>
             ))}
@@ -427,7 +436,7 @@ export default function WriteReviewScreen() {
             onPress={handleSubmit}
           >
             {submitting ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
+              <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
             ) : (
               <View
                 style={{
@@ -437,7 +446,7 @@ export default function WriteReviewScreen() {
                   gap: 6,
                 }}
               >
-                <Ionicons name="send" size={16} color="#FFFFFF" />
+                <Ionicons name="send" size={16} color={themeColor('#FFFFFF')} />
                 <Text style={styles.submitBtnText}>Gửi đánh giá</Text>
               </View>
             )}
@@ -448,7 +457,7 @@ export default function WriteReviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#F8FAFC',

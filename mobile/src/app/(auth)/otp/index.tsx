@@ -1,3 +1,4 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
@@ -13,6 +14,9 @@ import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { toast } from '@/components/ui/Toast';
 
 export default function OtpScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{ email?: string; message?: string }>();
   const email = params.email || '';
 
@@ -106,7 +110,7 @@ export default function OtpScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <Pressable onPress={() => router.back()} style={styles.backBtn}>
-        <Ionicons name="arrow-back" size={20} color="#1E293B" />
+        <Ionicons name="arrow-back" size={20} color={themeColor('#1E293B')} />
       </Pressable>
 
       <View style={styles.container}>
@@ -116,7 +120,7 @@ export default function OtpScreen() {
 
         <View style={styles.card}>
           <View style={styles.iconWrapper}>
-            <Ionicons name="phone-portrait-outline" size={32} color="#1E293B" />
+            <Ionicons name="phone-portrait-outline" size={32} color={themeColor('#1E293B')} />
           </View>
 
           <Text style={styles.title}>Xác thực OTP</Text>
@@ -181,7 +185,7 @@ export default function OtpScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   backBtn: {
     marginTop: Spacing.md,
@@ -285,4 +289,11 @@ const styles = StyleSheet.create({
   resendText: { fontSize: FontSize.sm, color: Colors.textMuted },
   countdown: { fontSize: FontSize.sm, color: Colors.textMuted, fontWeight: '600' },
   resendLink: { fontSize: FontSize.sm, color: Colors.blue500, fontWeight: '700' },
+});
+
+const compactStyles = StyleSheet.create({
+  scroll: { paddingHorizontal: 16 },
+  card: { padding: 16 },
+  otpRow: { gap: 4 },
+  otpBox: { minWidth: 0 },
 });

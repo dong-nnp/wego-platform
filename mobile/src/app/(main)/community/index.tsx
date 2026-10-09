@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from 'expo-router';
 import { router } from '@/lib/navigation';
@@ -56,6 +57,9 @@ function formatTimeAgo(dateString?: string): string {
 }
 
 export default function CommunityScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const { user } = useAuth();
   const [activeFilter, setActiveFilter] = useState('all');
   const [posts, setPosts] = useState<CommunityPostSummary[]>([]);
@@ -83,9 +87,28 @@ export default function CommunityScreen() {
     if (activeFilter === 'all') return posts;
     if (activeFilter === 'nature') {
       const keywords = [
-        'biển', 'núi', 'rừng', 'hồ', 'thiên nhiên', 'đảo', 'thác', 'đèo',
-        'bãi', 'đồi', 'nature', 'trekking', 'vườn', 'phong cảnh', 'vịnh',
-        'suối', 'cắm trại', 'camp', 'đà lạt', 'sapa', 'hà giang', 'phú quốc'
+        'biển',
+        'núi',
+        'rừng',
+        'hồ',
+        'thiên nhiên',
+        'đảo',
+        'thác',
+        'đèo',
+        'bãi',
+        'đồi',
+        'nature',
+        'trekking',
+        'vườn',
+        'phong cảnh',
+        'vịnh',
+        'suối',
+        'cắm trại',
+        'camp',
+        'đà lạt',
+        'sapa',
+        'hà giang',
+        'phú quốc',
       ];
       return posts.filter((p) => {
         const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
@@ -94,9 +117,26 @@ export default function CommunityScreen() {
     }
     if (activeFilter === 'food') {
       const keywords = [
-        'ăn', 'ẩm thực', 'quán', 'món', 'uống', 'cafe', 'cà phê', 'food',
-        'nhà hàng', 'bún', 'phở', 'lẩu', 'nướng', 'bánh', 'đặc sản', 'chợ đêm',
-        'nem', 'bánh mì', 'chè', 'hải sản'
+        'ăn',
+        'ẩm thực',
+        'quán',
+        'món',
+        'uống',
+        'cafe',
+        'cà phê',
+        'food',
+        'nhà hàng',
+        'bún',
+        'phở',
+        'lẩu',
+        'nướng',
+        'bánh',
+        'đặc sản',
+        'chợ đêm',
+        'nem',
+        'bánh mì',
+        'chè',
+        'hải sản',
       ];
       return posts.filter((p) => {
         const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
@@ -105,8 +145,19 @@ export default function CommunityScreen() {
     }
     if (activeFilter === 'culture') {
       const keywords = [
-        'chùa', 'đền', 'di tích', 'lăng', 'phố cổ', 'bảo tàng', 'lịch sử',
-        'cổ kính', 'huế', 'hội an', 'hà nội', 'văn hoá', 'kiến trúc'
+        'chùa',
+        'đền',
+        'di tích',
+        'lăng',
+        'phố cổ',
+        'bảo tàng',
+        'lịch sử',
+        'cổ kính',
+        'huế',
+        'hội an',
+        'hà nội',
+        'văn hoá',
+        'kiến trúc',
       ];
       return posts.filter((p) => {
         const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
@@ -115,8 +166,17 @@ export default function CommunityScreen() {
     }
     if (activeFilter === 'chill') {
       const keywords = [
-        'resort', 'chill', 'nghỉ dưỡng', 'homestay', 'khách sạn', 'view',
-        'hoàng hôn', 'bình minh', 'spa', 'thư giãn', 'biển vắng'
+        'resort',
+        'chill',
+        'nghỉ dưỡng',
+        'homestay',
+        'khách sạn',
+        'view',
+        'hoàng hôn',
+        'bình minh',
+        'spa',
+        'thư giãn',
+        'biển vắng',
       ];
       return posts.filter((p) => {
         const text = `${p.title || ''} ${p.content || ''} ${p.trip?.title || ''}`.toLowerCase();
@@ -159,23 +219,29 @@ export default function CommunityScreen() {
     };
   }, [selectTripModalVisible, shareModalVisible, navigation]);
 
-  const fetchPosts = useCallback(async (pageNum = 1, append = false) => {
-    try {
-      const PAGE_SIZE = 15;
-      const res = await communityApi.listPosts({ page: pageNum, limit: PAGE_SIZE });
-      const newItems = res.data || [];
-      if (append) {
-        setPosts((prev) => [...prev, ...newItems]);
-      } else {
-        setPosts(newItems);
+  const fetchPosts = useCallback(
+    async (pageNum = 1, append = false) => {
+      try {
+        const PAGE_SIZE = 15;
+        const res = await communityApi.listPosts({ page: pageNum, limit: PAGE_SIZE });
+        const newItems = res.data || [];
+        if (append) {
+          setPosts((prev) => [...prev, ...newItems]);
+        } else {
+          setPosts(newItems);
+        }
+        setPage(pageNum);
+        const total = res.total ?? 0;
+        setHasMore(
+          newItems.length >= PAGE_SIZE &&
+            (append ? posts.length + newItems.length : newItems.length) < total,
+        );
+      } catch {
+        // Keep existing
       }
-      setPage(pageNum);
-      const total = res.total ?? 0;
-      setHasMore(newItems.length >= PAGE_SIZE && (append ? posts.length + newItems.length : newItems.length) < total);
-    } catch {
-      // Keep existing
-    }
-  }, [posts.length]);
+    },
+    [posts.length],
+  );
 
   useEffect(() => {
     fetchPosts(1, false).finally(() => setLoading(false));
@@ -239,7 +305,8 @@ export default function CommunityScreen() {
       setConfirmModal({
         visible: true,
         title: 'Yêu cầu đăng nhập',
-        message: 'Vui lòng đăng nhập tài khoản WEGO để sao chép lịch trình này về tài khoản của bạn.',
+        message:
+          'Vui lòng đăng nhập tài khoản WEGO để sao chép lịch trình này về tài khoản của bạn.',
         confirmText: 'Đăng nhập ngay',
         cancelText: 'Để sau',
         variant: 'primary',
@@ -307,7 +374,8 @@ export default function CommunityScreen() {
         setConfirmModal({
           visible: true,
           title: 'Chưa có chuyến đi hoàn thành',
-          message: 'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Hãy vào mục "Chuyến đi" để hoàn thành lịch trình của bạn nhé!',
+          message:
+            'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Hãy vào mục "Chuyến đi" để hoàn thành lịch trình của bạn nhé!',
           confirmText: 'Đến Chuyến đi',
           cancelText: 'Đóng',
           variant: 'info',
@@ -399,9 +467,9 @@ export default function CommunityScreen() {
             onPress={() => router.push('/chat')}
             style={styles.iconBtn}
           >
-            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
+            <Ionicons name="chatbox-outline" size={18} color={themeColor('#1E293B')} />
           </Pressable>
-          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
+          <NotificationBell size={18} color={themeColor('#1E293B')} style={styles.iconBtn} />
           <Pressable
             accessibilityLabel="Hồ sơ cá nhân"
             accessibilityRole="button"
@@ -437,7 +505,7 @@ export default function CommunityScreen() {
               <Ionicons
                 name="compass-outline"
                 size={14}
-                color={activeFilter === 'all' ? '#FFFFFF' : '#475569'}
+                color={themeColor(activeFilter === 'all' ? '#FFFFFF' : '#475569')}
               />
               <Text style={[styles.filterText, activeFilter === 'all' && styles.filterTextActive]}>
                 Tất cả
@@ -452,7 +520,7 @@ export default function CommunityScreen() {
               <Ionicons
                 name="leaf-outline"
                 size={14}
-                color={activeFilter === 'nature' ? '#FFFFFF' : '#475569'}
+                color={themeColor(activeFilter === 'nature' ? '#FFFFFF' : '#475569')}
               />
               <Text
                 style={[styles.filterText, activeFilter === 'nature' && styles.filterTextActive]}
@@ -469,7 +537,7 @@ export default function CommunityScreen() {
               <Ionicons
                 name="restaurant-outline"
                 size={14}
-                color={activeFilter === 'food' ? '#FFFFFF' : '#475569'}
+                color={themeColor(activeFilter === 'food' ? '#FFFFFF' : '#475569')}
               />
               <Text style={[styles.filterText, activeFilter === 'food' && styles.filterTextActive]}>
                 Ẩm thực
@@ -484,9 +552,11 @@ export default function CommunityScreen() {
               <Ionicons
                 name="business-outline"
                 size={14}
-                color={activeFilter === 'culture' ? '#FFFFFF' : '#475569'}
+                color={themeColor(activeFilter === 'culture' ? '#FFFFFF' : '#475569')}
               />
-              <Text style={[styles.filterText, activeFilter === 'culture' && styles.filterTextActive]}>
+              <Text
+                style={[styles.filterText, activeFilter === 'culture' && styles.filterTextActive]}
+              >
                 Văn hoá
               </Text>
             </View>
@@ -499,9 +569,11 @@ export default function CommunityScreen() {
               <Ionicons
                 name="cafe-outline"
                 size={14}
-                color={activeFilter === 'chill' ? '#FFFFFF' : '#475569'}
+                color={themeColor(activeFilter === 'chill' ? '#FFFFFF' : '#475569')}
               />
-              <Text style={[styles.filterText, activeFilter === 'chill' && styles.filterTextActive]}>
+              <Text
+                style={[styles.filterText, activeFilter === 'chill' && styles.filterTextActive]}
+              >
                 Nghỉ dưỡng
               </Text>
             </View>
@@ -559,7 +631,7 @@ export default function CommunityScreen() {
                         <Ionicons
                           name={durationText ? 'time-outline' : 'earth'}
                           size={13}
-                          color="#0058A8"
+                          color={themeColor('#0058A8')}
                         />
                         <Text style={styles.visibilityText}>{durationText || 'Công khai'}</Text>
                       </View>
@@ -567,7 +639,7 @@ export default function CommunityScreen() {
                         <Ionicons
                           name={post.isLiked ? 'heart' : 'heart-outline'}
                           size={16}
-                          color={post.isLiked ? '#EF4444' : '#1E293B'}
+                          color={themeColor(post.isLiked ? '#EF4444' : '#1E293B')}
                         />
                       </Pressable>
                     </View>
@@ -588,10 +660,22 @@ export default function CommunityScreen() {
                           </Text>
                           {costText ? (
                             <View style={{ alignItems: 'flex-end', marginLeft: 8 }}>
-                              <Text style={{ fontSize: 14, fontWeight: '800', color: '#0058A8' }}>
+                              <Text
+                                style={{
+                                  fontSize: 14,
+                                  fontWeight: '800',
+                                  color: themeColor('#0058A8'),
+                                }}
+                              >
                                 {costText}
                               </Text>
-                              <Text style={{ fontSize: 9, fontWeight: '600', color: '#64748B' }}>
+                              <Text
+                                style={{
+                                  fontSize: 9,
+                                  fontWeight: '600',
+                                  color: themeColor('#64748B'),
+                                }}
+                              >
                                 TRỌN GÓI
                               </Text>
                             </View>
@@ -605,8 +689,15 @@ export default function CommunityScreen() {
                             marginTop: 4,
                           }}
                         >
-                          <Ionicons name="location-outline" size={13} color="#64748B" />
-                          <Text style={{ fontSize: 12, color: '#64748B' }} numberOfLines={1}>
+                          <Ionicons
+                            name="location-outline"
+                            size={13}
+                            color={themeColor('#64748B')}
+                          />
+                          <Text
+                            style={{ fontSize: 12, color: themeColor('#64748B') }}
+                            numberOfLines={1}
+                          >
                             {tripLocation}
                           </Text>
                         </View>
@@ -629,13 +720,16 @@ export default function CommunityScreen() {
                     <View style={styles.authorRow}>
                       <View style={styles.authorLeft}>
                         <UserAvatar
-                          url={post.user.avatarUrl}
+                          userId={post.user.id ?? null}
+                          url={post.user.avatarUrl ?? null}
                           name={post.user.fullName}
                           size={28}
                           style={styles.authorAvatar}
                         />
                         <View style={{ flexShrink: 1 }}>
-                          <Text style={styles.authorName} numberOfLines={1}>{post.user.fullName}</Text>
+                          <Text style={styles.authorName} numberOfLines={1}>
+                            {post.user.fullName}
+                          </Text>
                           {post.createdAt ? (
                             <Text style={styles.timeAgoText}>{formatTimeAgo(post.createdAt)}</Text>
                           ) : null}
@@ -646,12 +740,16 @@ export default function CommunityScreen() {
                           <Ionicons
                             name={post.isLiked ? 'heart' : 'heart-outline'}
                             size={14}
-                            color={post.isLiked ? '#EF4444' : Colors.textMuted}
+                            color={themeColor(post.isLiked ? '#EF4444' : Colors.textMuted)}
                           />
                           <Text style={styles.statText}>{post.likeCount}</Text>
                         </View>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                          <Ionicons name="chatbubble-outline" size={14} color={Colors.textMuted} />
+                          <Ionicons
+                            name="chatbubble-outline"
+                            size={14}
+                            color={themeColor(Colors.textMuted)}
+                          />
                           <Text style={styles.statText}>{post.commentCount}</Text>
                         </View>
                       </View>
@@ -659,7 +757,7 @@ export default function CommunityScreen() {
 
                     {/* Nút Sao chép kế hoạch chuẩn WEGO */}
                     <Pressable style={styles.cloneTripBtn} onPress={() => handleCloneTrip(post)}>
-                      <Ionicons name="copy-outline" size={15} color="#FFFFFF" />
+                      <Ionicons name="copy-outline" size={15} color={themeColor('#FFFFFF')} />
                       <Text style={styles.cloneTripBtnText}>Sao chép kế hoạch</Text>
                     </Pressable>
                   </View>
@@ -673,7 +771,7 @@ export default function CommunityScreen() {
                 disabled={loadingMore}
               >
                 {loadingMore ? (
-                  <ActivityIndicator size="small" color="#0058A8" />
+                  <ActivityIndicator size="small" color={themeColor('#0058A8')} />
                 ) : (
                   <Text style={styles.loadMorePostsText}>Tải thêm bài viết</Text>
                 )}
@@ -687,16 +785,17 @@ export default function CommunityScreen() {
               <Ionicons
                 name={activeFilter === 'nature' ? 'leaf-outline' : 'restaurant-outline'}
                 size={42}
-                color={Colors.blue500}
+                color={themeColor(Colors.blue500)}
               />
             </View>
             <Text style={styles.emptyTitle}>Chưa có bài viết phù hợp</Text>
             <Text style={styles.emptySubtitle}>
               Hiện chưa có bài chia sẻ nào thuộc chủ đề &quot;
-              {activeFilter === 'nature' ? 'Thiên nhiên' : 'Ẩm thực'}&quot;. Bạn hãy thử chọn chủ đề khác hoặc là người đầu tiên chia sẻ nhé!
+              {activeFilter === 'nature' ? 'Thiên nhiên' : 'Ẩm thực'}&quot;. Bạn hãy thử chọn chủ đề
+              khác hoặc là người đầu tiên chia sẻ nhé!
             </Text>
             <Pressable style={styles.refreshBtn} onPress={() => setActiveFilter('all')}>
-              <Ionicons name="compass-outline" size={15} color="#FFFFFF" />
+              <Ionicons name="compass-outline" size={15} color={themeColor('#FFFFFF')} />
               <Text style={styles.refreshBtnText}>Xem tất cả bài viết</Text>
             </Pressable>
           </View>
@@ -704,7 +803,7 @@ export default function CommunityScreen() {
           /* Empty state when database has no posts */
           <View style={styles.emptyStateContainer}>
             <View style={styles.emptyIconWrap}>
-              <Ionicons name="chatbubbles-outline" size={48} color={Colors.blue400} />
+              <Ionicons name="chatbubbles-outline" size={48} color={themeColor(Colors.blue400)} />
             </View>
             <Text style={styles.emptyTitle}>Chưa có bài viết nào</Text>
             <Text style={styles.emptySubtitle}>
@@ -712,7 +811,7 @@ export default function CommunityScreen() {
               bạn lên WEGO!
             </Text>
             <Pressable style={styles.refreshBtn} onPress={onRefresh}>
-              <Ionicons name="reload" size={15} color="#FFFFFF" />
+              <Ionicons name="reload" size={15} color={themeColor('#FFFFFF')} />
               <Text style={styles.refreshBtnText}>Làm mới danh sách</Text>
             </Pressable>
           </View>
@@ -724,9 +823,9 @@ export default function CommunityScreen() {
       {/* FAB */}
       <Pressable style={styles.fab} onPress={handlePressFab} disabled={loadingTrips}>
         {loadingTrips ? (
-          <ActivityIndicator size="small" color="#FFFFFF" />
+          <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
         ) : (
-          <Ionicons name="add" size={26} color="#FFFFFF" />
+          <Ionicons name="add" size={26} color={themeColor('#FFFFFF')} />
         )}
       </Pressable>
 
@@ -743,7 +842,7 @@ export default function CommunityScreen() {
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={styles.modalHeaderIconCircle}>
-                  <Ionicons name="map" size={18} color="#0060A9" />
+                  <Ionicons name="map" size={18} color={themeColor('#0060A9')} />
                 </View>
                 <Text style={styles.modalTitle}>Chọn chuyến đi để chia sẻ</Text>
               </View>
@@ -752,7 +851,7 @@ export default function CommunityScreen() {
                 onPress={() => setSelectTripModalVisible(false)}
                 hitSlop={10}
               >
-                <Ionicons name="close" size={20} color="#64748B" />
+                <Ionicons name="close" size={20} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
@@ -786,12 +885,16 @@ export default function CommunityScreen() {
                       </Text>
                       <View style={styles.tripPickerBadgeRow}>
                         <View style={styles.completedBadgePill}>
-                          <Ionicons name="checkmark-circle" size={11} color="#16A34A" />
+                          <Ionicons
+                            name="checkmark-circle"
+                            size={11}
+                            color={themeColor('#16A34A')}
+                          />
                           <Text style={styles.completedBadgeText}>Đã hoàn thành</Text>
                         </View>
                       </View>
                     </View>
-                    <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                    <Ionicons name="chevron-forward" size={18} color={themeColor('#94A3B8')} />
                   </Pressable>
                 ))}
               </View>
@@ -816,7 +919,7 @@ export default function CommunityScreen() {
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={styles.modalHeaderIconCircle}>
-                  <Ionicons name="earth" size={18} color="#0060A9" />
+                  <Ionicons name="earth" size={18} color={themeColor('#0060A9')} />
                 </View>
                 <Text style={styles.modalTitle}>Chia sẻ lên Cộng đồng</Text>
               </View>
@@ -825,7 +928,7 @@ export default function CommunityScreen() {
                 onPress={() => setShareModalVisible(false)}
                 hitSlop={10}
               >
-                <Ionicons name="close" size={20} color="#64748B" />
+                <Ionicons name="close" size={20} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
@@ -833,7 +936,11 @@ export default function CommunityScreen() {
               {selectedTripToShare && (
                 <View style={styles.tripPreviewCard}>
                   <SmartImage
-                    source={selectedTripToShare.coverPhoto ? { uri: selectedTripToShare.coverPhoto } : null}
+                    source={
+                      selectedTripToShare.coverPhoto
+                        ? { uri: selectedTripToShare.coverPhoto }
+                        : null
+                    }
                     destination={selectedTripToShare.title}
                     isTripCover={true}
                     style={styles.tripPreviewThumb}
@@ -857,21 +964,22 @@ export default function CommunityScreen() {
                   value={postTitle}
                   onChangeText={setPostTitle}
                   placeholder="Tiêu đề bài viết chia sẻ..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                   maxLength={150}
                 />
               </View>
 
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>
-                  Cảm nhận & Kinh nghiệm chuyến đi <Text style={{ color: '#EF4444' }}>*</Text>
+                  Cảm nhận & Kinh nghiệm chuyến đi{' '}
+                  <Text style={{ color: themeColor('#EF4444') }}>*</Text>
                 </Text>
                 <TextInput
                   style={[styles.textInput, styles.textArea]}
                   value={postContent}
                   onChangeText={setPostContent}
                   placeholder="Chia sẻ cảm nhận, lịch trình nổi bật, mẹo du lịch, lưu ý chi phí cho cộng đồng..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                   multiline
                   numberOfLines={4}
                   textAlignVertical="top"
@@ -885,7 +993,7 @@ export default function CommunityScreen() {
               <PostMediaUploader mediaItems={postMediaList} onChangeMedia={setPostMediaList} />
 
               <View style={styles.visibilityNote}>
-                <Ionicons name="globe-outline" size={14} color="#0284C7" />
+                <Ionicons name="globe-outline" size={14} color={themeColor('#0284C7')} />
                 <Text style={styles.visibilityNoteText}>
                   Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi
                   lịch trình.
@@ -908,10 +1016,10 @@ export default function CommunityScreen() {
                 disabled={isPublishing}
               >
                 {isPublishing ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
-                    <Ionicons name="paper-plane" size={16} color="#FFFFFF" />
+                    <Ionicons name="paper-plane" size={16} color={themeColor('#FFFFFF')} />
                     <Text style={styles.submitBtnText}>Đăng ngay</Text>
                   </>
                 )}
@@ -942,7 +1050,7 @@ export default function CommunityScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scrollContent: { paddingBottom: Spacing.lg },
   header: {
@@ -1017,7 +1125,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardBody: { padding: Spacing.md, gap: Spacing.sm },
-  cardBodyTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  cardBodyTop: {
+    gap: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
   titleCol: { flex: 1 },
   tourTitle: { fontSize: FontSize.base, fontWeight: '800', color: Colors.textPrimary },
   tourDesc: { fontSize: FontSize.xs, color: Colors.textMuted, marginTop: 4, lineHeight: 18 },
@@ -1029,15 +1142,31 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
   },
-  authorLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  authorLeft: {
+    minWidth: 0,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
   authorAvatar: { width: 24, height: 24, borderRadius: 12 },
-  authorName: { fontSize: FontSize.xs, fontWeight: '600', color: Colors.textPrimary },
+  authorName: {
+    flexShrink: 1,
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+  },
   timeAgoText: {
     fontSize: 10,
     color: '#94A3B8',
     marginTop: 1,
   },
-  authorStats: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  authorStats: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   statText: { fontSize: FontSize.xs, color: Colors.textMuted },
   loadMorePostsBtn: {
     backgroundColor: '#EFF6FF',

@@ -42,7 +42,6 @@ export interface SettingsItem {
   iconBackground: string;
   value?: string;
   variant?: 'default' | 'danger';
-  hasSwitch?: boolean;
 }
 
 export interface SettingsGroup {
@@ -106,7 +105,7 @@ export const travelStyles = [
 export const favoriteDestination = {
   title: 'Hà Giang',
   subtitle: 'Đã ghé thăm 3 lần',
-  image: require('../../../assets/profile/favorite-ha-giang.png') as ImageSourcePropType,
+  image: require('../../../assets/profile/favorite-ha-giang.jpg') as ImageSourcePropType,
 };
 
 export const settingsGroups: SettingsGroup[] = [
@@ -142,13 +141,6 @@ export const settingsGroups: SettingsGroup[] = [
         value: 'Tiếng Việt',
         icon: require('../../../assets/profile/settings-language.png') as ImageSourcePropType,
         iconBackground: '#DCE9FF',
-      },
-      {
-        id: 'dark-mode',
-        label: 'Chế độ tối',
-        icon: require('../../../assets/profile/settings-moon.png') as ImageSourcePropType,
-        iconBackground: '#DCE9FF',
-        hasSwitch: true,
       },
     ],
   },

@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React from 'react';
 import {
   View,
@@ -35,6 +36,9 @@ export function DayPlanDetailModal({
   isExpired = false,
   onPlacePress,
 }: DayPlanDetailModalProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   if (!option) return null;
   const isDisabled = isApplying || isApplied || isExpired;
 
@@ -68,7 +72,7 @@ export function DayPlanDetailModal({
           </View>
 
           <Pressable style={styles.closeBtn} onPress={onClose}>
-            <Ionicons name="close" size={22} color="#0F172A" />
+            <Ionicons name="close" size={22} color={themeColor('#0F172A')} />
           </Pressable>
         </View>
 
@@ -91,7 +95,7 @@ export function DayPlanDetailModal({
               {/* Timeline Header: Time + Order */}
               <View style={styles.timelineRow}>
                 <View style={styles.timeChip}>
-                  <Ionicons name="time-outline" size={12} color="#0284C7" />
+                  <Ionicons name="time-outline" size={12} color={themeColor('#0284C7')} />
                   <Text style={styles.timeChipText}>
                     {place.startTime} – {place.endTime}
                   </Text>
@@ -128,12 +132,16 @@ export function DayPlanDetailModal({
                   <View style={styles.metaRow}>
                     {place.isVerified ? (
                       <View style={styles.verifiedBadge}>
-                        <Ionicons name="checkmark-circle" size={11} color="#059669" />
+                        <Ionicons name="checkmark-circle" size={11} color={themeColor('#059669')} />
                         <Text style={styles.verifiedText}>Đã xác minh</Text>
                       </View>
                     ) : (
                       <View style={styles.unverifiedBadge}>
-                        <Ionicons name="alert-circle-outline" size={11} color="#D97706" />
+                        <Ionicons
+                          name="alert-circle-outline"
+                          size={11}
+                          color={themeColor('#D97706')}
+                        />
                         <Text style={styles.unverifiedText}>Điểm đề xuất</Text>
                       </View>
                     )}
@@ -141,7 +149,7 @@ export function DayPlanDetailModal({
                     {/* WEGO Rating only */}
                     {place.wegoReviewCount > 0 ? (
                       <View style={styles.ratingBadge}>
-                        <Ionicons name="star" size={11} color="#EAB308" />
+                        <Ionicons name="star" size={11} color={themeColor('#EAB308')} />
                         <Text style={styles.ratingText}>
                           {place.wegoRating?.toFixed(1)} ({place.wegoReviewCount} WEGO)
                         </Text>
@@ -154,7 +162,7 @@ export function DayPlanDetailModal({
                   {/* Address if available */}
                   {place.address ? (
                     <View style={styles.addressRow}>
-                      <Ionicons name="location-outline" size={11} color="#64748B" />
+                      <Ionicons name="location-outline" size={11} color={themeColor('#64748B')} />
                       <Text style={styles.addressText} numberOfLines={1}>
                         {place.address}
                       </Text>
@@ -187,28 +195,28 @@ export function DayPlanDetailModal({
             style={({ pressed }) => [
               styles.applyFullBtn,
               pressed && !isDisabled && { opacity: 0.9 },
-              isApplied && { backgroundColor: '#059669' },
-              isExpired && { backgroundColor: '#94A3B8' },
+              isApplied && { backgroundColor: themeColor('#059669', 'background') },
+              isExpired && { backgroundColor: themeColor('#94A3B8', 'background') },
               isDisabled && !isApplied && !isExpired && { opacity: 0.6 },
             ]}
             onPress={() => !isDisabled && onApply(option)}
             disabled={isDisabled}
           >
             {isApplying ? (
-              <ActivityIndicator color="#FFFFFF" size="small" />
+              <ActivityIndicator color={themeColor('#FFFFFF')} size="small" />
             ) : isApplied ? (
               <>
-                <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+                <Ionicons name="checkmark-circle" size={18} color={themeColor('#FFFFFF')} />
                 <Text style={styles.applyFullBtnText}>✓ Đã áp dụng vào lịch trình</Text>
               </>
             ) : isExpired ? (
               <>
-                <Ionicons name="ban-outline" size={18} color="#FFFFFF" />
+                <Ionicons name="ban-outline" size={18} color={themeColor('#FFFFFF')} />
                 <Text style={styles.applyFullBtnText}>Phương án đã hết hiệu lực</Text>
               </>
             ) : (
               <>
-                <Ionicons name="checkmark-done" size={18} color="#FFFFFF" />
+                <Ionicons name="checkmark-done" size={18} color={themeColor('#FFFFFF')} />
                 <Text style={styles.applyFullBtnText}>
                   Áp dụng toàn bộ phương án cho Ngày {option.dayNumber}
                 </Text>
@@ -221,7 +229,7 @@ export function DayPlanDetailModal({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#F8FAFC',
@@ -298,6 +306,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   timelineRow: {
+    gap: 6,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -342,6 +352,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E2E8F0',
   },
   placeInfo: {
+    minWidth: 0,
     flex: 1,
     gap: 4,
     justifyContent: 'center',

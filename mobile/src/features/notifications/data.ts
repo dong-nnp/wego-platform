@@ -24,10 +24,10 @@ export interface NotificationItem {
 }
 
 export const notificationAssets = {
-  headerAvatar: require('../../../assets/notifications/header-avatar.png') as ImageSourcePropType,
-  linhDan: require('../../../assets/notifications/linh-dan.png') as ImageSourcePropType,
+  headerAvatar: require('../../../assets/notifications/header-avatar.jpg') as ImageSourcePropType,
+  linhDan: require('../../../assets/notifications/linh-dan.jpg') as ImageSourcePropType,
   trekkingCommunity:
-    require('../../../assets/notifications/trekking-community.png') as ImageSourcePropType,
+    require('../../../assets/notifications/trekking-community.jpg') as ImageSourcePropType,
 };
 
 export const notificationFilters: NotificationFilter[] = [

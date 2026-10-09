@@ -1,3 +1,4 @@
+import { useThemeColor } from '@/lib/theme-provider';
 import { useEffect } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
@@ -8,6 +9,8 @@ import { Colors } from '@/lib/theme';
  * Màn hình redirect sang /place-detail để tránh trùng lặp code và đảm bảo nhất quán UI
  */
 export default function RestaurantDetailRedirect() {
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     id?: string;
     placeId?: string;
@@ -28,8 +31,15 @@ export default function RestaurantDetailRedirect() {
   }, [params]);
 
   return (
-    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#FFFFFF' }}>
-      <ActivityIndicator size="small" color={Colors.blue600} />
+    <View
+      style={{
+        flex: 1,
+        justifyContent: 'center',
+        alignItems: 'center',
+        backgroundColor: themeColor('#FFFFFF', 'background'),
+      }}
+    >
+      <ActivityIndicator size="small" color={themeColor(Colors.blue600)} />
     </View>
   );
 }

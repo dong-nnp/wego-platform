@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, { useRef } from 'react';
 import {
   View,
@@ -41,6 +42,9 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   maxTotal = 10,
   maxVideos = 2,
 }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const mediaItemsRef = useRef(mediaItems);
   mediaItemsRef.current = mediaItems;
 
@@ -189,7 +193,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name="images-outline" size={16} color="#1E293B" />
+          <Ionicons name="images-outline" size={16} color={themeColor('#1E293B')} />
           <Text style={styles.label}>Hình ảnh & Video</Text>
         </View>
         <Text style={styles.counterText}>
@@ -206,7 +210,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
             accessibilityLabel="Thêm ảnh hoặc video"
             accessibilityRole="button"
           >
-            <Ionicons name="camera-outline" size={24} color="#0060A9" />
+            <Ionicons name="camera-outline" size={24} color={themeColor('#0060A9')} />
             <Text style={styles.addBtnText}>Thêm media</Text>
           </Pressable>
         )}
@@ -220,7 +224,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
               {/* Badge Video */}
               {item.type === 'VIDEO' && (
                 <View style={styles.videoBadge}>
-                  <Ionicons name="videocam" size={12} color="#FFFFFF" />
+                  <Ionicons name="videocam" size={12} color={themeColor('#FFFFFF')} />
                   <Text style={styles.videoBadgeText}>Video</Text>
                 </View>
               )}
@@ -233,7 +237,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
               {/* Overlay trạng thái: Uploading / Error */}
               {item.isUploading && (
                 <View style={styles.overlayUploading}>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                   <Text style={styles.overlayText}>Đang tải...</Text>
                 </View>
               )}
@@ -244,7 +248,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
                   onPress={() => handleShowError(item)}
                   accessibilityLabel="Xem lỗi và thử lại"
                 >
-                  <Ionicons name="refresh-circle" size={28} color="#EF4444" />
+                  <Ionicons name="refresh-circle" size={28} color={themeColor('#EF4444')} />
                   <Text style={styles.errorText}>Thử lại</Text>
                 </Pressable>
               )}
@@ -256,7 +260,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
                 hitSlop={6}
                 accessibilityLabel="Xóa media này"
               >
-                <Ionicons name="close" size={14} color="#FFFFFF" />
+                <Ionicons name="close" size={14} color={themeColor('#FFFFFF')} />
               </Pressable>
             </View>
           );
@@ -266,7 +270,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     marginVertical: 8,
   },

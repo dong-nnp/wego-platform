@@ -17,4 +17,5 @@ if (!rawApiUrl) {
 
 export const env = {
   apiUrl: (rawApiUrl || 'https://wego-platform-deploy.onrender.com').replace(/\/+$/, ''),
+  googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || '',
 } as const;
