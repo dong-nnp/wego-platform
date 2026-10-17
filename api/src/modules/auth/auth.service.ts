@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
@@ -15,6 +16,7 @@ import type { OAuth2Client } from 'google-auth-library';
 
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthResponseDto } from './dto/auth-response.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { GoogleCallbackQueryDto } from './dto/google-callback-query.dto';
 import { GoogleLinkCallbackQueryDto } from './dto/google-link-callback-query.dto';
 import { GoogleLinkResponseDto } from './dto/google-link-response.dto';
@@ -23,6 +25,7 @@ import { GoogleLoginDto } from './dto/google-login.dto';
 import { GOOGLE_OAUTH_CLIENT } from './google-oauth-client.provider';
 import { LoginResponseDto } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
+import { MessageResponseDto } from './dto/message-response.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { TokenPairResponseDto } from './dto/token-pair-response.dto';
@@ -134,6 +137,54 @@ export class AuthService {
 
     const tokens = await this.issueTokens(user, existing.platform ?? undefined);
     return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+  }
+
+  async changePassword(userId: number, dto: ChangePasswordDto): Promise<MessageResponseDto> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException('Invalid or expired session');
+    }
+    this.assertActive(user);
+
+    if (!user.passwordHash) {
+      throw new BadRequestException('This account does not have a password. Use password reset.');
+    }
+    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    if (await bcrypt.compare(dto.newPassword, user.passwordHash)) {
+      throw new BadRequestException('New password must be different from the current password');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
+
+    await this.prisma.$transaction(async (tx) => {
+      // Compare-and-swap prevents concurrent changes from overwriting a newer password.
+      const updated = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          status: UserStatus.ACTIVE,
+          passwordHash: user.passwordHash,
+          authVersion: user.authVersion,
+        },
+        data: { passwordHash, authVersion: { increment: 1 } },
+      });
+      if (updated.count !== 1) {
+        throw new UnauthorizedException('Account credentials changed. Please log in again.');
+      }
+
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, revoked: false },
+        data: { revoked: true },
+      });
+      // Previously issued OTPs/reset tokens must not overwrite the new password later.
+      await tx.passwordResetOtp.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+    });
+
+    return { message: 'Mật khẩu đã được cập nhật.' };
   }
 
   async logout(userId: number, dto: RefreshTokenDto): Promise<void> {

@@ -105,6 +105,32 @@ Rồi thêm `BookingModule` vào `imports` của `app.module.ts`. Trong service,
 DTO đặt trong `modules/<feature>/dto/`, dùng `class-validator`; `ValidationPipe`
 global sẽ tự loại bỏ field lạ và ép kiểu.
 
+## Change password API
+
+`POST /api/v1/auth/change-password` requires `Authorization: Bearer <accessToken>`.
+The account is taken from the authenticated session; do not send a user ID or email.
+
+```json
+{
+  "currentPassword": "P@ssw0rd123",
+  "newPassword": "N3wP@ssword"
+}
+```
+
+The new password must differ from the current password and contain at least 8 characters,
+including uppercase, lowercase, a number and a symbol. Both fields are limited to 255 characters.
+Success returns HTTP 200 with `{ "message": "Mật khẩu đã được cập nhật." }`.
+All existing access tokens, refresh tokens and pending password-reset requests are invalidated;
+the user must log in again. The password update and revocations run in one database transaction.
+
+Invalid input, reuse of the current password and Google-only accounts without a local password
+return 400. An invalid session or incorrect current password returns 401. Accounts that become
+inactive during the request are rejected. Swagger documents the endpoint under `auth`.
+
+If the user forgot their current password, use the existing public flow:
+`POST /api/v1/auth/forgot-password` → `POST /api/v1/auth/verify-otp` →
+`POST /api/v1/auth/reset-password`.
+
 ## payOS payment API
 
 New accounts start with one free trip. Paid packages are seeded by database migration:

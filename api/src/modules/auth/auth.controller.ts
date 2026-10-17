@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -24,6 +25,7 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { AuthService } from './auth.service';
 import { AuthResponseDto } from './dto/auth-response.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { GoogleCallbackQueryDto } from './dto/google-callback-query.dto';
 import { GoogleLinkCallbackQueryDto } from './dto/google-link-callback-query.dto';
@@ -106,6 +108,27 @@ export class AuthController {
   @ApiUnauthorizedResponse({ description: 'Reset token is invalid, expired or already used' })
   async resetPassword(@Body() dto: ResetPasswordDto): Promise<MessageResponseDto> {
     return this.passwordResetService.resetPassword(dto);
+  }
+
+  @Post('change-password')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Change the current account password and invalidate all existing sessions',
+    description: 'Requires the current password. Log in again after a successful change.',
+  })
+  @ApiOkResponse({ type: MessageResponseDto })
+  @ApiBadRequestResponse({
+    description: 'Invalid input, unchanged password, or account has no password (Google-only)',
+  })
+  @ApiUnauthorizedResponse({ description: 'Invalid session or incorrect current password' })
+  @ApiForbiddenResponse({ description: 'Account is banned or deleted' })
+  async changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<MessageResponseDto> {
+    return this.authService.changePassword(user.id, dto);
   }
 
   @Post('logout')
