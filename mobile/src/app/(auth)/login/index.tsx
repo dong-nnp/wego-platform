@@ -1,6 +1,8 @@
 import { useResponsiveStyles } from '@/lib/theme-provider';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { getPostAuthInviteHref, parseTripInviteToken } from '@/lib/trip-invite';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -25,6 +27,8 @@ import { toast } from '@/components/ui/Toast';
 
 export default function LoginScreen() {
   const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const params = useLocalSearchParams<{ inviteToken?: string }>();
+  const inviteToken = parseTripInviteToken(params.inviteToken);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -68,7 +72,7 @@ export default function LoginScreen() {
       });
       await login(res);
       toast.success('Đăng nhập thành công!');
-      router.replace('/home');
+      router.replace(getPostAuthInviteHref(inviteToken));
     } catch (err) {
       const msg = getFriendlyErrorMessage(err);
       setGeneralError(msg);
@@ -79,7 +83,11 @@ export default function LoginScreen() {
   };
 
   const handleForgotPassword = () => router.push('/(auth)/forgot-password');
-  const handleRegister = () => router.push('/(auth)/register');
+  const handleRegister = () =>
+    router.push({
+      pathname: '/(auth)/register',
+      params: inviteToken ? { inviteToken } : {},
+    });
   const handleGoogleLogin = async () => {
     if (loading || googleLoading) return;
     setGoogleLoading(true);
@@ -89,7 +97,7 @@ export default function LoginScreen() {
       if (!response) return;
       await login(response);
       toast.success('Đăng nhập thành công!');
-      router.replace('/home');
+      router.replace(getPostAuthInviteHref(inviteToken));
     } catch (error) {
       const message = getFriendlyErrorMessage(error);
       setGeneralError(message);

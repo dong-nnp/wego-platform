@@ -8,7 +8,6 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -25,6 +24,7 @@ import { router } from '@/lib/navigation';
 import { TripPlanDetailSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
+import { InviteQrCode } from '@/components/InviteQrCode';
 import { toast } from '@/components/ui/Toast';
 import { Colors, BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
@@ -2117,13 +2117,9 @@ export default function TripPlanDetailScreen() {
             </LinearGradient>
 
             <View style={styles.inviteModalBody}>
-              {inviteData?.qrCode ? (
+              {inviteData?.inviteUrl ? (
                 <View style={styles.qrCodeCard}>
-                  <Image
-                    source={{ uri: inviteData.qrCode }}
-                    style={styles.qrCodeImage}
-                    resizeMode="contain"
-                  />
+                  <InviteQrCode value={inviteData.inviteUrl} />
                   <Text style={styles.qrCodeHint}>Quét mã QR để tham gia ngay</Text>
                 </View>
               ) : null}
@@ -3927,12 +3923,6 @@ const baseStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     marginBottom: Spacing.md,
-  },
-  qrCodeImage: {
-    width: 170,
-    height: 170,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
   },
   qrCodeHint: {
     fontSize: FontSize.xs,

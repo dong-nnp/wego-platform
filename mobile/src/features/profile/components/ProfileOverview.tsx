@@ -15,7 +15,7 @@ import {
   View,
 } from 'react-native';
 
-import { WegoLogo } from '@/components/WegoLogo';
+import { MainTopBar } from '@/components/MainTopBar';
 import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
@@ -26,7 +26,7 @@ import type {
   TopDestinationResponse,
   UserProfile,
 } from '@/lib/types/api.types';
-import { favoriteDestination, primaryPlan, profile, profileActions } from '../data';
+import { favoriteDestination, primaryPlan, profileActions } from '../data';
 
 const DEFAULT_ACTIVITY_IMG = require('@/assets/profile/cloud-cafe.jpg');
 
@@ -122,40 +122,7 @@ export function ProfileOverview() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerActions}>
-          <Pressable
-            accessibilityLabel="Tin nhắn"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={() => router.push('/chat' as never)}
-            style={styles.headerButton}
-          >
-            <Ionicons name="chatbox-outline" size={19} color={themeColor(Colors.textPrimary)} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Cài đặt"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile/settings' as never)}
-            style={styles.headerButton}
-          >
-            <Ionicons name="settings-outline" size={19} color={themeColor(Colors.textPrimary)} />
-          </Pressable>
-          <Pressable
-            accessibilityLabel="Thông báo"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/notifications' as never)}
-            style={styles.headerButton}
-          >
-            <Ionicons
-              name="notifications-outline"
-              size={19}
-              color={themeColor(Colors.textPrimary)}
-            />
-          </Pressable>
-        </View>
-      </View>
+      <MainTopBar showSettings />
 
       <ScrollView
         style={styles.scrollView}
@@ -174,7 +141,9 @@ export function ProfileOverview() {
             >
               <View style={styles.avatarWrap}>
                 <UserAvatar url={avatarUri} name={displayName} size={96} style={styles.avatar} />
-                <Image source={profile.verifiedBadge} style={styles.badge} resizeMode="contain" />
+                <View style={styles.editBadge}>
+                  <Ionicons name="pencil" size={15} color="#FFFFFF" />
+                </View>
               </View>
               <Text style={styles.name}>{displayName}</Text>
               <Text style={styles.bio}>{displayEmail}</Text>
@@ -408,7 +377,20 @@ const baseStyles = StyleSheet.create({
     fontSize: 36,
     fontWeight: '700',
   },
-  badge: { position: 'absolute', width: 28, height: 28, right: 2, bottom: 7 },
+  editBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 2,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.blue600,
+    borderWidth: 2.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 3,
+  },
   name: {
     marginTop: Spacing.sm,
     fontSize: FontSize.lg,

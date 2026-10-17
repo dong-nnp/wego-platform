@@ -1,6 +1,6 @@
 import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MainTopBar } from '@/components/MainTopBar';
 import * as Location from 'expo-location';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
@@ -45,29 +46,6 @@ export default function SearchScreen() {
   const [history, setHistory] = useState<string[]>(INITIAL_HISTORY);
   const [showFilterModal, setShowFilterModal] = useState(false);
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
-
-  // Hide Bottom Tab Bar while filter bottom sheet is open so it docks seamlessly to screen bottom
-  useEffect(() => {
-    const parent = navigation.getParent();
-    if (!parent) return;
-
-    if (showFilterModal) {
-      parent.setOptions({
-        tabBarStyle: { display: 'none' },
-      });
-    } else {
-      parent.setOptions({
-        tabBarStyle: undefined,
-      });
-    }
-
-    return () => {
-      parent.setOptions({
-        tabBarStyle: undefined,
-      });
-    };
-  }, [showFilterModal, navigation]);
 
   useEffect(() => {
     let isMounted = true;
@@ -321,6 +299,9 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      {/* Top Header */}
+      <MainTopBar />
+
       {/* Search Header */}
       <View style={styles.header}>
         <View style={styles.searchBar}>

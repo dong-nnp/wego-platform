@@ -1,4 +1,4 @@
-import { useAppStyles, useAppTheme } from '@/lib/theme-provider';
+import { useAppStyles } from '@/lib/theme-provider';
 import { Image, ImageStyle, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
 interface WegoLogoProps {
@@ -20,13 +20,11 @@ const SIZES = {
 export function WegoLogo({ variant = 'blue', size = 'md', style, imageStyle }: WegoLogoProps) {
   const styles = useAppStyles(baseStyles);
 
-  const { mode } = useAppTheme();
-  const resolvedVariant = mode === 'dark' && variant === 'blue' ? 'white' : variant;
   const dimensions = SIZES[size] || SIZES.md;
   const source =
-    resolvedVariant === 'brand'
+    variant === 'brand'
       ? require('../../assets/images/wego-logo-brand.png')
-      : resolvedVariant === 'white'
+      : variant === 'white'
         ? require('../../assets/images/wego-logo-white.png')
         : require('../../assets/images/wego-logo.png');
 

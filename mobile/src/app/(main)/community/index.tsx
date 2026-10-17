@@ -1,6 +1,5 @@
 import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from 'expo-router';
 import { router } from '@/lib/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -19,7 +18,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { WegoLogo } from '@/components/WegoLogo';
+import { MainTopBar } from '@/components/MainTopBar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { communityApi } from '@/features/community/api/community.api';
 import { tripsApi } from '@/features/trips/api/trips.api';
@@ -27,7 +26,6 @@ import type { CommunityPostSummary, TripSummaryItem } from '@/lib/types/api.type
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
-import { NotificationBell } from '@/components/NotificationBell';
 import { toast } from '@/components/ui/Toast';
 import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
 import {
@@ -200,24 +198,6 @@ export default function CommunityScreen() {
   const [isPublishing, setIsPublishing] = useState(false);
 
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
-
-  // Hide Bottom Tab Bar while modals are open to avoid awkward overlapping
-  useEffect(() => {
-    const parent = navigation.getParent();
-    if (!parent) return;
-
-    const isAnyModalOpen = selectTripModalVisible || shareModalVisible;
-    if (isAnyModalOpen) {
-      parent.setOptions({ tabBarStyle: { display: 'none' } });
-    } else {
-      parent.setOptions({ tabBarStyle: undefined });
-    }
-
-    return () => {
-      parent.setOptions({ tabBarStyle: undefined });
-    };
-  }, [selectTripModalVisible, shareModalVisible, navigation]);
 
   const fetchPosts = useCallback(
     async (pageNum = 1, append = false) => {
@@ -457,28 +437,8 @@ export default function CommunityScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      {/* Header */}
-      <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityLabel="Trò chuyện AI"
-            accessibilityRole="button"
-            onPress={() => router.push('/chat')}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="chatbox-outline" size={18} color={themeColor('#1E293B')} />
-          </Pressable>
-          <NotificationBell size={18} color={themeColor('#1E293B')} style={styles.iconBtn} />
-          <Pressable
-            accessibilityLabel="Hồ sơ cá nhân"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile' as never)}
-          >
-            <UserAvatar size={34} style={styles.avatar} />
-          </Pressable>
-        </View>
-      </View>
+      {/* Top Header */}
+      <MainTopBar />
 
       <ScrollView
         showsVerticalScrollIndicator={false}

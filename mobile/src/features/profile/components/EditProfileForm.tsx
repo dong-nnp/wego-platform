@@ -1,9 +1,8 @@
 import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   ImageBackground,
   Modal,
@@ -17,7 +16,6 @@ import {
   Platform,
   useWindowDimensions,
 } from 'react-native';
-import { useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -106,31 +104,14 @@ export function EditProfileForm({
 
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const navigation = useNavigation();
-
-  // Hide Bottom Tab Bar while avatar picker bottom sheet is open
-  useEffect(() => {
-    const parent = navigation.getParent();
-    if (!parent) return;
-
-    if (pickerVisible) {
-      parent.setOptions({ tabBarStyle: { display: 'none' } });
-    } else {
-      parent.setOptions({ tabBarStyle: undefined });
-    }
-
-    return () => {
-      parent.setOptions({ tabBarStyle: undefined });
-    };
-  }, [pickerVisible, navigation]);
 
   const handlePickAvatarFromDevice = async () => {
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
-          'Cần quyền truy cập',
+        toast.warning(
           'Vui lòng cấp quyền truy cập thư viện ảnh để chọn ảnh đại diện.',
+          'Cần quyền truy cập',
         );
         return;
       }

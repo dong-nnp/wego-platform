@@ -12,6 +12,8 @@ import { FontSize, Spacing } from '@/lib/theme';
 import type { TripPreviewResponse } from '@/lib/types/api.types';
 import { toast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/UserAvatar';
+import { useAuth } from '@/lib/auth-store';
+import { parseTripInviteToken } from '@/lib/trip-invite';
 
 function formatDate(dateStr?: string | null): string {
   if (!dateStr) return '';
@@ -33,9 +35,10 @@ function formatDate(dateStr?: string | null): string {
 export default function JoinTripScreen() {
   const styles = useAppStyles(baseStyles);
   const themeColor = useThemeColor();
+  const { status } = useAuth();
 
   const params = useLocalSearchParams<{ token?: string }>();
-  const token = params.token?.trim() || '';
+  const token = parseTripInviteToken(params.token) || '';
 
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
@@ -76,14 +79,18 @@ export default function JoinTripScreen() {
   }, [token]);
 
   const handleAcceptInvite = async () => {
-    if (!token || joining) return;
+    if (!token || joining || status === 'loading' || status === 'idle') return;
+    if (status !== 'authenticated') {
+      router.push({ pathname: '/(auth)/login', params: { inviteToken: token } });
+      return;
+    }
     try {
       setJoining(true);
       const res = await tripsApi.acceptInvite(token);
       toast.success(res.message || 'Bạn đã tham gia chuyến đi thành công.');
       router.replace({
         pathname: '/trip-plan-detail' as any,
-        params: { tripId: String(res.tripId) },
+        params: { id: String(res.tripId) },
       });
     } catch (err: any) {
       const msg =
@@ -207,17 +214,26 @@ export default function JoinTripScreen() {
               ) : null}
 
               {/* Action buttons */}
+              <Text selectable style={styles.inviteCode}>
+                Mã mời: {token}
+              </Text>
               <Pressable
                 style={[styles.acceptBtn, joining && styles.acceptBtnDisabled]}
                 onPress={handleAcceptInvite}
-                disabled={joining}
+                disabled={joining || status === 'loading' || status === 'idle'}
               >
                 {joining ? (
                   <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
                     <Ionicons name="checkmark-circle" size={18} color={themeColor('#FFFFFF')} />
-                    <Text style={styles.acceptBtnText}>Tham gia chuyến đi ngay</Text>
+                    <Text style={styles.acceptBtnText}>
+                      {status === 'authenticated'
+                        ? 'Tham gia chuyến đi ngay'
+                        : status === 'loading' || status === 'idle'
+                          ? 'Đang kiểm tra đăng nhập...'
+                          : 'Đăng nhập để tham gia'}
+                    </Text>
                   </>
                 )}
               </Pressable>
@@ -238,6 +254,7 @@ export default function JoinTripScreen() {
 }
 
 const baseStyles = StyleSheet.create({
+  inviteCode: { color: '#64748B', fontSize: FontSize.xs, marginBottom: Spacing.md },
   safe: {
     flex: 1,
     backgroundColor: '#F8FAFC',

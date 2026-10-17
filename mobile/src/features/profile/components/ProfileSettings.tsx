@@ -1,7 +1,7 @@
-import { useResponsiveStyles, useThemeColor, useAppTheme } from '@/lib/theme-provider';
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -13,6 +13,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { getRefreshToken } from '@/lib/storage';
@@ -22,14 +23,46 @@ import { toast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/UserAvatar';
 import { settingsGroups } from '../data';
 
+const PUSH_NOTIF_KEY = 'wego_push_notifications_enabled';
+
 export function ProfileSettings() {
   const styles = useResponsiveStyles(baseStyles, compactStyles);
   const themeColor = useThemeColor();
 
   const { user, logout } = useAuth();
-  const { mode, setMode } = useAppTheme();
   const [loggingOut, setLoggingOut] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(true);
+
+  useEffect(() => {
+    AsyncStorage.getItem(PUSH_NOTIF_KEY)
+      .then((val) => {
+        if (val !== null) {
+          setPushEnabled(val === 'true');
+        }
+      })
+      .catch(() => null);
+  }, []);
+
+  const handleTogglePushNotifications = async (val: boolean) => {
+    setPushEnabled(val);
+    try {
+      await AsyncStorage.setItem(PUSH_NOTIF_KEY, String(val));
+      if (val) {
+        toast.success(
+          'Đã bật thông báo ngoài ứng dụng. Bạn sẽ nhận thông báo đẩy khi đóng app.',
+          'Thông báo',
+        );
+      } else {
+        toast.info(
+          'Đã tắt thông báo ngoài ứng dụng. Bạn sẽ không nhận thông báo đẩy khi đóng app.',
+          'Thông báo',
+        );
+      }
+    } catch {
+      toast.error('Không thể cập nhật cài đặt thông báo.');
+    }
+  };
 
   const handleConfirmLogout = async () => {
     setLoggingOut(true);
@@ -59,14 +92,11 @@ export function ProfileSettings() {
       return;
     }
     if (id === 'notifications') {
-      router.push('/(main)/notifications' as never);
+      void handleTogglePushNotifications(!pushEnabled);
       return;
     }
     if (id === 'privacy') {
-      toast.info(
-        'Thông tin cá nhân và lịch trình của bạn được bảo mật theo tiêu chuẩn WeGo Security.',
-        'Quyền riêng tư',
-      );
+      router.push('/(main)/profile/change-password' as never);
       return;
     }
     if (id === 'support') {
@@ -134,13 +164,25 @@ export function ProfileSettings() {
                       </Text>
                     </View>
                     <View style={styles.rowRight}>
-                      {item.value && <Text style={styles.value}>{item.value}</Text>}
-                      {item.variant !== 'danger' && (
-                        <Ionicons
-                          name="chevron-forward"
-                          size={18}
-                          color={themeColor(Colors.textMuted)}
+                      {item.id === 'notifications' ? (
+                        <Switch
+                          accessibilityLabel="Bật tắt thông báo ngoài ứng dụng"
+                          value={pushEnabled}
+                          onValueChange={(val) => void handleTogglePushNotifications(val)}
+                          trackColor={{ false: '#94A3B8', true: Colors.blue500 }}
+                          thumbColor="#FFFFFF"
                         />
+                      ) : (
+                        <>
+                          {item.value && <Text style={styles.value}>{item.value}</Text>}
+                          {item.variant !== 'danger' && (
+                            <Ionicons
+                              name="chevron-forward"
+                              size={18}
+                              color={themeColor(Colors.textMuted)}
+                            />
+                          )}
+                        </>
                       )}
                     </View>
                   </Pressable>
@@ -150,36 +192,6 @@ export function ProfileSettings() {
             </View>
           </View>
         ))}
-
-        <View style={styles.group}>
-          <Text style={styles.groupTitle}>GIAO DIỆN</Text>
-          <View style={styles.card}>
-            <View style={styles.row}>
-              <View style={[styles.rowLeft, { flex: 1 }]}>
-                <Ionicons
-                  name={mode === 'dark' ? 'moon' : 'sunny-outline'}
-                  size={22}
-                  color={themeColor(Colors.blue500)}
-                />
-                <Text style={[styles.label, { flex: 1 }]}>Chế độ tối</Text>
-              </View>
-              <Switch
-                accessibilityLabel="Chế độ tối của ứng dụng"
-                value={mode === 'dark'}
-                onValueChange={(enabled) => {
-                  void setMode(enabled ? 'dark' : 'light').catch(() => {
-                    toast.error('Chưa lưu được giao diện. Vui lòng chọn lại.');
-                  });
-                }}
-                trackColor={{ false: '#94A3B8', true: Colors.blue500 }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-            <Text style={[styles.value, { paddingBottom: Spacing.md }]}>
-              Lựa chọn được lưu riêng cho app, không phụ thuộc giao diện điện thoại.
-            </Text>
-          </View>
-        </View>
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>Phiên bản 2.4.0 (Build 108)</Text>

@@ -46,11 +46,10 @@ async function buildFormData(file: ImageFileInput): Promise<FormData> {
   const formData = new FormData();
 
   if (Platform.OS !== 'web') {
-    // React Native multipart uses a local URI, not browser Blob/File objects.
-    const nativeForm = formData as unknown as {
-      append: (key: string, value: ImageFileInput) => void;
-    };
-    nativeForm.append('file', file);
+    // SDK 57 fetch serializes Blob/File bytes; a plain { uri, name, type }
+    // object throws "Unsupported FormDataPart implementation" before sending.
+    const { File } = await import('expo-file-system');
+    formData.append('file', new File(file.uri));
     return formData;
   }
 

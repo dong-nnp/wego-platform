@@ -16,10 +16,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WegoLogo } from '@/components/WegoLogo';
+import { MainTopBar } from '@/components/MainTopBar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { UserAvatar } from '@/components/UserAvatar';
-import { NotificationBell } from '@/components/NotificationBell';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
@@ -234,27 +232,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       {/* Top Header */}
-      <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityLabel="Trò chuyện AI"
-            accessibilityRole="button"
-            onPress={goToChat}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="chatbox-outline" size={18} color={themeColor('#1E293B')} />
-          </Pressable>
-          <NotificationBell size={18} color={themeColor('#1E293B')} style={styles.iconBtn} />
-          <Pressable
-            accessibilityLabel="Hồ sơ cá nhân"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile' as never)}
-          >
-            <UserAvatar size={34} style={styles.avatar} />
-          </Pressable>
-        </View>
-      </View>
+      <MainTopBar />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -811,7 +789,7 @@ export default function HomeScreen() {
                 <Pressable
                   key={idx}
                   onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                    if (src.url) Linking.openURL(src.url).catch(() => { });
                   }}
                   style={styles.sourceItem}
                 >
@@ -883,7 +861,7 @@ export default function HomeScreen() {
                 <Pressable
                   key={idx}
                   onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                    if (src.url) Linking.openURL(src.url).catch(() => { });
                   }}
                   style={styles.sourceItem}
                 >

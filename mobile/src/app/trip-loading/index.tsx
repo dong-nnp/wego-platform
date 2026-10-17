@@ -3,12 +3,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { toast } from '@/components/ui/Toast';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { AI_LOADING_STEPS } from './data';
 
 export default function TripLoadingScreen() {
@@ -31,6 +32,7 @@ export default function TripLoadingScreen() {
   const destination = params.destination || 'Điểm đến của bạn';
   const tripId = params.tripId ? Number(params.tripId) : undefined;
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [showConnectionModal, setShowConnectionModal] = useState(false);
 
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const rotateAnim = useRef(new Animated.Value(0)).current;
@@ -137,7 +139,8 @@ export default function TripLoadingScreen() {
         duration: 400,
         easing: Easing.ease,
         useNativeDriver: false,
-      }).start(() => {
+      }).start(({ finished }) => {
+        if (!isMounted || !finished) return;
         const p = paramsRef.current;
         router.replace({
           pathname: '/trip-plan-detail' as any,
@@ -204,6 +207,7 @@ export default function TripLoadingScreen() {
           navigateToDetail();
         }
       } catch (err: any) {
+        if (!isMounted || hasNavigatedRef.current) return;
         consecutiveErrors++;
         const errMsg = err?.message || String(err);
         console.warn(`[trip-loading] Polling error (#${consecutiveErrors}):`, errMsg);
@@ -229,27 +233,7 @@ export default function TripLoadingScreen() {
         // If 6 consecutive errors (lost network)
         if (consecutiveErrors >= 6) {
           if (pollTimer) clearInterval(pollTimer);
-          Alert.alert(
-            'Mất kết nối máy chủ',
-            'Không thể kiểm tra trạng thái chuyến đi. Bạn có thể xem lại trong mục Chuyến đi.',
-            [
-              {
-                text: 'Mục Chuyến đi',
-                onPress: () => {
-                  hasNavigatedRef.current = true;
-                  router.replace('/(main)/trip' as any);
-                },
-              },
-              {
-                text: 'Thử lại',
-                onPress: () => {
-                  consecutiveErrors = 0;
-                  checkStatus();
-                  pollTimer = setInterval(checkStatus, 2000);
-                },
-              },
-            ],
-          );
+          setShowConnectionModal(true);
         }
       }
     };
@@ -399,6 +383,24 @@ export default function TripLoadingScreen() {
           </Text>
         </View>
       </ScrollView>
+
+      <ConfirmModal
+        visible={showConnectionModal}
+        title="Mất kết nối máy chủ"
+        message="Không thể kiểm tra trạng thái chuyến đi. Bạn có thể xem lại trong mục Chuyến đi."
+        variant="warning"
+        icon="cloud-offline-outline"
+        confirmText="Mục Chuyến đi"
+        cancelText="Thử lại"
+        onConfirm={() => {
+          setShowConnectionModal(false);
+          hasNavigatedRef.current = true;
+          router.replace('/(main)/trip' as any);
+        }}
+        onCancel={() => {
+          setShowConnectionModal(false);
+        }}
+      />
     </SafeAreaView>
   );
 }

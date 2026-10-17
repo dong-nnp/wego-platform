@@ -1,6 +1,8 @@
 import { useResponsiveStyles } from '@/lib/theme-provider';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { getPostAuthInviteHref, parseTripInviteToken } from '@/lib/trip-invite';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -23,6 +25,8 @@ import { toast } from '@/components/ui/Toast';
 
 export default function RegisterScreen() {
   const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const params = useLocalSearchParams<{ inviteToken?: string }>();
+  const inviteToken = parseTripInviteToken(params.inviteToken);
 
   const { login } = useAuth();
   const [name, setName] = useState('');
@@ -78,7 +82,7 @@ export default function RegisterScreen() {
       });
       await login(res);
       toast.success('Đăng ký tài khoản thành công!');
-      router.replace('/home');
+      router.replace(getPostAuthInviteHref(inviteToken));
     } catch (err) {
       const msg = getFriendlyErrorMessage(err);
       setGeneralError(msg);
@@ -149,7 +153,15 @@ export default function RegisterScreen() {
               <Text style={styles.termsLink}>Chính sách bảo mật</Text>
             </Text>
 
-            <Pressable onPress={() => router.back()} style={styles.loginRow}>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/(auth)/login',
+                  params: inviteToken ? { inviteToken } : {},
+                })
+              }
+              style={styles.loginRow}
+            >
               <Text style={styles.loginText}>
                 Đã có tài khoản? <Text style={styles.loginLink}>Đăng nhập</Text>
               </Text>

@@ -1,37 +1,32 @@
-import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
-import { Tabs } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
+import { useAppStyles } from '@/lib/theme-provider';
+import { Tabs, usePathname } from 'expo-router';
+import { Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface TabIconProps {
   name: keyof typeof Ionicons.glyphMap;
   nameActive: keyof typeof Ionicons.glyphMap;
-  label: string;
   focused: boolean;
 }
 
-function TabIcon({ name, nameActive, label, focused }: TabIconProps) {
-  const styles = useAppStyles(baseStyles);
-
-  const themeColor = useThemeColor();
-  const iconColor = themeColor(focused ? '#0060A9' : '#414751');
+function TabIcon({ name, nameActive, focused }: TabIconProps) {
   return (
-    <View style={[styles.tabItem, focused && styles.tabItemActive]}>
-      <Ionicons name={focused ? nameActive : name} size={22} color={iconColor} />
-      <Text
-        style={[styles.tabLabel, { color: iconColor, fontWeight: focused ? '700' : '500' }]}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-    </View>
+    <Ionicons
+      name={focused ? nameActive : name}
+      size={22}
+      color={focused ? '#0060A9' : '#94A3B8'}
+    />
   );
 }
 
 export default function MainLayout() {
   const insets = useSafeAreaInsets();
   const styles = useAppStyles(baseStyles);
+  const pathname = usePathname();
+  const showTabBar = ['/home', '/search', '/trip', '/community', '/profile', '/notifications'].includes(
+    pathname,
+  );
 
   return (
     <Tabs
@@ -39,25 +34,44 @@ export default function MainLayout() {
         headerShown: false,
         tabBarStyle: [
           styles.tabBar,
-          { height: 68 + insets.bottom, paddingBottom: Math.max(insets.bottom, 8) },
+          { height: 80 + insets.bottom, paddingBottom: insets.bottom + 8 },
+          !showTabBar && { display: 'none' },
         ],
-        tabBarShowLabel: false,
-        tabBarIconStyle: {
-          width: '100%',
-          height: 60,
-        },
+        tabBarShowLabel: true,
+        tabBarLabelPosition: 'below-icon',
+        tabBarActiveTintColor: '#0060A9',
+        tabBarInactiveTintColor: '#94A3B8',
+        tabBarLabelStyle: styles.tabLabel,
+        tabBarItemStyle: styles.tabItem,
+        tabBarButton: ({
+          onPress,
+          onLongPress,
+          children,
+          style,
+          accessibilityLabel,
+          testID,
+          'aria-selected': selected,
+        }) => (
+          <Pressable
+            onPress={onPress}
+            onLongPress={onLongPress}
+            accessibilityRole="tab"
+            accessibilityLabel={accessibilityLabel}
+            accessibilityState={{ selected }}
+            testID={testID}
+            style={[style, styles.tabButton, selected && styles.tabItemActive]}
+          >
+            {children}
+          </Pressable>
+        ),
       }}
     >
       <Tabs.Screen
         name="home/index"
         options={{
+          title: 'Khám phá',
           tabBarIcon: ({ focused }) => (
-            <TabIcon
-              name="compass-outline"
-              nameActive="compass"
-              label="Khám phá"
-              focused={focused}
-            />
+            <TabIcon name="compass-outline" nameActive="compass" focused={focused} />
           ),
         }}
       />
@@ -71,8 +85,9 @@ export default function MainLayout() {
       <Tabs.Screen
         name="search/index"
         options={{
+          title: 'Tìm kiếm',
           tabBarIcon: ({ focused }) => (
-            <TabIcon name="search-outline" nameActive="search" label="Tìm kiếm" focused={focused} />
+            <TabIcon name="search-outline" nameActive="search" focused={focused} />
           ),
         }}
       />
@@ -86,8 +101,9 @@ export default function MainLayout() {
       <Tabs.Screen
         name="trip/index"
         options={{
+          title: 'Chuyến đi',
           tabBarIcon: ({ focused }) => (
-            <TabIcon name="map-outline" nameActive="map" label="Chuyến đi" focused={focused} />
+            <TabIcon name="map-outline" nameActive="map" focused={focused} />
           ),
         }}
       />
@@ -101,13 +117,9 @@ export default function MainLayout() {
       <Tabs.Screen
         name="community/index"
         options={{
+          title: 'Cộng đồng',
           tabBarIcon: ({ focused }) => (
-            <TabIcon
-              name="people-outline"
-              nameActive="people"
-              label="Cộng đồng"
-              focused={focused}
-            />
+            <TabIcon name="people-outline" nameActive="people" focused={focused} />
           ),
         }}
       />
@@ -115,8 +127,9 @@ export default function MainLayout() {
       <Tabs.Screen
         name="profile"
         options={{
+          title: 'Cá nhân',
           tabBarIcon: ({ focused }) => (
-            <TabIcon name="person-outline" nameActive="person" label="Cá nhân" focused={focused} />
+            <TabIcon name="person-outline" nameActive="person" focused={focused} />
           ),
         }}
       />
@@ -141,9 +154,8 @@ const baseStyles = StyleSheet.create({
   tabBar: {
     backgroundColor: '#F8F9FF',
     borderTopWidth: 0,
-    height: 76,
     paddingTop: 8,
-    paddingBottom: 8,
+    paddingHorizontal: 4,
     borderTopLeftRadius: 12,
     borderTopRightRadius: 12,
     shadowColor: '#000',
@@ -154,18 +166,18 @@ const baseStyles = StyleSheet.create({
   },
   tabItem: {
     minWidth: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginHorizontal: 2,
+  },
+  tabButton: {
     borderRadius: 12,
-    width: '100%',
-    height: 56,
-    gap: 3,
+    paddingVertical: 5,
   },
   tabItemActive: {
     backgroundColor: '#C2DAFF',
   },
   tabLabel: {
     fontSize: 10,
-    marginTop: 1,
+    lineHeight: 16,
+    fontWeight: '600',
   },
 });

@@ -1,13 +1,15 @@
 import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
+import { parseTripInviteToken } from '@/lib/trip-invite';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   KeyboardAvoidingView,
+  Keyboard,
   Modal,
   PanResponder,
   Platform,
@@ -18,9 +20,10 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WegoLogo } from '@/components/WegoLogo';
+import { MainTopBar } from '@/components/MainTopBar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { tripsApi } from '@/features/trips/api/trips.api';
@@ -28,13 +31,12 @@ import { toast } from '@/components/ui/Toast';
 import { placesApi } from '@/features/places/api/places.api';
 import { usersApi } from '@/features/profile/api/users.api';
 import { SmartImage } from '@/components/SmartImage';
-import { UserAvatar } from '@/components/UserAvatar';
-import { NotificationBell } from '@/components/NotificationBell';
 import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { TRAVEL_NEEDS, TRAVEL_COMPANIONS, TRANSPORTATION_OPTIONS } from './data';
 import { TripListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
+import { InviteQrScanner } from '@/features/trips/components/InviteQrScanner';
 
 function formatDisplayDate(dateStr: string): string {
   try {
@@ -110,6 +112,7 @@ export interface SelectedTripPlace {
 export default function TripScreen() {
   const styles = useResponsiveStyles(baseStyles, compactStyles);
   const themeColor = useThemeColor();
+  const { height: windowHeight } = useWindowDimensions();
 
   const { user, updateUser } = useAuth();
   const params = useLocalSearchParams<{
@@ -141,6 +144,18 @@ export default function TripScreen() {
   const [joinModalVisible, setJoinModalVisible] = useState(false);
   const [joinInput, setJoinInput] = useState('');
   const [joiningTrip, setJoiningTrip] = useState(false);
+  const [scanQrVisible, setScanQrVisible] = useState(false);
+  const joinInFlightRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        setScanQrVisible(false);
+        setJoinModalVisible(false);
+      },
+      [],
+    ),
+  );
 
   // --- CUSTOM CONFIRM MODAL ---
   const [confirmModal, setConfirmModal] = useState<{
@@ -516,13 +531,25 @@ export default function TripScreen() {
     setRefreshingTrips(false);
   }, [fetchTrips]);
 
-  const handleJoinTrip = async () => {
-    const raw = joinInput.trim();
+  const handleJoinTrip = async (input = joinInput) => {
+    if (joinInFlightRef.current) return;
+    const raw = input.trim();
     if (!raw) {
       toast.warning('Vui lòng nhập mã mời hoặc dán liên kết mời.');
       return;
     }
-    const token = raw.replace(/^.*\/join\//, '').trim();
+    const token = parseTripInviteToken(raw);
+    if (!token) {
+      toast.warning('Mã mời hoặc liên kết mời không hợp lệ.');
+      return;
+    }
+    if (!user) {
+      setJoinModalVisible(false);
+      setScanQrVisible(false);
+      router.push({ pathname: '/(auth)/login', params: { inviteToken: token } });
+      return;
+    }
+    joinInFlightRef.current = true;
     try {
       setJoiningTrip(true);
       const res = await tripsApi.acceptInvite(token);
@@ -534,14 +561,10 @@ export default function TripScreen() {
         pathname: '/trip-plan-detail' as any,
         params: { tripId: String(res.tripId) },
       });
-    } catch (err: any) {
-      const msg =
-        err?.response?.data?.message || err?.message || 'Mã mời không đúng hoặc đã hết hạn.';
-      toast.error(
-        typeof msg === 'string' ? msg : 'Không thể tham gia chuyến đi.',
-        'Không thể tham gia',
-      );
+    } catch (err: unknown) {
+      toast.error(getFriendlyErrorMessage(err), 'Không thể tham gia');
     } finally {
+      joinInFlightRef.current = false;
       setJoiningTrip(false);
     }
   };
@@ -792,27 +815,7 @@ export default function TripScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       {/* Top Header */}
-      <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityLabel="Trò chuyện AI"
-            accessibilityRole="button"
-            onPress={() => router.push('/chat')}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="chatbox-outline" size={18} color={themeColor('#1E293B')} />
-          </Pressable>
-          <NotificationBell size={18} color={themeColor('#1E293B')} style={styles.iconBtn} />
-          <Pressable
-            accessibilityLabel="Hồ sơ cá nhân"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile' as never)}
-          >
-            <UserAvatar size={34} style={styles.avatar} />
-          </Pressable>
-        </View>
-      </View>
+      <MainTopBar />
 
       {/* Top View Mode Switcher: My Trips vs Create Trip */}
       <View style={styles.modeSwitcher}>
@@ -1934,7 +1937,12 @@ export default function TripScreen() {
         visible={joinModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setJoinModalVisible(false)}
+        onRequestClose={() => {
+          if (!joinInFlightRef.current) {
+            setScanQrVisible(false);
+            setJoinModalVisible(false);
+          }
+        }}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1949,51 +1957,99 @@ export default function TripScreen() {
                 <Text style={styles.joinModalTitle}>Tham gia chuyến đi</Text>
                 <Text style={styles.joinModalSubtitle}>Nhập mã mời hoặc dán liên kết</Text>
               </View>
-              <Pressable onPress={() => setJoinModalVisible(false)} hitSlop={8}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Đóng nhập mã mời"
+                disabled={joiningTrip}
+                onPress={() => {
+                  setScanQrVisible(false);
+                  setJoinModalVisible(false);
+                }}
+                hitSlop={8}
+              >
                 <Ionicons name="close" size={22} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
-            <View style={styles.joinModalBody}>
-              <Text style={styles.joinInputLabel}>Mã mời (Token) hoặc Liên kết</Text>
-              <TextInput
-                style={styles.joinTextInput}
-                value={joinInput}
-                onChangeText={setJoinInput}
-                placeholder="Ví dụ: d83c21a4-921d... hoặc link /join/..."
-                placeholderTextColor={themeColor(Colors.textMuted)}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Text style={styles.joinInputHint}>
-                {'💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".'}
-              </Text>
+            <ScrollView
+              style={{ maxHeight: Math.max(160, windowHeight - 180) }}
+              contentContainerStyle={styles.joinModalBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              {scanQrVisible ? (
+                <>
+                  <InviteQrScanner
+                    onInvite={(token) => {
+                      setJoinInput(token);
+                      setScanQrVisible(false);
+                      void handleJoinTrip(token);
+                    }}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.scanQrButton}
+                    onPress={() => setScanQrVisible(false)}
+                  >
+                    <Ionicons name="key-outline" size={20} color="#0058A8" />
+                    <Text style={styles.scanQrButtonText}>Quay lại nhập mã mời</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.joinInputLabel}>Mã mời (Token) hoặc Liên kết</Text>
+                  <TextInput
+                    style={styles.joinTextInput}
+                    value={joinInput}
+                    onChangeText={setJoinInput}
+                    placeholder="Ví dụ: d83c21a4-921d... hoặc link /join/..."
+                    placeholderTextColor={themeColor(Colors.textMuted)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Text style={styles.joinInputHint}>
+                    {'💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Quét QR mời tham gia chuyến đi"
+                    disabled={joiningTrip}
+                    style={styles.scanQrButton}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setScanQrVisible(true);
+                    }}
+                  >
+                    <Ionicons name="qr-code-outline" size={22} color="#0058A8" />
+                    <Text style={styles.scanQrButtonText}>Quét QR</Text>
+                  </Pressable>
 
-              <View style={styles.joinModalActions}>
-                <Pressable
-                  style={styles.joinCancelBtn}
-                  onPress={() => setJoinModalVisible(false)}
-                  disabled={joiningTrip}
-                >
-                  <Text style={styles.joinCancelBtnText}>Hủy</Text>
-                </Pressable>
+                  <View style={styles.joinModalActions}>
+                    <Pressable
+                      style={styles.joinCancelBtn}
+                      onPress={() => setJoinModalVisible(false)}
+                      disabled={joiningTrip}
+                    >
+                      <Text style={styles.joinCancelBtnText}>Hủy</Text>
+                    </Pressable>
 
-                <Pressable
-                  style={[styles.joinSubmitBtn, joiningTrip && styles.joinSubmitBtnDisabled]}
-                  onPress={handleJoinTrip}
-                  disabled={joiningTrip}
-                >
-                  {joiningTrip ? (
-                    <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
-                  ) : (
-                    <>
-                      <Ionicons name="enter-outline" size={16} color={themeColor('#FFFFFF')} />
-                      <Text style={styles.joinSubmitBtnText}>Tham gia ngay</Text>
-                    </>
-                  )}
-                </Pressable>
-              </View>
-            </View>
+                    <Pressable
+                      style={[styles.joinSubmitBtn, joiningTrip && styles.joinSubmitBtnDisabled]}
+                      onPress={() => void handleJoinTrip()}
+                      disabled={joiningTrip}
+                    >
+                      {joiningTrip ? (
+                        <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
+                      ) : (
+                        <>
+                          <Ionicons name="enter-outline" size={16} color={themeColor('#FFFFFF')} />
+                          <Text style={styles.joinSubmitBtnText}>Tham gia ngay</Text>
+                        </>
+                      )}
+                    </Pressable>
+                  </View>
+                </>
+              )}
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
@@ -2020,6 +2076,19 @@ export default function TripScreen() {
 }
 
 const baseStyles = StyleSheet.create({
+  scanQrButton: {
+    minHeight: 44,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+  },
+  scanQrButtonText: { color: '#0058A8', fontSize: FontSize.sm, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: Colors.background },
   scrollContent: {
     paddingBottom: Spacing.lg,

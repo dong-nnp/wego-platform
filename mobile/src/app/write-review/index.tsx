@@ -5,8 +5,8 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -61,6 +61,7 @@ export default function WriteReviewScreen() {
   const [photos, setPhotos] = useState<string[]>([]);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [showPhotoActionSheet, setShowPhotoActionSheet] = useState(false);
 
   useEffect(() => {
     if (params.name || params.location || params.image) {
@@ -231,25 +232,7 @@ export default function WriteReviewScreen() {
       return;
     }
 
-    Alert.alert(
-      'Thêm ảnh trải nghiệm',
-      'Chọn phương thức bạn muốn thêm ảnh:',
-      [
-        {
-          text: 'Chụp ảnh mới',
-          onPress: () => handlePickImage('camera'),
-        },
-        {
-          text: 'Chọn từ thư viện ảnh',
-          onPress: () => handlePickImage('library'),
-        },
-        {
-          text: 'Hủy',
-          style: 'cancel',
-        },
-      ],
-      { cancelable: true },
-    );
+    setShowPhotoActionSheet(true);
   };
 
   return (
@@ -453,6 +436,51 @@ export default function WriteReviewScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      {/* ActionSheet Modal chọn ảnh */}
+      <Modal
+        visible={showPhotoActionSheet}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setShowPhotoActionSheet(false)}
+      >
+        <Pressable style={styles.actionSheetBackdrop} onPress={() => setShowPhotoActionSheet(false)}>
+          <View style={styles.actionSheetContainer}>
+            <Text style={styles.actionSheetTitle}>Thêm ảnh trải nghiệm</Text>
+            <Text style={styles.actionSheetSubtitle}>Chọn phương thức bạn muốn thêm ảnh:</Text>
+
+            <Pressable
+              style={styles.actionSheetOption}
+              onPress={() => {
+                setShowPhotoActionSheet(false);
+                handlePickImage('camera');
+              }}
+            >
+              <Ionicons name="camera-outline" size={20} color={themeColor('#0060A9')} />
+              <Text style={styles.actionSheetOptionText}>Chụp ảnh mới</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.actionSheetOption}
+              onPress={() => {
+                setShowPhotoActionSheet(false);
+                handlePickImage('library');
+              }}
+            >
+              <Ionicons name="images-outline" size={20} color={themeColor('#0060A9')} />
+              <Text style={styles.actionSheetOptionText}>Chọn từ thư viện ảnh</Text>
+            </Pressable>
+
+            <Pressable
+              style={styles.actionSheetCancelBtn}
+              onPress={() => setShowPhotoActionSheet(false)}
+            >
+              <Text style={styles.actionSheetCancelText}>Hủy</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -681,5 +709,58 @@ const baseStyles = StyleSheet.create({
   spendingChipTextActive: {
     color: '#0284C7',
     fontWeight: '700',
+  },
+  actionSheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  actionSheetContainer: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
+    paddingBottom: 32,
+    gap: 10,
+  },
+  actionSheetTitle: {
+    fontSize: FontSize.md,
+    fontWeight: '800',
+    color: '#0F172A',
+    textAlign: 'center',
+  },
+  actionSheetSubtitle: {
+    fontSize: FontSize.xs,
+    color: '#64748B',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  actionSheetOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  actionSheetOptionText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#0F172A',
+  },
+  actionSheetCancelBtn: {
+    alignItems: 'center',
+    paddingVertical: 12,
+    marginTop: 4,
+    backgroundColor: '#F1F5F9',
+    borderRadius: BorderRadius.md,
+  },
+  actionSheetCancelText: {
+    fontSize: FontSize.sm,
+    fontWeight: '600',
+    color: '#64748B',
   },
 });

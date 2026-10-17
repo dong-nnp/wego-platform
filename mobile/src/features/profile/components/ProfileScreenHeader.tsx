@@ -21,7 +21,7 @@ export function ProfileScreenHeader({ title, actionLabel, onAction }: ProfileScr
         accessibilityLabel="Quay lại"
         accessibilityRole="button"
         hitSlop={10}
-        onPress={() => router.back()}
+        onPress={() => router.back('/(main)/profile')}
         style={styles.backButton}
       >
         <Ionicons name="chevron-back" size={24} color={themeColor(Colors.textPrimary)} />

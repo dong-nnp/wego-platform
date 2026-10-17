@@ -1,32 +1,32 @@
 {
   "expo": {
     "name": "WeGo",
-    "slug": "wego",
+    "slug": "wego-platform",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/app-icon.png",
     "scheme": "wego",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.wego.app",
+      "icon": "./assets/images/app-icon.png",
+      "bundleIdentifier": "com.wegoplatform.app",
       "supportsTablet": true
     },
     "android": {
-      "package": "com.wego.app",
+      "package": "com.wegoplatform.app",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/app-icon-foreground.png"
       },
       "predictiveBackGestureEnabled": false,
-      "usesCleartextTraffic": true,
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.READ_MEDIA_VIDEO",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "com.android.vending.BILLING"
       ]
     },
     "web": {
@@ -38,9 +38,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/images/app-icon.png",
+          "imageWidth": 96
         }
       ],
       [
@@ -50,7 +50,16 @@
           "cameraPermission": "Ứng dụng cần quyền sử dụng máy ảnh để chụp hình trực tiếp."
         }
       ],
-      "expo-video"
+      "expo-video",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "WeGo cần quyền camera để quét mã QR mời tham gia chuyến đi.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      "./plugins/with-light-theme"
     ],
     "experiments": {
       "typedRoutes": true,
@@ -59,7 +68,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "21b67340-e248-483d-8000-44c57695da97"
+        "projectId": "53518cf3-bf87-4fae-878c-72bae6438c7e"
       }
     }
   }

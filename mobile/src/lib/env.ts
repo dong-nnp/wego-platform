@@ -17,5 +17,9 @@ if (!rawApiUrl) {
 
 export const env = {
   apiUrl: (rawApiUrl || 'https://wego-platform-deploy.onrender.com').replace(/\/+$/, ''),
+  // Android credential registered in Google Cloud for this APK's package + signing SHA-1.
+  // Native Google Sign-In resolves it from the installed app, not a configure() parameter.
+  googleAndroidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() || '',
+  // Server audience needed to request the Google ID token that our API verifies.
   googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || '',
 } as const;

@@ -3,7 +3,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ProfileTopBar, SavedPlacesList } from '@/features/profile/components';
+import { ProfileScreenHeader, SavedPlacesList } from '@/features/profile/components';
 import { Colors, Shadow, Spacing } from '@/lib/theme';
 
 export default function SavedPlacesScreen() {
@@ -12,7 +12,7 @@ export default function SavedPlacesScreen() {
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <ProfileTopBar />
+      <ProfileScreenHeader title="Địa điểm đã lưu" />
       <SavedPlacesList />
       <Pressable accessibilityLabel="Thêm địa điểm" accessibilityRole="button" style={styles.fab}>
         <Ionicons name="location-outline" size={24} color={themeColor(Colors.white)} />

@@ -126,7 +126,7 @@ export const settingsGroups: SettingsGroup[] = [
       },
       {
         id: 'privacy',
-        label: 'Quyền riêng tư',
+        label: 'Đổi mật khẩu',
         icon: require('../../../assets/profile/settings-lock.png') as ImageSourcePropType,
         iconBackground: '#D3E4FF',
       },
@@ -149,7 +149,7 @@ export const settingsGroups: SettingsGroup[] = [
     items: [
       {
         id: 'notifications',
-        label: 'Quản lý thông báo',
+        label: 'Thông báo ngoài ứng dụng',
         icon: require('../../../assets/profile/settings-notification.png') as ImageSourcePropType,
         iconBackground: '#B5FFF0',
       },

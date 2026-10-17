@@ -32,6 +32,11 @@ export interface ResetPasswordPayload {
   newPassword: string;
 }
 
+export interface ChangePasswordPayload {
+  oldPassword: string;
+  newPassword: string;
+}
+
 export const authApi = {
   async loginWithGoogle(idToken: string): Promise<AuthResponse> {
     // Google login returns a minimal user; load the profile before storing the session.
@@ -122,5 +127,26 @@ export const authApi = {
       },
       { skipAuth: true },
     );
+  },
+
+  async changePassword(payload: ChangePasswordPayload): Promise<MessageResponse> {
+    try {
+      return await apiFetch<MessageResponse>('/api/v1/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err: unknown) {
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        'status' in err &&
+        (err as { status: number }).status === 404
+      ) {
+        throw new Error(
+          'Máy chủ chưa hỗ trợ đổi mật khẩu bằng mật khẩu hiện tại. Vui lòng dùng Quên mật khẩu để xác thực OTP và đặt mật khẩu mới.',
+        );
+      }
+      throw err;
+    }
   },
 };

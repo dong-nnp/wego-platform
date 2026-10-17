@@ -8,7 +8,6 @@ import {
   ActivityIndicator,
   StyleSheet,
   ScrollView,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -97,9 +96,9 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
 
   const handlePickMedia = async () => {
     if (mediaItems.length >= maxTotal) {
-      Alert.alert(
-        'Giới hạn media',
+      toast.warning(
         `Bạn chỉ có thể đính kèm tối đa ${maxTotal} hình ảnh/video cho mỗi bài viết.`,
+        'Giới hạn media',
       );
       return;
     }
@@ -107,9 +106,9 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
-          'Cần quyền truy cập',
+        toast.warning(
           'Vui lòng cấp quyền truy cập thư viện ảnh/video để đăng media.',
+          'Cần quyền truy cập',
         );
         return;
       }
@@ -133,9 +132,9 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
         const isVideo = asset.type === 'video';
         if (isVideo) {
           if (currentVideoCount + addedVideos >= maxVideos) {
-            Alert.alert(
-              'Giới hạn video',
+            toast.warning(
               `Mỗi bài viết chỉ được đính kèm tối đa ${maxVideos} video.`,
+              'Giới hạn video',
             );
             continue;
           }
@@ -165,7 +164,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
         uploadSingleItem(item);
       }
     } catch (err: any) {
-      Alert.alert('Lỗi chọn media', err?.message || 'Không thể chọn ảnh/video từ thư viện.');
+      toast.error(err?.message || 'Không thể chọn ảnh/video từ thư viện.', 'Lỗi chọn media');
     }
   };
 
@@ -179,10 +178,12 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   };
 
   const handleShowError = (item: LocalMediaItem) => {
-    Alert.alert('Lỗi tải media', item.error || 'Đã có lỗi xảy ra khi tải tập tin này lên.', [
-      { text: 'Đóng', style: 'cancel' },
-      { text: 'Thử lại ngay', onPress: () => handleRetry(item) },
-    ]);
+    toast.error(
+      item.error || 'Đã có lỗi xảy ra khi tải tập tin này lên.',
+      'Lỗi tải media',
+    );
+    // Automatically trigger retry
+    handleRetry(item);
   };
 
   const handleRemove = (itemId: string) => {
