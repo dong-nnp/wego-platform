@@ -1,19 +1,17 @@
 import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Modal,
   Pressable,
   ScrollView,
-  Switch,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { getRefreshToken } from '@/lib/storage';
@@ -23,8 +21,6 @@ import { toast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/UserAvatar';
 import { settingsGroups } from '../data';
 
-const PUSH_NOTIF_KEY = 'wego_push_notifications_enabled';
-
 export function ProfileSettings() {
   const styles = useResponsiveStyles(baseStyles, compactStyles);
   const themeColor = useThemeColor();
@@ -32,37 +28,6 @@ export function ProfileSettings() {
   const { user, logout } = useAuth();
   const [loggingOut, setLoggingOut] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
-  const [pushEnabled, setPushEnabled] = useState(true);
-
-  useEffect(() => {
-    AsyncStorage.getItem(PUSH_NOTIF_KEY)
-      .then((val) => {
-        if (val !== null) {
-          setPushEnabled(val === 'true');
-        }
-      })
-      .catch(() => null);
-  }, []);
-
-  const handleTogglePushNotifications = async (val: boolean) => {
-    setPushEnabled(val);
-    try {
-      await AsyncStorage.setItem(PUSH_NOTIF_KEY, String(val));
-      if (val) {
-        toast.success(
-          'Đã bật thông báo ngoài ứng dụng. Bạn sẽ nhận thông báo đẩy khi đóng app.',
-          'Thông báo',
-        );
-      } else {
-        toast.info(
-          'Đã tắt thông báo ngoài ứng dụng. Bạn sẽ không nhận thông báo đẩy khi đóng app.',
-          'Thông báo',
-        );
-      }
-    } catch {
-      toast.error('Không thể cập nhật cài đặt thông báo.');
-    }
-  };
 
   const handleConfirmLogout = async () => {
     setLoggingOut(true);
@@ -89,10 +54,6 @@ export function ProfileSettings() {
     }
     if (id === 'buy-package') {
       router.push('/pricing' as never);
-      return;
-    }
-    if (id === 'notifications') {
-      void handleTogglePushNotifications(!pushEnabled);
       return;
     }
     if (id === 'privacy') {
@@ -164,25 +125,13 @@ export function ProfileSettings() {
                       </Text>
                     </View>
                     <View style={styles.rowRight}>
-                      {item.id === 'notifications' ? (
-                        <Switch
-                          accessibilityLabel="Bật tắt thông báo ngoài ứng dụng"
-                          value={pushEnabled}
-                          onValueChange={(val) => void handleTogglePushNotifications(val)}
-                          trackColor={{ false: '#94A3B8', true: Colors.blue500 }}
-                          thumbColor="#FFFFFF"
+                      {item.value && <Text style={styles.value}>{item.value}</Text>}
+                      {item.variant !== 'danger' && (
+                        <Ionicons
+                          name="chevron-forward"
+                          size={18}
+                          color={themeColor(Colors.textMuted)}
                         />
-                      ) : (
-                        <>
-                          {item.value && <Text style={styles.value}>{item.value}</Text>}
-                          {item.variant !== 'danger' && (
-                            <Ionicons
-                              name="chevron-forward"
-                              size={18}
-                              color={themeColor(Colors.textMuted)}
-                            />
-                          )}
-                        </>
                       )}
                     </View>
                   </Pressable>
@@ -194,7 +143,6 @@ export function ProfileSettings() {
         ))}
 
         <View style={styles.footer}>
-          <Text style={styles.footerText}>Phiên bản 2.4.0 (Build 108)</Text>
           <Text style={styles.footerText}>© 2026 WEGO Travel Co.</Text>
         </View>
       </ScrollView>

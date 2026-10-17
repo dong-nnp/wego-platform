@@ -27,6 +27,13 @@ export function getFriendlyErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
     const msg = err.message;
     if (msg.includes('Invalid email or password')) return 'Email hoặc mật khẩu không chính xác.';
+    if (msg.includes('Current password is incorrect')) return 'Mật khẩu hiện tại không chính xác.';
+    if (msg.includes('New password must be different'))
+      return 'Mật khẩu mới không được trùng với mật khẩu hiện tại.';
+    if (msg.includes('This account does not have a password'))
+      return 'Tài khoản này chưa có mật khẩu. Vui lòng đặt lại mật khẩu qua email (OTP).';
+    if (msg.includes('Account credentials changed') || msg.includes('Invalid or expired session'))
+      return 'Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.';
     if (msg.includes('Log in with your password, then link'))
       return 'Email này đã có tài khoản WeGo. Vui lòng đăng nhập bằng email và mật khẩu trước.';
     if (msg.includes('Invalid Google credential'))
@@ -125,16 +132,27 @@ export async function apiFetch<T>(
     path.startsWith('/api/v1/auth/refresh');
 
   if (response.status === 401 && !options?.skipAuth && !isAuthRoute) {
+    const unauthorizedBody = (await response.json().catch(() => null)) as ApiErrorBody | null;
+    // This endpoint also uses 401 for an incorrect current password. Refreshing
+    // cannot fix that validation error and must not log the user out.
+    if (
+      path === '/api/v1/auth/change-password' &&
+      (Array.isArray(unauthorizedBody?.message)
+        ? unauthorizedBody.message.includes('Current password is incorrect')
+        : unauthorizedBody?.message === 'Current password is incorrect')
+    ) {
+      throw new ApiError(response.status, unauthorizedBody);
+    }
     const refreshToken = await getRefreshToken();
     if (!refreshToken) {
       await clearAuth();
       if (onUnauthorizedCallback) onUnauthorizedCallback();
-      const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
-      throw new ApiError(response.status, body);
+      throw new ApiError(response.status, unauthorizedBody);
     }
 
     if (!isRefreshing) {
       isRefreshing = true;
+      let tokenPair: TokenPairResponse;
       try {
         const refreshResponse = await fetch(`${env.apiUrl}/api/v1/auth/refresh`, {
           method: 'POST',
@@ -146,43 +164,35 @@ export async function apiFetch<T>(
           throw new Error('Refresh token invalid or expired');
         }
 
-        const tokenPair = (await refreshResponse.json()) as TokenPairResponse;
+        tokenPair = (await refreshResponse.json()) as TokenPairResponse;
         await setAuthToken(tokenPair.accessToken);
         await setRefreshToken(tokenPair.refreshToken);
-        isRefreshing = false;
-        onRefreshed(tokenPair.accessToken);
-
-        // Retry current request with new token
-        headers['Authorization'] = `Bearer ${tokenPair.accessToken}`;
-        const retryResponse = await fetch(`${env.apiUrl}${path}`, {
-          ...init,
-          headers,
-        });
-
-        if (!retryResponse.ok) {
-          const retryBody = (await retryResponse.json().catch(() => null)) as ApiErrorBody | null;
-          throw new ApiError(retryResponse.status, retryBody);
-        }
-
-        if (retryResponse.status === 204) {
-          return undefined as T;
-        }
-        return (await retryResponse.json()) as T;
       } catch {
         isRefreshing = false;
         onRefreshed(null);
         await clearAuth();
         if (onUnauthorizedCallback) onUnauthorizedCallback();
-        const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
-        throw new ApiError(response.status, body);
+        throw new ApiError(response.status, unauthorizedBody);
       }
+      isRefreshing = false;
+      onRefreshed(tokenPair.accessToken);
+
+      // A failed retried operation is not a failed token refresh. In particular,
+      // a wrong password after refreshing an expired session must keep the session.
+      headers['Authorization'] = `Bearer ${tokenPair.accessToken}`;
+      const retryResponse = await fetch(`${env.apiUrl}${path}`, { ...init, headers });
+      if (!retryResponse.ok) {
+        const retryBody = (await retryResponse.json().catch(() => null)) as ApiErrorBody | null;
+        throw new ApiError(retryResponse.status, retryBody);
+      }
+      if (retryResponse.status === 204) return undefined as T;
+      return (await retryResponse.json()) as T;
     } else {
       // Already refreshing, queue this request
       return new Promise<T>((resolve, reject) => {
         subscribeTokenRefresh(async (newToken) => {
           if (!newToken) {
-            const body = (await response.json().catch(() => null)) as ApiErrorBody | null;
-            return reject(new ApiError(response.status, body));
+            return reject(new ApiError(response.status, unauthorizedBody));
           }
           try {
             headers['Authorization'] = `Bearer ${newToken}`;

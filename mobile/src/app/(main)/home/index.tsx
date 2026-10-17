@@ -2,7 +2,7 @@ import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -19,6 +19,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MainTopBar } from '@/components/MainTopBar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { placesApi } from '@/features/places/api/places.api';
+import { getHomeRecommendations } from '@/features/places/api/home-recommendations';
+import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
 import {
@@ -37,10 +39,14 @@ import {
 export default function HomeScreen() {
   const styles = useResponsiveStyles(baseStyles, compactStyles);
   const themeColor = useThemeColor();
+  const { user } = useAuth();
+  const userId = user?.id;
 
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
-  const [isDiscoveryStale, setIsDiscoveryStale] = useState(false);
   const [activeCategory, setActiveCategory] = useState('all');
+  const activeCategoryRef = useRef('all');
+  const discoveryRequestRef = useRef(0);
+  const [loadingDiscovery, setLoadingDiscovery] = useState(true);
 
   // Trải nghiệm địa phương ("Ăn gì, chơi đâu?")
   const [experiences, setExperiences] = useState<ExperienceActivityItem[]>([]);
@@ -60,48 +66,61 @@ export default function HomeScreen() {
   );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  const [discoveryFailed, setDiscoveryFailed] = useState(false);
+  const [experiencesFailed, setExperiencesFailed] = useState(false);
+  const fetchingRef = useRef(false);
+  const error = [
+    discoveryFailed ? 'điểm đến' : '',
+    experiencesFailed ? 'trải nghiệm địa phương' : '',
+  ]
+    .filter(Boolean)
+    .join(' và ');
+
+  const fetchDiscovery = useCallback(
+    async (category: string) => {
+      const requestId = ++discoveryRequestRef.current;
+      setLoadingDiscovery(true);
+      setDiscoveryFailed(false);
+      try {
+        const response = await getHomeRecommendations(Boolean(userId), category);
+        if (requestId === discoveryRequestRef.current) setDiscoveryPlaces(response.data);
+      } catch {
+        if (requestId === discoveryRequestRef.current) setDiscoveryFailed(true);
+      } finally {
+        if (requestId === discoveryRequestRef.current) setLoadingDiscovery(false);
+      }
+    },
+    [userId],
+  );
 
   const fetchData = useCallback(async () => {
-    setError('');
+    if (fetchingRef.current) return;
+    fetchingRef.current = true;
+    setRefreshing(true);
     try {
-      const [discoveryRes, expRes] = await Promise.all([
-        placesApi
-          .getDiscoveryPlaces({ limit: 20 })
-          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
-        placesApi
-          .getExperiences({ limit: 30 })
-          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
+      const [, expRes] = await Promise.allSettled([
+        fetchDiscovery(activeCategoryRef.current),
+        placesApi.getExperiences({ limit: 30 }),
       ]);
 
-      setDiscoveryPlaces(discoveryRes?.data || []);
-      setIsDiscoveryStale(discoveryRes?.isStale || false);
-
-      setExperiences(expRes?.data || []);
-      setIsExperiencesStale(expRes?.isStale || false);
-    } catch {
-      setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
+      setExperiencesFailed(expRes.status === 'rejected');
+      if (expRes.status === 'fulfilled') {
+        setExperiences(expRes.value.data || []);
+        setIsExperiencesStale(expRes.value.isStale || false);
+      }
     } finally {
+      fetchingRef.current = false;
+      setRefreshing(false);
       setLoadingExp(false);
       setLoading(false);
     }
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  }, [fetchDiscovery]);
 
   useFocusEffect(
     useCallback(() => {
       fetchData();
     }, [fetchData]),
   );
-
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await fetchData();
-    setRefreshing(false);
-  }, [fetchData]);
 
   const handleDiscoveryPress = (place: DiscoveryPlaceItem) => {
     if (place.placeType === 'REGION') {
@@ -237,7 +256,7 @@ export default function HomeScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={fetchData} />}
       >
         {/* Search Bar */}
         <View style={styles.searchSection}>
@@ -265,7 +284,20 @@ export default function HomeScreen() {
 
         {error ? (
           <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText} accessibilityLiveRegion="polite">
+              Không thể cập nhật {error}. Vui lòng kiểm tra kết nối và thử lại.
+              {discoveryPlaces.length > 0 || experiences.length > 0
+                ? ' Dữ liệu đã tải vẫn được giữ lại.'
+                : ''}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={fetchData}
+              disabled={refreshing}
+              style={styles.retryButton}
+            >
+              <Text style={styles.retryText}>{refreshing ? 'Đang thử lại…' : 'Thử lại'}</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -274,179 +306,179 @@ export default function HomeScreen() {
         ) : (
           <>
             {/* Điểm đến đang được quan tâm (Gộp AI Suggestions + Popular Places) */}
-            {discoveryPlaces.length > 0 && (
-              <View style={styles.section}>
-                <View style={styles.discoveryHeader}>
-                  <View>
-                    <View style={styles.subTitleRow}>
-                      <Text style={styles.discoverySubTitle}>XU HƯỚNG DU LỊCH</Text>
-                      {!isDiscoveryStale && (
-                        <View style={styles.staleBadge}>
-                          <Text style={styles.staleText}>Mới cập nhật</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={styles.sectionTitle}>Điểm đến đang được quan tâm</Text>
+            <View style={styles.section}>
+              <View style={styles.discoveryHeader}>
+                <View>
+                  <View style={styles.subTitleRow}>
+                    <Text style={styles.discoverySubTitle}>DÀNH RIÊNG CHO BẠN</Text>
                   </View>
+                  <Text style={styles.sectionTitle}>Địa điểm gợi ý</Text>
                 </View>
+              </View>
 
-                {/* Category Filter Pills */}
+              {/* Category Filter Pills */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryScroll}
+              >
+                {DISCOVERY_CATEGORIES.map((cat) => {
+                  const isActive = activeCategory === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => {
+                        if (activeCategoryRef.current === cat.id) return;
+                        activeCategoryRef.current = cat.id;
+                        setActiveCategory(cat.id);
+                        void fetchDiscovery(cat.id);
+                      }}
+                      style={[styles.catChip, isActive && styles.catChipActive]}
+                    >
+                      <Ionicons
+                        name={cat.icon as any}
+                        size={14}
+                        color={themeColor(isActive ? Colors.white : Colors.textPrimary)}
+                        style={{ marginRight: 4 }}
+                      />
+                      <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Cards List */}
+              {loadingDiscovery && filteredPlaces.length === 0 ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.categoryScroll}
+                  style={styles.horizontalScroll}
                 >
-                  {DISCOVERY_CATEGORIES.map((cat) => {
-                    const isActive = activeCategory === cat.id;
-                    return (
-                      <Pressable
-                        key={cat.id}
-                        onPress={() => setActiveCategory(cat.id)}
-                        style={[styles.catChip, isActive && styles.catChipActive]}
-                      >
-                        <Ionicons
-                          name={cat.icon as any}
-                          size={14}
-                          color={themeColor(isActive ? Colors.white : Colors.textPrimary)}
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text style={[styles.catText, isActive && styles.catTextActive]}>
-                          {cat.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                  {[1, 2, 3].map((k) => (
+                    <DiscoveryCardSkeleton key={k} />
+                  ))}
                 </ScrollView>
+              ) : filteredPlaces.length === 0 ? (
+                <View style={styles.emptyCategoryWrap}>
+                  <Text style={styles.emptyText}>
+                    {discoveryFailed
+                      ? 'Không thể tải điểm đến. Bấm Thử lại ở trên hoặc kéo xuống để tải lại.'
+                      : 'Chưa có điểm đến phù hợp trong danh mục này.'}
+                  </Text>
+                </View>
+              ) : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.horizontalScroll}
+                >
+                  {filteredPlaces.map((item) => (
+                    <Pressable
+                      key={item.id}
+                      style={styles.discoveryCard}
+                      onPress={() => handleDiscoveryPress(item)}
+                    >
+                      <SmartImage
+                        source={item.primaryPhoto?.url ? { uri: item.primaryPhoto.url } : null}
+                        categoryInfo={{
+                          name: item.name,
+                          primaryType: item.category,
+                        }}
+                        style={styles.cardImage}
+                        resizeMode="cover"
+                        showIllustrationBadge={true}
+                        badgePosition="bottom-left"
+                      />
 
-                {/* Cards List */}
-                {loading && discoveryPlaces.length === 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.horizontalScroll}
-                  >
-                    {[1, 2, 3].map((k) => (
-                      <DiscoveryCardSkeleton key={k} />
-                    ))}
-                  </ScrollView>
-                ) : filteredPlaces.length === 0 ? (
-                  <View style={styles.emptyCategoryWrap}>
-                    <Text style={styles.emptyText}>
-                      Chưa có điểm đến phù hợp trong danh mục này.
-                    </Text>
-                  </View>
-                ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.horizontalScroll}
-                  >
-                    {filteredPlaces.map((item) => (
-                      <Pressable
-                        key={item.id}
-                        style={styles.discoveryCard}
-                        onPress={() => handleDiscoveryPress(item)}
-                      >
-                        <SmartImage
-                          source={item.primaryPhoto?.url ? { uri: item.primaryPhoto.url } : null}
-                          categoryInfo={{
-                            name: item.name,
-                            primaryType: item.category,
-                          }}
-                          style={styles.cardImage}
-                          resizeMode="cover"
-                          showIllustrationBadge={true}
-                          badgePosition="bottom-left"
-                        />
+                      {/* Top Badges */}
+                      <View style={styles.cardTopRow}>
+                        <View style={styles.badgeWrap}>
+                          <Ionicons
+                            name="flame"
+                            size={11}
+                            color={themeColor('#EF4444')}
+                            style={{ marginRight: 2 }}
+                          />
+                          <Text style={styles.badgeText}>{item.badge}</Text>
+                        </View>
 
-                        {/* Top Badges */}
-                        <View style={styles.cardTopRow}>
-                          <View style={styles.badgeWrap}>
-                            <Ionicons
-                              name="flame"
-                              size={11}
-                              color={themeColor('#EF4444')}
-                              style={{ marginRight: 2 }}
-                            />
-                            <Text style={styles.badgeText}>{item.badge}</Text>
+                        <View style={styles.topRightActions}>
+                          <View style={styles.typeBadge}>
+                            <Text style={styles.typeBadgeText}>
+                              {item.placeType === 'REGION' ? 'Khu vực' : 'Địa điểm'}
+                            </Text>
                           </View>
+                          {item.sources && item.sources.length > 0 && (
+                            <Pressable
+                              accessibilityLabel="Xem nguồn xu hướng"
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                setSelectedEvidencePlace(item);
+                              }}
+                              style={styles.infoBtn}
+                            >
+                              <Ionicons
+                                name="information-circle"
+                                size={16}
+                                color={themeColor('#FFFFFF')}
+                              />
+                            </Pressable>
+                          )}
+                        </View>
+                      </View>
 
-                          <View style={styles.topRightActions}>
-                            <View style={styles.typeBadge}>
-                              <Text style={styles.typeBadgeText}>
-                                {item.placeType === 'REGION' ? 'Khu vực' : 'Địa điểm'}
-                              </Text>
-                            </View>
-                            {item.sources && item.sources.length > 0 && (
-                              <Pressable
-                                accessibilityLabel="Xem nguồn xu hướng"
-                                onPress={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedEvidencePlace(item);
-                                }}
-                                style={styles.infoBtn}
-                              >
-                                <Ionicons
-                                  name="information-circle"
-                                  size={16}
-                                  color={themeColor('#FFFFFF')}
-                                />
-                              </Pressable>
+                      {/* Card Content */}
+                      <View style={styles.cardInfo}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text style={styles.cardAddress} numberOfLines={1}>
+                          <Ionicons
+                            name="location-outline"
+                            size={12}
+                            color={themeColor(Colors.textMuted)}
+                          />{' '}
+                          {item.formattedAddress}
+                        </Text>
+                        <Text style={styles.cardReason} numberOfLines={2}>
+                          {item.reason}
+                        </Text>
+
+                        {/* Footer with WEGO only rating */}
+                        <View style={styles.cardFooter}>
+                          <View style={styles.ratingRow}>
+                            {item.wegoRating ? (
+                              <>
+                                <Ionicons name="star" size={12} color={themeColor('#F59E0B')} />
+                                <Text style={styles.ratingValue}>{item.wegoRating}</Text>
+                                <Text style={styles.reviewCount}>
+                                  ({item.wegoReviewCount} đánh giá WEGO)
+                                </Text>
+                              </>
+                            ) : (
+                              <Text style={styles.noReviewText}>Chưa có đánh giá WEGO</Text>
                             )}
                           </View>
-                        </View>
 
-                        {/* Card Content */}
-                        <View style={styles.cardInfo}>
-                          <Text style={styles.cardTitle} numberOfLines={1}>
-                            {item.name}
-                          </Text>
-                          <Text style={styles.cardAddress} numberOfLines={1}>
+                          <View style={styles.actionBtn}>
+                            <Text style={styles.actionBtnText}>
+                              {item.placeType === 'REGION' ? 'Khám phá' : 'Chi tiết'}
+                            </Text>
                             <Ionicons
-                              name="location-outline"
+                              name="chevron-forward"
                               size={12}
-                              color={themeColor(Colors.textMuted)}
-                            />{' '}
-                            {item.formattedAddress}
-                          </Text>
-                          <Text style={styles.cardReason} numberOfLines={2}>
-                            {item.reason}
-                          </Text>
-
-                          {/* Footer with WEGO only rating */}
-                          <View style={styles.cardFooter}>
-                            <View style={styles.ratingRow}>
-                              {item.wegoRating ? (
-                                <>
-                                  <Ionicons name="star" size={12} color={themeColor('#F59E0B')} />
-                                  <Text style={styles.ratingValue}>{item.wegoRating}</Text>
-                                  <Text style={styles.reviewCount}>
-                                    ({item.wegoReviewCount} đánh giá WEGO)
-                                  </Text>
-                                </>
-                              ) : (
-                                <Text style={styles.noReviewText}>Chưa có đánh giá WEGO</Text>
-                              )}
-                            </View>
-
-                            <View style={styles.actionBtn}>
-                              <Text style={styles.actionBtnText}>
-                                {item.placeType === 'REGION' ? 'Khám phá' : 'Chi tiết'}
-                              </Text>
-                              <Ionicons
-                                name="chevron-forward"
-                                size={12}
-                                color={themeColor(Colors.blue600)}
-                              />
-                            </View>
+                              color={themeColor(Colors.blue600)}
+                            />
                           </View>
                         </View>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                )}
-              </View>
-            )}
+                      </View>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              )}
+            </View>
 
             {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops (Danh sách dọc, thẻ ngang) */}
             <View style={styles.section}>
@@ -562,8 +594,9 @@ export default function HomeScreen() {
               ) : filteredExperiences.length === 0 ? (
                 <View style={styles.emptyCategoryWrap}>
                   <Text style={styles.emptyText}>
-                    Chưa có {activeExpTab === 'food' ? 'món ngon' : 'hoạt động trải nghiệm'} phù hợp
-                    tại khu vực này.
+                    {experiencesFailed && experiences.length === 0
+                      ? 'Không thể tải trải nghiệm địa phương. Bấm Thử lại ở trên hoặc kéo xuống để tải lại.'
+                      : `Chưa có ${activeExpTab === 'food' ? 'món ngon' : 'hoạt động trải nghiệm'} phù hợp tại khu vực này.`}
                   </Text>
                 </View>
               ) : (
@@ -789,7 +822,7 @@ export default function HomeScreen() {
                 <Pressable
                   key={idx}
                   onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => { });
+                    if (src.url) Linking.openURL(src.url).catch(() => {});
                   }}
                   style={styles.sourceItem}
                 >
@@ -861,7 +894,7 @@ export default function HomeScreen() {
                 <Pressable
                   key={idx}
                   onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => { });
+                    if (src.url) Linking.openURL(src.url).catch(() => {});
                   }}
                   style={styles.sourceItem}
                 >
@@ -1011,6 +1044,17 @@ const baseStyles = StyleSheet.create({
     fontSize: 12,
     color: '#B91C1C',
     textAlign: 'center',
+  },
+  retryButton: {
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  retryText: {
+    color: '#B91C1C',
+    fontWeight: '700',
   },
   loadingContainer: {
     paddingVertical: Spacing.xxl * 2,

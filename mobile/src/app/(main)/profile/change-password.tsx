@@ -1,7 +1,7 @@
 import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -19,11 +19,15 @@ import { ProfileScreenHeader } from '@/features/profile/components';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { authApi } from '@/features/auth/api/auth.api';
 import { toast } from '@/components/ui/Toast';
-import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { ApiError, getFriendlyErrorMessage } from '@/lib/api-client';
+import { useAuth } from '@/lib/auth-store';
+import { validateChangePassword } from '@/features/auth/validation/change-password';
 
 export default function ChangePasswordScreen() {
   const styles = useAppStyles(baseStyles);
   const themeColor = useThemeColor();
+  const { logout } = useAuth();
+  const submittingRef = useRef(false);
 
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -37,54 +41,38 @@ export default function ChangePasswordScreen() {
   const [error, setError] = useState('');
 
   const handleSubmit = async () => {
-    if (loading) return;
+    if (submittingRef.current) return;
     setError('');
-
-    if (!oldPassword) {
-      const msg = 'Vui lòng nhập mật khẩu hiện tại.';
-      setError(msg);
-      toast.warning(msg);
+    const validationError = validateChangePassword(oldPassword, newPassword, confirmPassword);
+    if (validationError) {
+      setError(validationError);
+      toast.warning(validationError);
       return;
     }
 
-    if (!newPassword) {
-      const msg = 'Vui lòng nhập mật khẩu mới.';
-      setError(msg);
-      toast.warning(msg);
-      return;
-    }
-
-    if (newPassword.length < 6) {
-      const msg = 'Mật khẩu mới phải có tối thiểu 6 ký tự.';
-      setError(msg);
-      toast.warning(msg);
-      return;
-    }
-
-    if (newPassword === oldPassword) {
-      const msg = 'Mật khẩu mới không được trùng với mật khẩu hiện tại.';
-      setError(msg);
-      toast.warning(msg);
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      const msg = 'Mật khẩu xác nhận không khớp.';
-      setError(msg);
-      toast.warning(msg);
-      return;
-    }
-
+    submittingRef.current = true;
     setLoading(true);
     try {
-      await authApi.changePassword({ oldPassword, newPassword });
-      toast.success('Đổi mật khẩu thành công!');
-      router.back();
+      await authApi.changePassword({ currentPassword: oldPassword, newPassword });
+      await logout();
+      toast.success('Đổi mật khẩu thành công. Vui lòng đăng nhập lại bằng mật khẩu mới.');
+      router.replace('/(auth)/login');
     } catch (err: unknown) {
+      if (
+        err instanceof ApiError &&
+        err.status === 401 &&
+        err.message !== 'Current password is incorrect'
+      ) {
+        await logout();
+        toast.warning('Phiên đăng nhập không còn hợp lệ. Vui lòng đăng nhập lại.');
+        router.replace('/(auth)/login');
+        return;
+      }
       const msg = getFriendlyErrorMessage(err);
       setError(msg);
       toast.error(msg, 'Đổi mật khẩu thất bại');
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -113,8 +101,8 @@ export default function ChangePasswordScreen() {
             <View style={styles.infoBox}>
               <Ionicons name="shield-checkmark" size={20} color={themeColor(Colors.blue500)} />
               <Text style={styles.infoText}>
-                Mật khẩu mới cần có ít nhất 6 ký tự. Nên kết hợp chữ cái và chữ số để tài khoản được
-                bảo vệ tốt nhất.
+                Mật khẩu mới cần ít nhất 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt. Sau
+                khi đổi mật khẩu, bạn cần đăng nhập lại trên các thiết bị.
               </Text>
             </View>
 
@@ -130,6 +118,9 @@ export default function ChangePasswordScreen() {
                 />
                 <TextInput
                   value={oldPassword}
+                  editable={!loading}
+                  maxLength={255}
+                  autoCorrect={false}
                   onChangeText={(val) => {
                     setOldPassword(val);
                     if (error) setError('');
@@ -166,11 +157,14 @@ export default function ChangePasswordScreen() {
                 />
                 <TextInput
                   value={newPassword}
+                  editable={!loading}
+                  maxLength={255}
+                  autoCorrect={false}
                   onChangeText={(val) => {
                     setNewPassword(val);
                     if (error) setError('');
                   }}
-                  placeholder="Nhập mật khẩu mới (ít nhất 6 ký tự)"
+                  placeholder="Nhập mật khẩu mới (ít nhất 8 ký tự)"
                   placeholderTextColor={themeColor(Colors.textMuted)}
                   secureTextEntry={!showNew}
                   style={styles.input}
@@ -202,6 +196,9 @@ export default function ChangePasswordScreen() {
                 />
                 <TextInput
                   value={confirmPassword}
+                  editable={!loading}
+                  maxLength={255}
+                  autoCorrect={false}
                   onChangeText={(val) => {
                     setConfirmPassword(val);
                     if (error) setError('');

@@ -145,17 +145,6 @@ export const settingsGroups: SettingsGroup[] = [
     ],
   },
   {
-    title: 'THÔNG BÁO',
-    items: [
-      {
-        id: 'notifications',
-        label: 'Thông báo ngoài ứng dụng',
-        icon: require('../../../assets/profile/settings-notification.png') as ImageSourcePropType,
-        iconBackground: '#B5FFF0',
-      },
-    ],
-  },
-  {
     title: 'KHÁC',
     items: [
       {

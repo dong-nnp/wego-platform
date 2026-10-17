@@ -29,6 +29,179 @@ function loadModule(relativePath, mocks = {}, globals = {}) {
 
 const navigation = loadModule('src/lib/place-navigation.ts');
 
+function recommendationClient({ discovery, search, profile }) {
+  return loadModule('src/features/places/api/home-recommendations.ts', {
+    './places.api': { placesApi: { getDiscoveryPlaces: discovery, searchPlaces: search } },
+    '@/features/profile/api/users.api': { usersApi: { getMyProfile: profile } },
+  });
+}
+
+function recommendationPlace(id, types = ['tourist_attraction']) {
+  return {
+    id,
+    googlePlaceId: `google-${id}`,
+    name: `Địa điểm ${id}`,
+    formattedAddress: 'Việt Nam',
+    types,
+    photos: [{ photoUrl: 'https://images.example/place.jpg' }],
+    rating: 4.9,
+  };
+}
+
+test('empty discovery loads actual BE places and prioritizes saved interests without fake reviews', async () => {
+  const requests = [];
+  const client = recommendationClient({
+    discovery: async () => ({ data: [] }),
+    search: async (params) => {
+      requests.push(params);
+      return [recommendationPlace(1), recommendationPlace(2, ['cafe']), recommendationPlace(2)];
+    },
+    profile: async () => ({ interests: ['Cà phê'], travelStyles: [] }),
+  });
+  const result = await client.getHomeRecommendations(true);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].q, undefined);
+  assert.equal(result.data.length, 2);
+  assert.equal(result.data[0].googlePlaceId, 'google-2');
+  assert.match(result.data[0].reason, /Cà phê/);
+  assert.equal(result.data[0].placeType, 'SPECIFIC');
+  assert.equal(result.data[0].primaryPhoto.url, 'https://images.example/place.jpg');
+  assert.equal(result.data[0].wegoRating, null);
+  assert.equal(result.data[0].wegoReviewCount, 0);
+});
+
+test('recommendations use existing discovery when available and do not request a guest profile', async () => {
+  let profileCalls = 0;
+  const client = recommendationClient({
+    discovery: async () => ({
+      data: [{ googlePlaceId: 'existing', name: 'Biển', category: 'beach' }],
+    }),
+    search: async () => {
+      throw new Error('Search should not run');
+    },
+    profile: async () => {
+      profileCalls++;
+      throw new Error('Guest profile should not be requested');
+    },
+  });
+  const result = await client.getHomeRecommendations(false);
+  assert.equal(result.data[0].googlePlaceId, 'existing');
+  assert.equal(profileCalls, 0);
+});
+
+test('recommendations reflect changed profile preferences without modifying BE discovery data', async () => {
+  const data = [
+    { googlePlaceId: 'museum', name: 'Bảo tàng', category: 'culture', reason: 'Khám phá' },
+    { googlePlaceId: 'beach', name: 'Bãi biển', category: 'beach', reason: 'Khám phá' },
+  ];
+  let preferences = { interests: [], travelStyles: ['resort'] };
+  const client = recommendationClient({
+    discovery: async () => ({ data }),
+    profile: async () => preferences,
+  });
+  const first = await client.getHomeRecommendations(true);
+  assert.equal(first.data[0].googlePlaceId, 'beach');
+  assert.match(first.data[0].reason, /Nghỉ dưỡng/);
+  preferences = { interests: ['Lịch sử'], travelStyles: [] };
+  const second = await client.getHomeRecommendations(true);
+  assert.equal(second.data[0].googlePlaceId, 'museum');
+  assert.equal(data[0].reason, 'Khám phá');
+});
+
+test('empty cached places trigger a bounded Vietnam search and classify real places', async () => {
+  let requests = 0;
+  const client = recommendationClient({
+    discovery: async () => ({ data: [] }),
+    search: async (params) => {
+      requests++;
+      if (!params.q) return [];
+      assert.match(params.q, /Việt Nam/);
+      assert.equal(params.limit, 20);
+      return [recommendationPlace(1, ['beach']), recommendationPlace(2, ['museum'])];
+    },
+  });
+  const result = await client.getHomeRecommendations(false);
+  assert.equal(requests, 2);
+  assert.equal(result.data[0].category, 'beach');
+  assert.equal(result.data[1].category, 'culture');
+});
+
+test('discovery and optional profile failures can recover with real search results', async () => {
+  const client = recommendationClient({
+    discovery: async () => {
+      throw new Error('Discovery unavailable');
+    },
+    search: async () => [recommendationPlace(1)],
+    profile: async () => {
+      throw new Error('Profile unavailable');
+    },
+  });
+  const result = await client.getHomeRecommendations(true);
+  assert.equal(result.data[0].googlePlaceId, 'google-1');
+});
+
+test('recommendation fallback failures reach the home error state instead of becoming empty data', async () => {
+  const client = recommendationClient({
+    discovery: async () => ({ data: [] }),
+    search: async () => {
+      throw new Error('Network unavailable');
+    },
+  });
+  await assert.rejects(client.getHomeRecommendations(false), /Network unavailable/);
+});
+
+test('successful empty recommendation sources do not invent place cards', async () => {
+  const client = recommendationClient({
+    discovery: async () => ({ data: [] }),
+    search: async () => [],
+  });
+  const result = await client.getHomeRecommendations(false);
+  assert.equal(result.data.length, 0);
+});
+
+test('each home filter queries its own BE category before applying the result limit', async () => {
+  for (const [category, type] of [
+    ['nature', 'park'],
+    ['beach', 'beach'],
+    ['culture', 'museum'],
+    ['city', 'shopping_mall'],
+  ]) {
+    const client = recommendationClient({
+      discovery: async (params) => {
+        assert.equal(params.category, category);
+        return { data: [] };
+      },
+      search: async (params) => {
+        assert.ok(params.category.split(',').includes(type));
+        return [recommendationPlace(1, [type])];
+      },
+    });
+    const result = await client.getHomeRecommendations(false, category);
+    assert.equal(result.data.length, 1);
+    assert.equal(result.data[0].category, category);
+  }
+});
+
+test('category fallback searches the requested subject and excludes unrelated restaurants', async () => {
+  let requests = 0;
+  const client = recommendationClient({
+    discovery: async () => ({ data: [] }),
+    search: async (params) => {
+      requests++;
+      if (!params.q) return [recommendationPlace(1, ['restaurant'])];
+      assert.match(params.q, /thiên nhiên Việt Nam/);
+      return [
+        { ...recommendationPlace(2), name: 'Thác Datanla' },
+        recommendationPlace(3, ['cafe']),
+      ];
+    },
+  });
+  const result = await client.getHomeRecommendations(false, 'nature');
+  assert.equal(requests, 2);
+  assert.equal(result.data.length, 1);
+  assert.equal(result.data[0].name, 'Thác Datanla');
+});
+
 const tripInvites = loadModule('src/lib/trip-invite.ts', {}, { URL });
 const inviteToken = 'd83c21a4-921d-4034-a212-f4705a6bb9a2';
 
@@ -436,7 +609,158 @@ test('a missing BE change-password endpoint cannot report success', async () => 
       },
     },
   });
-  await assert.rejects(authApi.changePassword({ oldPassword: 'old', newPassword: 'new' }), /OTP/);
+  await assert.rejects(
+    authApi.changePassword({ currentPassword: 'old', newPassword: 'new' }),
+    /OTP/,
+  );
+});
+
+test('change-password payload follows the newly pulled BE contract without trimming passwords', async () => {
+  let request;
+  const { authApi } = loadModule('src/features/auth/api/auth.api.ts', {
+    '@/lib/api-client': {
+      apiFetch: async (path, init) => {
+        request = { path, ...init };
+        return { message: 'Mật khẩu đã được cập nhật.' };
+      },
+    },
+  });
+  await authApi.changePassword({ currentPassword: ' old password ', newPassword: 'N3wP@ssword' });
+  assert.equal(request.path, '/api/v1/auth/change-password');
+  assert.equal(request.method, 'POST');
+  assert.deepEqual(JSON.parse(request.body), {
+    currentPassword: ' old password ',
+    newPassword: 'N3wP@ssword',
+  });
+});
+
+test('change-password form enforces BE strength, length and confirmation rules', () => {
+  const { validateChangePassword } = loadModule('src/features/auth/validation/change-password.ts');
+  for (const candidate of ['Ab1@xyz', 'abcdefgh1!', 'ABCDEFGH1!', 'Abcdefgh!', 'Abcdefgh1']) {
+    assert.match(validateChangePassword('old', candidate, candidate), /8 ký tự/);
+  }
+  assert.match(validateChangePassword('', 'N3wP@ssword', 'N3wP@ssword'), /hiện tại/);
+  assert.match(validateChangePassword('a'.repeat(256), 'N3wP@ssword', 'N3wP@ssword'), /255/);
+  assert.match(validateChangePassword('old', 'N3wP@ssword'.repeat(26), ''), /255/);
+  assert.match(validateChangePassword('N3wP@ssword', 'N3wP@ssword', 'N3wP@ssword'), /trùng/);
+  assert.match(validateChangePassword('old', 'N3wP@ssword', 'different'), /xác nhận/);
+  assert.equal(validateChangePassword(' old password ', 'N3wP@ssword', 'N3wP@ssword'), null);
+});
+
+function passwordClientHarness(responses) {
+  const requests = [];
+  const state = { cleared: 0, unauthorized: 0, access: 'old-token', refresh: 'old-refresh' };
+  const client = loadModule(
+    'src/lib/api-client.ts',
+    {
+      './env': { env: { apiUrl: 'https://api.example' } },
+      './storage': {
+        getAuthToken: async () => state.access,
+        getRefreshToken: async () => state.refresh,
+        setAuthToken: async (value) => {
+          state.access = value;
+        },
+        setRefreshToken: async (value) => {
+          state.refresh = value;
+        },
+        clearAuth: async () => {
+          state.cleared++;
+        },
+      },
+    },
+    {
+      fetch: async (url, init) => {
+        requests.push({ url, ...JSON.parse(JSON.stringify(init)) });
+        const response = responses.shift();
+        assert.ok(response, 'unexpected request');
+        let consumed = false;
+        return {
+          status: response.status,
+          ok: response.status < 400,
+          json: async () => {
+            assert.equal(consumed, false, 'response body can only be read once');
+            consumed = true;
+            return response.body;
+          },
+        };
+      },
+    },
+  );
+  client.setOnUnauthorizedCallback(() => state.unauthorized++);
+  return { ...client, requests, state };
+}
+
+test('BE validation errors retain their message and keep the current session', async () => {
+  const client = passwordClientHarness([
+    { status: 400, body: { message: 'New password must be different from the current password' } },
+  ]);
+  await assert.rejects(
+    client.apiFetch('/api/v1/auth/change-password', { method: 'POST' }),
+    /New password must be different from the current password/,
+  );
+  assert.equal(client.state.cleared, 0);
+  assert.equal(client.requests.length, 1);
+});
+
+test('an incorrect current password never refreshes tokens or logs the user out', async () => {
+  const client = passwordClientHarness([
+    { status: 401, body: { message: 'Current password is incorrect' } },
+  ]);
+  await assert.rejects(
+    client.apiFetch('/api/v1/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword: 'wrong', newPassword: 'N3wP@ssword' }),
+    }),
+    /Current password is incorrect/,
+  );
+  assert.equal(client.requests.length, 1);
+  assert.equal(client.state.cleared, 0);
+  assert.equal(client.state.unauthorized, 0);
+});
+
+test('an expired token can refresh and retry changing the password successfully', async () => {
+  const client = passwordClientHarness([
+    { status: 401, body: { message: 'Unauthorized' } },
+    { status: 200, body: { accessToken: 'new-token', refreshToken: 'new-refresh' } },
+    { status: 200, body: { message: 'Mật khẩu đã được cập nhật.' } },
+  ]);
+  const result = await client.apiFetch('/api/v1/auth/change-password', {
+    method: 'POST',
+    body: '{}',
+  });
+  assert.equal(result.message, 'Mật khẩu đã được cập nhật.');
+  assert.equal(client.requests.length, 3);
+  assert.ok(client.requests[1].url.endsWith('/auth/refresh'));
+  assert.equal(client.requests[2].headers.Authorization, 'Bearer new-token');
+  assert.equal(client.state.cleared, 0);
+});
+
+test('a wrong password after successful token refresh keeps the refreshed session', async () => {
+  const client = passwordClientHarness([
+    { status: 401, body: { message: 'Unauthorized' } },
+    { status: 200, body: { accessToken: 'new-token', refreshToken: 'new-refresh' } },
+    { status: 401, body: { message: 'Current password is incorrect' } },
+  ]);
+  await assert.rejects(
+    client.apiFetch('/api/v1/auth/change-password', { method: 'POST' }),
+    /Current password is incorrect/,
+  );
+  assert.equal(client.state.access, 'new-token');
+  assert.equal(client.state.cleared, 0);
+  assert.equal(client.state.unauthorized, 0);
+});
+
+test('an invalid refresh token still clears an expired session', async () => {
+  const client = passwordClientHarness([
+    { status: 401, body: { message: 'Unauthorized' } },
+    { status: 401, body: { message: 'Invalid refresh token' } },
+  ]);
+  await assert.rejects(
+    client.apiFetch('/api/v1/auth/change-password', { method: 'POST' }),
+    /Unauthorized/,
+  );
+  assert.equal(client.state.cleared, 1);
+  assert.equal(client.state.unauthorized, 1);
 });
 
 const { convertFormDataAsync } = loadModule(
