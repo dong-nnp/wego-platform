@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -65,6 +66,9 @@ export function TripDayMapView({
   onSwitchToTimeline,
   onOpenPlaceDetail,
 }: TripDayMapViewProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   // Filter places that have valid coordinates (handles both number and string types from Prisma Decimal)
   const validPlaces: PlaceWithCoords[] = useMemo(() => {
     const list: PlaceWithCoords[] = [];
@@ -318,7 +322,7 @@ export function TripDayMapView({
     return (
       <View style={styles.emptyContainer}>
         <View style={styles.emptyIconCircle}>
-          <Ionicons name="map-outline" size={42} color="#94A3B8" />
+          <Ionicons name="map-outline" size={42} color={themeColor('#94A3B8')} />
         </View>
         <Text style={styles.emptyTitle}>Chưa thể hiển thị bản đồ</Text>
         <Text style={styles.emptySubtitle}>
@@ -327,7 +331,7 @@ export function TripDayMapView({
             : 'Các địa điểm trong ngày này chưa có dữ liệu toạ độ GPS. Bạn vẫn có thể xem chi tiết trong tab Lịch trình.'}
         </Text>
         <Pressable style={styles.emptyActionBtn} onPress={onSwitchToTimeline}>
-          <Ionicons name="list" size={16} color="#FFFFFF" />
+          <Ionicons name="list" size={16} color={themeColor('#FFFFFF')} />
           <Text style={styles.emptyActionText}>Xem danh sách Lịch trình</Text>
         </Pressable>
       </View>
@@ -339,7 +343,7 @@ export function TripDayMapView({
       {/* Missing coordinates banner notice */}
       {missingCoordsCount > 0 && (
         <View style={styles.noticeBanner}>
-          <Ionicons name="information-circle-outline" size={16} color="#B45309" />
+          <Ionicons name="information-circle-outline" size={16} color={themeColor('#B45309')} />
           <Text style={styles.noticeText}>
             Có {missingCoordsCount} địa điểm chưa có toạ độ (vẫn xem được trong Lịch trình)
           </Text>
@@ -360,7 +364,7 @@ export function TripDayMapView({
           startInLoadingState={true}
           renderLoading={() => (
             <View style={styles.mapLoading}>
-              <ActivityIndicator size="large" color={Colors.blue600} />
+              <ActivityIndicator size="large" color={themeColor(Colors.blue600)} />
               <Text style={styles.mapLoadingText}>Đang tải bản đồ...</Text>
             </View>
           )}
@@ -375,7 +379,7 @@ export function TripDayMapView({
               <Text style={styles.orderBadgeText}>Điểm {selectedPlace.order}</Text>
             </View>
             <View style={styles.timeBadge}>
-              <Ionicons name="time-outline" size={13} color="#64748B" />
+              <Ionicons name="time-outline" size={13} color={themeColor('#64748B')} />
               <Text style={styles.timeBadgeText}>{selectedPlace.timeStr}</Text>
             </View>
           </View>
@@ -385,7 +389,7 @@ export function TripDayMapView({
               <Image source={{ uri: selectedPlace.photoUrl }} style={styles.placeThumb} />
             ) : (
               <View style={[styles.placeThumb, styles.placeThumbFallback]}>
-                <Ionicons name="location" size={24} color="#0058A8" />
+                <Ionicons name="location" size={24} color={themeColor('#0058A8')} />
               </View>
             )}
 
@@ -409,7 +413,7 @@ export function TripDayMapView({
                 openGoogleMapsDirections(selectedPlace.lat, selectedPlace.lng, selectedPlace.name)
               }
             >
-              <Ionicons name="navigate-circle" size={20} color="#FFFFFF" />
+              <Ionicons name="navigate-circle" size={20} color={themeColor('#FFFFFF')} />
               <Text style={styles.directionBtnText}>Chỉ đường Google Maps</Text>
             </Pressable>
 
@@ -417,7 +421,7 @@ export function TripDayMapView({
               style={styles.detailBtn}
               onPress={() => onOpenPlaceDetail(selectedPlace.place)}
             >
-              <Ionicons name="eye-outline" size={17} color="#0058A8" />
+              <Ionicons name="eye-outline" size={17} color={themeColor('#0058A8')} />
               <Text style={styles.detailBtnText}>Chi tiết</Text>
             </Pressable>
           </View>
@@ -427,7 +431,7 @@ export function TripDayMapView({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     height: 520,
     width: '100%',

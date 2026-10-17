@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,11 +12,10 @@ interface NotificationBellProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function NotificationBell({
-  size = 18,
-  color = '#1E293B',
-  style,
-}: NotificationBellProps) {
+export function NotificationBell({ size = 18, color = '#1E293B', style }: NotificationBellProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const { user } = useAuth();
   const [unreadCount, setUnreadCount] = useState<number>(0);
 
@@ -47,19 +47,17 @@ export function NotificationBell({
       onPress={handlePress}
       style={[styles.container, style]}
     >
-      <Ionicons name="notifications-outline" size={size} color={color} />
+      <Ionicons name="notifications-outline" size={size} color={themeColor(color)} />
       {unreadCount > 0 && (
         <View style={styles.badge}>
-          <Text style={styles.badgeText}>
-            {unreadCount > 99 ? '99+' : unreadCount}
-          </Text>
+          <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
         </View>
       )}
     </Pressable>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     position: 'relative',
     alignItems: 'center',

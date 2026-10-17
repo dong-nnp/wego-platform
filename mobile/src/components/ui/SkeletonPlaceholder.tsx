@@ -1,12 +1,6 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, { useEffect, useRef } from 'react';
-import {
-  Animated,
-  DimensionValue,
-  StyleProp,
-  StyleSheet,
-  View,
-  ViewStyle,
-} from 'react-native';
+import { Animated, DimensionValue, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { BorderRadius, Colors, Shadow, Spacing } from '@/lib/theme';
 
 interface SkeletonBoxProps {
@@ -22,6 +16,8 @@ export function SkeletonBox({
   borderRadius = 4,
   style,
 }: SkeletonBoxProps) {
+  const styles = useAppStyles(baseStyles);
+
   const opacity = useRef(new Animated.Value(0.4)).current;
 
   useEffect(() => {
@@ -64,6 +60,8 @@ export function SkeletonBox({
  * Skeleton mô phỏng bài viết Cộng đồng (Community Card)
  */
 export function CommunityCardSkeleton() {
+  const styles = useAppStyles(baseStyles);
+
   return (
     <View style={styles.communityCard}>
       {/* Cover image placeholder */}
@@ -110,6 +108,8 @@ export function CommunityCardSkeleton() {
  * Skeleton mô phỏng danh sách bài viết cộng đồng (2-3 items)
  */
 export function CommunityListSkeleton({ count = 2 }: { count?: number }) {
+  const styles = useAppStyles(baseStyles);
+
   return (
     <View style={styles.listContainer}>
       {Array.from({ length: count }).map((_, index) => (
@@ -123,6 +123,8 @@ export function CommunityListSkeleton({ count = 2 }: { count?: number }) {
  * Skeleton mô phỏng thẻ địa điểm khám phá (Discovery Card)
  */
 export function DiscoveryCardSkeleton() {
+  const styles = useAppStyles(baseStyles);
+
   return (
     <View style={styles.discoveryCard}>
       <SkeletonBox width="100%" height={150} borderRadius={BorderRadius.lg} />
@@ -138,6 +140,8 @@ export function DiscoveryCardSkeleton() {
  * Skeleton mô phỏng trải nghiệm ẩm thực / hoạt động chơi (Experience Row Card)
  */
 export function ExperienceCardSkeleton() {
+  const styles = useAppStyles(baseStyles);
+
   return (
     <View style={styles.experienceCard}>
       <SkeletonBox width={100} height={100} borderRadius={BorderRadius.md} />
@@ -158,6 +162,8 @@ export function ExperienceCardSkeleton() {
  * Skeleton mô phỏng trang ProfileOverview
  */
 export function ProfileOverviewSkeleton() {
+  const styles = useAppStyles(baseStyles);
+
   return (
     <View style={styles.profileContainer}>
       {/* Profile Header (Avatar + Name + Bio) */}
@@ -243,6 +249,8 @@ export function ProfileOverviewSkeleton() {
  * Skeleton mô phỏng 1 thẻ chuyến đi trong danh sách Chuyến đi của tôi
  */
 export function TripCardSkeleton() {
+  const styles = useAppStyles(baseStyles);
+
   return (
     <View style={styles.tripCardSkeleton}>
       {/* Cover image placeholder */}
@@ -320,11 +328,15 @@ export function HomeOverviewSkeleton() {
  * Skeleton mô phỏng 1 item trong danh sách lịch sử chat AI
  */
 export function ChatHistoryCardSkeleton() {
+  const styles = useAppStyles(baseStyles);
+
   return (
     <View style={styles.chatHistoryCardSkeleton}>
       <SkeletonBox width={44} height={44} borderRadius={14} />
       <View style={{ flex: 1, gap: 6 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
           <SkeletonBox width="60%" height={15} borderRadius={4} />
           <SkeletonBox width={45} height={12} borderRadius={4} />
         </View>
@@ -352,8 +364,10 @@ export function ChatHistoryListSkeleton({ count = 4 }: { count?: number }) {
  * Skeleton trang Chi tiết địa điểm (Place Detail)
  */
 export function PlaceDetailSkeleton() {
+  const themeColor = useThemeColor();
+
   return (
-    <View style={{ flex: 1, backgroundColor: '#FFFFFF' }}>
+    <View style={{ flex: 1, backgroundColor: themeColor('#FFFFFF', 'background') }}>
       {/* Cover Image */}
       <SkeletonBox width="100%" height={260} borderRadius={0} />
 
@@ -390,8 +404,10 @@ export function PlaceDetailSkeleton() {
  * Skeleton trang Chi tiết kế hoạch chuyến đi (Trip Plan Detail)
  */
 export function TripPlanDetailSkeleton() {
+  const themeColor = useThemeColor();
+
   return (
-    <View style={{ flex: 1, backgroundColor: '#F8FAFC' }}>
+    <View style={{ flex: 1, backgroundColor: themeColor('#F8FAFC', 'background') }}>
       {/* Cover */}
       <SkeletonBox width="100%" height={180} borderRadius={0} />
 
@@ -432,6 +448,8 @@ export function TripPlanDetailSkeleton() {
  * Skeleton danh sách thông báo
  */
 export function NotificationListSkeleton({ count = 5 }: { count?: number }) {
+  const themeColor = useThemeColor();
+
   return (
     <View style={{ paddingHorizontal: Spacing.lg, paddingTop: Spacing.md, gap: Spacing.md }}>
       {Array.from({ length: count }).map((_, idx) => (
@@ -440,7 +458,7 @@ export function NotificationListSkeleton({ count = 5 }: { count?: number }) {
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: themeColor('#FFFFFF', 'background'),
             borderRadius: BorderRadius.lg,
             padding: Spacing.md,
             gap: Spacing.md,
@@ -461,6 +479,8 @@ export function NotificationListSkeleton({ count = 5 }: { count?: number }) {
  * Skeleton kết quả tìm kiếm địa điểm
  */
 export function SearchPlacesSkeleton({ count = 4 }: { count?: number }) {
+  const themeColor = useThemeColor();
+
   return (
     <View style={{ gap: Spacing.md, paddingHorizontal: Spacing.lg, marginTop: Spacing.sm }}>
       {Array.from({ length: count }).map((_, idx) => (
@@ -468,7 +488,7 @@ export function SearchPlacesSkeleton({ count = 4 }: { count?: number }) {
           key={idx}
           style={{
             flexDirection: 'row',
-            backgroundColor: '#FFFFFF',
+            backgroundColor: themeColor('#FFFFFF', 'background'),
             borderRadius: BorderRadius.xl,
             padding: Spacing.sm,
             gap: Spacing.md,
@@ -489,7 +509,7 @@ export function SearchPlacesSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   box: {
     backgroundColor: '#CBD5E1',
   },
@@ -635,4 +655,3 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xs,
   },
 });
-

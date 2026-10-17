@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -82,6 +83,9 @@ function mapToDisplay(item: NotificationItemResponse): DisplayNotification {
 }
 
 export function NotificationsScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [activeFilter, setActiveFilter] = useState<NotificationCategory>('all');
   const [notifications, setNotifications] = useState<DisplayNotification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -169,9 +173,9 @@ export function NotificationsScreen() {
             accessibilityRole="button"
             onPress={() => router.push('/chat' as never)}
           >
-            <Ionicons name="chatbox-outline" size={21} color={Colors.blue600} />
+            <Ionicons name="chatbox-outline" size={21} color={themeColor(Colors.blue600)} />
           </Pressable>
-          <Ionicons name="notifications" size={21} color={Colors.blue600} />
+          <Ionicons name="notifications" size={21} color={themeColor(Colors.blue600)} />
           <Pressable
             accessibilityLabel="Hồ sơ cá nhân"
             accessibilityRole="button"
@@ -250,7 +254,11 @@ export function NotificationsScreen() {
             )}
             {visibleNotifications.length === 0 && (
               <View style={styles.emptyContainer}>
-                <Ionicons name="notifications-off-outline" size={48} color="#CBD5E1" />
+                <Ionicons
+                  name="notifications-off-outline"
+                  size={48}
+                  color={themeColor('#CBD5E1')}
+                />
                 <Text style={styles.emptyTitle}>Chưa có thông báo nào</Text>
                 <Text style={styles.emptySubtitle}>
                   Các thông báo về chuyến đi, cập nhật AI và tương tác từ cộng đồng sẽ hiển thị tại
@@ -272,6 +280,9 @@ interface NotificationSectionProps {
 }
 
 function NotificationSection({ title, items, onPressItem }: NotificationSectionProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -295,12 +306,14 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
                 style={[
                   styles.notificationIcon,
                   {
-                    backgroundColor:
+                    backgroundColor: themeColor(
                       item.category === 'invitation'
                         ? '#EFF6FF'
                         : item.category === 'community'
                           ? '#F0FDF4'
                           : '#F5F3FF',
+                      'background',
+                    ),
                   },
                 ]}
               >
@@ -313,13 +326,13 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
                         : 'sparkles-outline'
                   }
                   size={20}
-                  color={
+                  color={themeColor(
                     item.category === 'invitation'
                       ? '#0058A8'
                       : item.category === 'community'
                         ? '#16A34A'
-                        : '#7C3AED'
-                  }
+                        : '#7C3AED',
+                  )}
                 />
               </View>
             )}
@@ -348,7 +361,7 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F8F9FF' },
   topBar: {
     minHeight: 64,

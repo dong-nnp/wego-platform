@@ -1,16 +1,21 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { toast } from '@/components/ui/Toast';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { AI_LOADING_STEPS } from './data';
 
 export default function TripLoadingScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     tripId?: string;
     destination?: string;
@@ -27,6 +32,7 @@ export default function TripLoadingScreen() {
   const destination = params.destination || 'Điểm đến của bạn';
   const tripId = params.tripId ? Number(params.tripId) : undefined;
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
+  const [showConnectionModal, setShowConnectionModal] = useState(false);
 
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const rotateAnim = useRef(new Animated.Value(0)).current;
@@ -133,7 +139,8 @@ export default function TripLoadingScreen() {
         duration: 400,
         easing: Easing.ease,
         useNativeDriver: false,
-      }).start(() => {
+      }).start(({ finished }) => {
+        if (!isMounted || !finished) return;
         const p = paramsRef.current;
         router.replace({
           pathname: '/trip-plan-detail' as any,
@@ -200,6 +207,7 @@ export default function TripLoadingScreen() {
           navigateToDetail();
         }
       } catch (err: any) {
+        if (!isMounted || hasNavigatedRef.current) return;
         consecutiveErrors++;
         const errMsg = err?.message || String(err);
         console.warn(`[trip-loading] Polling error (#${consecutiveErrors}):`, errMsg);
@@ -225,27 +233,7 @@ export default function TripLoadingScreen() {
         // If 6 consecutive errors (lost network)
         if (consecutiveErrors >= 6) {
           if (pollTimer) clearInterval(pollTimer);
-          Alert.alert(
-            'Mất kết nối máy chủ',
-            'Không thể kiểm tra trạng thái chuyến đi. Bạn có thể xem lại trong mục Chuyến đi.',
-            [
-              {
-                text: 'Mục Chuyến đi',
-                onPress: () => {
-                  hasNavigatedRef.current = true;
-                  router.replace('/(main)/trip' as any);
-                },
-              },
-              {
-                text: 'Thử lại',
-                onPress: () => {
-                  consecutiveErrors = 0;
-                  checkStatus();
-                  pollTimer = setInterval(checkStatus, 2000);
-                },
-              },
-            ],
-          );
+          setShowConnectionModal(true);
         }
       }
     };
@@ -275,7 +263,7 @@ export default function TripLoadingScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Glowing Center AI Hub */}
         <View style={styles.hubContainer}>
           <Animated.View
@@ -305,7 +293,7 @@ export default function TripLoadingScreen() {
             ]}
           >
             <LinearGradient colors={['#0060A9', '#0284C7', '#38BDF8']} style={styles.iconGradient}>
-              <Ionicons name="sparkles" size={42} color="#FFFFFF" />
+              <Ionicons name="sparkles" size={42} color={themeColor('#FFFFFF')} />
             </LinearGradient>
           </Animated.View>
         </View>
@@ -352,12 +340,12 @@ export default function TripLoadingScreen() {
                   ]}
                 >
                   {isDone ? (
-                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                    <Ionicons name="checkmark" size={16} color={themeColor('#FFFFFF')} />
                   ) : (
                     <Ionicons
                       name={step.icon}
                       size={16}
-                      color={isCurrent ? '#0060A9' : '#94A3B8'}
+                      color={themeColor(isCurrent ? '#0060A9' : '#94A3B8')}
                     />
                   )}
                 </View>
@@ -389,23 +377,42 @@ export default function TripLoadingScreen() {
 
         {/* Bottom Tip Badge */}
         <View style={styles.bottomTipContainer}>
-          <Ionicons name="bulb-outline" size={16} color="#0060A9" />
+          <Ionicons name="bulb-outline" size={16} color={themeColor('#0060A9')} />
           <Text style={styles.bottomTipText}>
             WeGo AI đang cân đối ngân sách và gợi ý các điểm đến phù hợp nhất.
           </Text>
         </View>
-      </View>
+      </ScrollView>
+
+      <ConfirmModal
+        visible={showConnectionModal}
+        title="Mất kết nối máy chủ"
+        message="Không thể kiểm tra trạng thái chuyến đi. Bạn có thể xem lại trong mục Chuyến đi."
+        variant="warning"
+        icon="cloud-offline-outline"
+        confirmText="Mục Chuyến đi"
+        cancelText="Thử lại"
+        onConfirm={() => {
+          setShowConnectionModal(false);
+          hasNavigatedRef.current = true;
+          router.replace('/(main)/trip' as any);
+        }}
+        onCancel={() => {
+          setShowConnectionModal(false);
+        }}
+      />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#F0F6FF',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
+    paddingVertical: 24,
     paddingHorizontal: Spacing.lg,
     justifyContent: 'center',
     alignItems: 'center',

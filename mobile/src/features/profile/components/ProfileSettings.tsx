@@ -1,19 +1,19 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Switch,
+  StyleSheet,
   Text,
   View,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { getRefreshToken } from '@/lib/storage';
@@ -23,11 +23,46 @@ import { toast } from '@/components/ui/Toast';
 import { UserAvatar } from '@/components/UserAvatar';
 import { settingsGroups } from '../data';
 
+const PUSH_NOTIF_KEY = 'wego_push_notifications_enabled';
+
 export function ProfileSettings() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+
   const { user, logout } = useAuth();
-  const [darkMode, setDarkMode] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(true);
+
+  useEffect(() => {
+    AsyncStorage.getItem(PUSH_NOTIF_KEY)
+      .then((val) => {
+        if (val !== null) {
+          setPushEnabled(val === 'true');
+        }
+      })
+      .catch(() => null);
+  }, []);
+
+  const handleTogglePushNotifications = async (val: boolean) => {
+    setPushEnabled(val);
+    try {
+      await AsyncStorage.setItem(PUSH_NOTIF_KEY, String(val));
+      if (val) {
+        toast.success(
+          'Đã bật thông báo ngoài ứng dụng. Bạn sẽ nhận thông báo đẩy khi đóng app.',
+          'Thông báo',
+        );
+      } else {
+        toast.info(
+          'Đã tắt thông báo ngoài ứng dụng. Bạn sẽ không nhận thông báo đẩy khi đóng app.',
+          'Thông báo',
+        );
+      }
+    } catch {
+      toast.error('Không thể cập nhật cài đặt thông báo.');
+    }
+  };
 
   const handleConfirmLogout = async () => {
     setLoggingOut(true);
@@ -57,14 +92,11 @@ export function ProfileSettings() {
       return;
     }
     if (id === 'notifications') {
-      router.push('/(main)/notifications' as never);
+      void handleTogglePushNotifications(!pushEnabled);
       return;
     }
     if (id === 'privacy') {
-      toast.info(
-        'Thông tin cá nhân và lịch trình của bạn được bảo mật theo tiêu chuẩn WeGo Security.',
-        'Quyền riêng tư',
-      );
+      router.push('/(main)/profile/change-password' as never);
       return;
     }
     if (id === 'support') {
@@ -90,121 +122,133 @@ export function ProfileSettings() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-      <View style={styles.hero}>
-        <View style={styles.avatarWrap}>
-          <UserAvatar size={96} style={styles.avatar} />
-          <Pressable
-            accessibilityLabel="Chỉnh sửa hồ sơ"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile/edit' as never)}
-            style={styles.editButton}
-          >
-            <Ionicons name="pencil" size={14} color={Colors.white} />
-          </Pressable>
+        <View style={styles.hero}>
+          <View style={styles.avatarWrap}>
+            <UserAvatar size={96} style={styles.avatar} />
+            <Pressable
+              accessibilityLabel="Chỉnh sửa hồ sơ"
+              accessibilityRole="button"
+              onPress={() => router.push('/(main)/profile/edit' as never)}
+              style={styles.editButton}
+            >
+              <Ionicons name="pencil" size={14} color={themeColor(Colors.white)} />
+            </Pressable>
+          </View>
+          <Text style={styles.name}>{user?.fullName || 'Người dùng'}</Text>
+          <Text style={styles.email}>{user?.email || ''}</Text>
         </View>
-        <Text style={styles.name}>{user?.fullName || 'Người dùng'}</Text>
-        <Text style={styles.email}>{user?.email || ''}</Text>
-      </View>
 
-      {settingsGroups.map((group) => (
-        <View key={group.title} style={styles.group}>
-          <Text style={styles.groupTitle}>{group.title}</Text>
-          <View style={styles.card}>
-            {group.items.map((item, index) => (
-              <View key={item.id}>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={item.hasSwitch || (item.id === 'logout' && loggingOut)}
-                  onPress={() => void handleItemPress(item.id)}
-                  style={styles.row}
-                >
-                  <View style={styles.rowLeft}>
-                    <View style={[styles.iconWrap, { backgroundColor: item.iconBackground }]}>
-                      <Image source={item.icon} style={styles.icon} resizeMode="contain" />
+        {settingsGroups.map((group) => (
+          <View key={group.title} style={styles.group}>
+            <Text style={styles.groupTitle}>{group.title}</Text>
+            <View style={styles.card}>
+              {group.items.map((item, index) => (
+                <View key={item.id}>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={item.id === 'logout' && loggingOut}
+                    onPress={() => void handleItemPress(item.id)}
+                    style={styles.row}
+                  >
+                    <View style={styles.rowLeft}>
+                      <View
+                        style={[
+                          styles.iconWrap,
+                          { backgroundColor: themeColor(item.iconBackground, 'background') },
+                        ]}
+                      >
+                        <Image source={item.icon} style={styles.icon} resizeMode="contain" />
+                      </View>
+                      <Text style={[styles.label, item.variant === 'danger' && styles.dangerLabel]}>
+                        {item.id === 'logout' && loggingOut ? 'Đang đăng xuất...' : item.label}
+                      </Text>
                     </View>
-                    <Text style={[styles.label, item.variant === 'danger' && styles.dangerLabel]}>
-                      {item.id === 'logout' && loggingOut ? 'Đang đăng xuất...' : item.label}
-                    </Text>
-                  </View>
-                  {item.hasSwitch ? (
-                    <Switch
-                      accessibilityLabel="Chế độ tối"
-                      onValueChange={setDarkMode}
-                      trackColor={{ false: '#C1C7D3', true: Colors.blue400 }}
-                      thumbColor={Colors.white}
-                      value={darkMode}
-                    />
-                  ) : (
                     <View style={styles.rowRight}>
-                      {item.value && <Text style={styles.value}>{item.value}</Text>}
-                      {item.variant !== 'danger' && (
-                        <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+                      {item.id === 'notifications' ? (
+                        <Switch
+                          accessibilityLabel="Bật tắt thông báo ngoài ứng dụng"
+                          value={pushEnabled}
+                          onValueChange={(val) => void handleTogglePushNotifications(val)}
+                          trackColor={{ false: '#94A3B8', true: Colors.blue500 }}
+                          thumbColor="#FFFFFF"
+                        />
+                      ) : (
+                        <>
+                          {item.value && <Text style={styles.value}>{item.value}</Text>}
+                          {item.variant !== 'danger' && (
+                            <Ionicons
+                              name="chevron-forward"
+                              size={18}
+                              color={themeColor(Colors.textMuted)}
+                            />
+                          )}
+                        </>
                       )}
                     </View>
-                  )}
-                </Pressable>
-                {index < group.items.length - 1 && <View style={styles.divider} />}
-              </View>
-            ))}
+                  </Pressable>
+                  {index < group.items.length - 1 && <View style={styles.divider} />}
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>Phiên bản 2.4.0 (Build 108)</Text>
+          <Text style={styles.footerText}>© 2026 WEGO Travel Co.</Text>
+        </View>
+      </ScrollView>
+
+      {/* Logout Confirmation Modal */}
+      <Modal
+        visible={showLogoutModal}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => !loggingOut && setShowLogoutModal(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <Pressable
+            style={styles.modalBackdrop}
+            onPress={() => !loggingOut && setShowLogoutModal(false)}
+          />
+          <View style={styles.modalCard}>
+            <View style={styles.modalIconWrap}>
+              <Ionicons name="log-out-outline" size={28} color={themeColor('#DC2626')} />
+            </View>
+            <Text style={styles.modalTitle}>Đăng xuất tài khoản?</Text>
+            <Text style={styles.modalDescription}>
+              Bạn có chắc chắn muốn đăng xuất khỏi ứng dụng WeGo? Bạn sẽ cần đăng nhập lại để tiếp
+              tục sử dụng các tính năng cá nhân hóa.
+            </Text>
+            <View style={styles.modalActionsRow}>
+              <Pressable
+                style={styles.cancelModalBtn}
+                onPress={() => setShowLogoutModal(false)}
+                disabled={loggingOut}
+              >
+                <Text style={styles.cancelModalBtnText}>Hủy</Text>
+              </Pressable>
+              <Pressable
+                style={styles.confirmLogoutBtn}
+                onPress={handleConfirmLogout}
+                disabled={loggingOut}
+              >
+                {loggingOut ? (
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
+                ) : (
+                  <Text style={styles.confirmLogoutBtnText}>Đăng xuất</Text>
+                )}
+              </Pressable>
+            </View>
           </View>
         </View>
-      ))}
-
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>Phiên bản 2.4.0 (Build 108)</Text>
-        <Text style={styles.footerText}>© 2026 WEGO Travel Co.</Text>
-      </View>
-    </ScrollView>
-
-    {/* Logout Confirmation Modal */}
-    <Modal
-      visible={showLogoutModal}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
-      onRequestClose={() => !loggingOut && setShowLogoutModal(false)}
-    >
-      <View style={styles.modalOverlay}>
-        <Pressable
-          style={styles.modalBackdrop}
-          onPress={() => !loggingOut && setShowLogoutModal(false)}
-        />
-        <View style={styles.modalCard}>
-          <View style={styles.modalIconWrap}>
-            <Ionicons name="log-out-outline" size={28} color="#DC2626" />
-          </View>
-          <Text style={styles.modalTitle}>Đăng xuất tài khoản?</Text>
-          <Text style={styles.modalDescription}>
-            Bạn có chắc chắn muốn đăng xuất khỏi ứng dụng WeGo? Bạn sẽ cần đăng nhập lại để tiếp tục sử dụng các tính năng cá nhân hóa.
-          </Text>
-          <View style={styles.modalActionsRow}>
-            <Pressable
-              style={styles.cancelModalBtn}
-              onPress={() => setShowLogoutModal(false)}
-              disabled={loggingOut}
-            >
-              <Text style={styles.cancelModalBtnText}>Hủy</Text>
-            </Pressable>
-            <Pressable
-              style={styles.confirmLogoutBtn}
-              onPress={handleConfirmLogout}
-              disabled={loggingOut}
-            >
-              {loggingOut ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <Text style={styles.confirmLogoutBtnText}>Đăng xuất</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </View>
-    </Modal>
-  </View>
-);
+      </Modal>
+    </View>
+  );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: { flex: 1, width: '100%' },
   scrollView: { flex: 1, width: '100%' },
   content: { padding: Spacing.lg, paddingBottom: Spacing.xxl, gap: Spacing.lg },
@@ -238,12 +282,18 @@ const styles = StyleSheet.create({
     borderColor: Colors.white,
   },
   name: {
+    textAlign: 'center',
     marginTop: Spacing.md,
     fontSize: FontSize.lg,
     fontWeight: '800',
     color: Colors.textPrimary,
   },
-  email: { marginTop: 2, fontSize: FontSize.sm, color: Colors.textMuted },
+  email: {
+    textAlign: 'center',
+    marginTop: 2,
+    fontSize: FontSize.sm,
+    color: Colors.textMuted,
+  },
   group: { gap: Spacing.sm },
   groupTitle: {
     marginLeft: Spacing.xs,
@@ -265,7 +315,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingVertical: Spacing.sm,
   },
-  rowLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  rowLeft: {
+    minWidth: 0,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   iconWrap: {
     width: 36,
     height: 36,
@@ -274,9 +330,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   icon: { width: 20, height: 20 },
-  label: { fontSize: FontSize.base, fontWeight: '600', color: Colors.textPrimary },
+  label: {
+    flexShrink: 1,
+    fontSize: FontSize.base,
+    fontWeight: '600',
+    color: Colors.textPrimary,
+  },
   dangerLabel: { color: Colors.error },
-  rowRight: { flexDirection: 'row', alignItems: 'center', gap: Spacing.xs },
+  rowRight: {
+    flexShrink: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
   value: { fontSize: FontSize.sm, color: Colors.textMuted },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: Colors.separator },
   footer: { alignItems: 'center', gap: 4, paddingTop: Spacing.md },
@@ -362,3 +428,5 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 });
+
+const compactStyles = StyleSheet.create({ content: { padding: 16 }, modalCard: { padding: 20 } });

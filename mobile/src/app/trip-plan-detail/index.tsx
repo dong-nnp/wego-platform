@@ -1,3 +1,5 @@
+import { getTripPlaceDetailHref } from '@/lib/place-navigation';
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -6,7 +8,6 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -23,8 +24,9 @@ import { router } from '@/lib/navigation';
 import { TripPlanDetailSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import { SmartImage } from '@/components/SmartImage';
 import { UserAvatar } from '@/components/UserAvatar';
+import { InviteQrCode } from '@/components/InviteQrCode';
 import { toast } from '@/components/ui/Toast';
-import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
+import { Colors, BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
@@ -183,6 +185,9 @@ function getCalendarDays(
 }
 
 export default function TripPlanDetailScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     id?: string;
     destination?: string;
@@ -447,7 +452,8 @@ export default function TripPlanDetailScreen() {
       setConfirmModal({
         visible: true,
         title: '🎉 Chúc mừng!',
-        message: 'Bạn đã hoàn thành chuyến đi thành công. Bạn có muốn chia sẻ trải nghiệm này lên Cộng đồng WEGO ngay bây giờ không?',
+        message:
+          'Bạn đã hoàn thành chuyến đi thành công. Bạn có muốn chia sẻ trải nghiệm này lên Cộng đồng WEGO ngay bây giờ không?',
         confirmText: 'Chia sẻ ngay',
         cancelText: 'Để sau',
         variant: 'primary',
@@ -558,7 +564,8 @@ export default function TripPlanDetailScreen() {
     setConfirmModal({
       visible: true,
       title: 'Hoàn thành chuyến đi',
-      message: 'Bạn muốn đánh dấu chuyến đi đã hoàn thành để lưu lại kỷ niệm và chia sẻ cùng cộng đồng?',
+      message:
+        'Bạn muốn đánh dấu chuyến đi đã hoàn thành để lưu lại kỷ niệm và chia sẻ cùng cộng đồng?',
       confirmText: 'Hoàn thành',
       cancelText: 'Hủy',
       variant: 'primary',
@@ -580,7 +587,8 @@ export default function TripPlanDetailScreen() {
       setConfirmModal({
         visible: true,
         title: 'Chưa hoàn thành',
-        message: 'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Bạn có muốn đánh dấu hoàn thành chuyến đi này ngay không?',
+        message:
+          'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Bạn có muốn đánh dấu hoàn thành chuyến đi này ngay không?',
         confirmText: 'Hoàn thành ngay',
         cancelText: 'Để sau',
         variant: 'primary',
@@ -765,9 +773,7 @@ export default function TripPlanDetailScreen() {
             setConfirmModal(null);
             router.replace('/(main)/trip' as any);
           } catch (err: any) {
-            toast.error(
-              getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.',
-            );
+            toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể rời chuyến đi.');
           } finally {
             setConfirmModalLoading(false);
           }
@@ -880,9 +886,7 @@ export default function TripPlanDetailScreen() {
           toast.success('Lịch trình đã được chốt chính thức!');
           setConfirmModal(null);
         } catch (err: any) {
-          toast.error(
-            getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.',
-          );
+          toast.error(getFriendlyErrorMessage(err) || err?.message || 'Không thể chốt kế hoạch.');
         } finally {
           setConfirmModalLoading(false);
         }
@@ -961,13 +965,13 @@ export default function TripPlanDetailScreen() {
       <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
         <View style={styles.header}>
           <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
-            <Ionicons name="arrow-back" size={24} color="#0058A8" />
+            <Ionicons name="arrow-back" size={24} color={themeColor('#0058A8')} />
           </Pressable>
           <Text style={styles.headerTitle}>Chi tiết kế hoạch</Text>
           <View style={styles.headerBtn} />
         </View>
         <View style={styles.centerContainer}>
-          <Ionicons name="alert-circle-outline" size={48} color="#EF4444" />
+          <Ionicons name="alert-circle-outline" size={48} color={themeColor('#EF4444')} />
           <Text style={styles.errorTitle}>Lỗi tải dữ liệu</Text>
           <Text style={styles.errorSubtitle}>{error || 'Không tìm thấy chuyến đi.'}</Text>
           <Pressable style={styles.retryBtn} onPress={fetchTripDetail}>
@@ -1029,19 +1033,15 @@ export default function TripPlanDetailScreen() {
       {/* 1. Header */}
       <View style={styles.header}>
         <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
-          <Ionicons name="arrow-back" size={24} color="#0058A8" />
+          <Ionicons name="arrow-back" size={24} color={themeColor('#0058A8')} />
         </Pressable>
 
         <Text style={styles.headerTitle} numberOfLines={1}>
           {trip.title}
         </Text>
 
-        <Pressable
-          style={styles.headerBtn}
-          onPress={() => setHeaderMenuVisible(true)}
-          hitSlop={10}
-        >
-          <Ionicons name="ellipsis-vertical" size={22} color="#0058A8" />
+        <Pressable style={styles.headerBtn} onPress={() => setHeaderMenuVisible(true)} hitSlop={10}>
+          <Ionicons name="ellipsis-vertical" size={22} color={themeColor('#0058A8')} />
         </Pressable>
       </View>
 
@@ -1065,7 +1065,7 @@ export default function TripPlanDetailScreen() {
 
           <View style={styles.heroContent}>
             <View style={styles.heroDateRow}>
-              <Ionicons name="calendar-outline" size={14} color="#FFFFFF" />
+              <Ionicons name="calendar-outline" size={14} color={themeColor('#FFFFFF')} />
               <Text style={styles.heroDateText}>{timeRangeStr}</Text>
             </View>
 
@@ -1101,7 +1101,7 @@ export default function TripPlanDetailScreen() {
         {trip.status === 'DRAFT' && (
           <View style={styles.draftCard}>
             <View style={styles.draftCardIcon}>
-              <Ionicons name="sparkles" size={20} color="#0060A9" />
+              <Ionicons name="sparkles" size={20} color={themeColor('#0060A9')} />
             </View>
             <View style={styles.draftCardContent}>
               <Text style={styles.draftCardTitle}>Lịch trình nháp từ AI</Text>
@@ -1122,7 +1122,7 @@ export default function TripPlanDetailScreen() {
         {(trip.status === 'PLANNING' || trip.status === 'CONFIRMED') && trip.isOwner && (
           <View style={[styles.draftCard, styles.planningCard]}>
             <View style={[styles.draftCardIcon, styles.planningCardIcon]}>
-              <Ionicons name="checkmark-done" size={20} color="#16A34A" />
+              <Ionicons name="checkmark-done" size={20} color={themeColor('#16A34A')} />
             </View>
             <View style={styles.draftCardContent}>
               <Text style={[styles.draftCardTitle, styles.planningCardTitle]}>
@@ -1149,7 +1149,7 @@ export default function TripPlanDetailScreen() {
         {trip.status === 'COMPLETED' && trip.isOwner && (
           <View style={[styles.draftCard, styles.completedCard]}>
             <View style={[styles.draftCardIcon, styles.completedCardIcon]}>
-              <Ionicons name="earth" size={20} color="#0284C7" />
+              <Ionicons name="earth" size={20} color={themeColor('#0284C7')} />
             </View>
             <View style={styles.draftCardContent}>
               <Text style={[styles.draftCardTitle, styles.completedCardTitle]}>
@@ -1181,9 +1181,9 @@ export default function TripPlanDetailScreen() {
               >
                 <View style={styles.actionIconCircle}>
                   {isShareLoading ? (
-                    <ActivityIndicator size="small" color="#0058A8" />
+                    <ActivityIndicator size="small" color={themeColor('#0058A8')} />
                   ) : (
-                    <Ionicons name={act.icon} size={18} color="#0058A8" />
+                    <Ionicons name={act.icon} size={18} color={themeColor('#0058A8')} />
                   )}
                 </View>
                 <Text style={styles.actionCardLabel}>
@@ -1271,7 +1271,7 @@ export default function TripPlanDetailScreen() {
                   <Ionicons
                     name="list-outline"
                     size={14}
-                    color={timelineViewMode === 'timeline' ? '#FFFFFF' : '#64748B'}
+                    color={themeColor(timelineViewMode === 'timeline' ? '#FFFFFF' : '#64748B')}
                   />
                   <Text
                     style={[
@@ -1293,7 +1293,7 @@ export default function TripPlanDetailScreen() {
                   <Ionicons
                     name="map-outline"
                     size={14}
-                    color={timelineViewMode === 'map' ? '#FFFFFF' : '#64748B'}
+                    color={themeColor(timelineViewMode === 'map' ? '#FFFFFF' : '#64748B')}
                   />
                   <Text
                     style={[
@@ -1314,26 +1314,8 @@ export default function TripPlanDetailScreen() {
                 dayTitle={currentDay?.title || undefined}
                 onSwitchToTimeline={() => setTimelineViewMode('timeline')}
                 onOpenPlaceDetail={(place) => {
-                  const googlePlaceId = place.placeCache?.googlePlaceId;
-                  const placeName =
-                    place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
-                  if (googlePlaceId) {
-                    router.push({
-                      pathname: '/place-detail',
-                      params: {
-                        googlePlaceId,
-                        id: place.placeCacheId ? String(place.placeCacheId) : undefined,
-                        name: placeName,
-                      },
-                    });
-                  } else {
-                    router.push({
-                      pathname: '/(main)/search',
-                      params: {
-                        query: placeName,
-                      },
-                    });
-                  }
+                  const href = getTripPlaceDetailHref(place, params.destination);
+                  if (href) router.push(href);
                 }}
               />
             ) : (
@@ -1341,7 +1323,7 @@ export default function TripPlanDetailScreen() {
               <View style={styles.timelineSection}>
                 {places.length === 0 ? (
                   <View style={styles.emptyDayContainer}>
-                    <Ionicons name="map-outline" size={36} color="#94A3B8" />
+                    <Ionicons name="map-outline" size={36} color={themeColor('#94A3B8')} />
                     <Text style={styles.emptyDayText}>Chưa có địa điểm nào trong ngày này.</Text>
                     <Pressable
                       style={styles.addPlaceBtn}
@@ -1355,7 +1337,7 @@ export default function TripPlanDetailScreen() {
                         })
                       }
                     >
-                      <Ionicons name="sparkles" size={14} color="#FFFFFF" />
+                      <Ionicons name="sparkles" size={14} color={themeColor('#FFFFFF')} />
                       <Text style={styles.addPlaceBtnText}>Nhờ AI gợi ý thêm điểm</Text>
                     </Pressable>
                   </View>
@@ -1368,7 +1350,9 @@ export default function TripPlanDetailScreen() {
                     const isStayAtPrevious =
                       isActivity && place.locationMode === 'STAY_AT_PREVIOUS';
                     const isLinkedActivity = isActivity && place.locationMode === 'LINKED';
-                    const isLegacyUnlinked = !isActivity && !place.placeCacheId;
+                    const hasPlaceDetail = Boolean(
+                      getTripPlaceDetailHref(place, params.destination),
+                    );
 
                     let displayName = '';
                     let displaySubtitle = '';
@@ -1428,7 +1412,7 @@ export default function TripPlanDetailScreen() {
                               <Ionicons
                                 name="time-outline"
                                 size={12}
-                                color={isFirst ? '#0052B4' : '#64748B'}
+                                color={themeColor(isFirst ? '#0052B4' : '#64748B')}
                                 style={{ marginRight: 4 }}
                               />
                               <Text
@@ -1448,7 +1432,11 @@ export default function TripPlanDetailScreen() {
                                 hitSlop={8}
                                 accessibilityLabel={`Xóa địa điểm ${displayName}`}
                               >
-                                <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                                <Ionicons
+                                  name="trash-outline"
+                                  size={16}
+                                  color={themeColor('#94A3B8')}
+                                />
                               </Pressable>
                             )}
                           </View>
@@ -1456,36 +1444,18 @@ export default function TripPlanDetailScreen() {
                           <Pressable
                             style={({ pressed }) => [
                               styles.activityCard,
-                              pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
-                              isUnspecified && { borderStyle: 'dashed', borderColor: '#CBD5E1' },
+                              pressed && {
+                                opacity: 0.88,
+                                backgroundColor: themeColor('#F8FAFC', 'background'),
+                              },
+                              isUnspecified && {
+                                borderStyle: 'dashed',
+                                borderColor: themeColor('#CBD5E1', 'border'),
+                              },
                             ]}
                             onPress={() => {
-                              const googlePlaceId = place.placeCache?.googlePlaceId;
-                              if (googlePlaceId) {
-                                router.push({
-                                  pathname: '/place-detail',
-                                  params: {
-                                    googlePlaceId,
-                                    id: place.placeCacheId ? String(place.placeCacheId) : undefined,
-                                    name: place.placeCache?.name || displayName,
-                                  },
-                                });
-                              } else if (place.placeCacheId) {
-                                router.push({
-                                  pathname: '/place-detail',
-                                  params: {
-                                    id: String(place.placeCacheId),
-                                    name: place.placeCache?.name || displayName,
-                                  },
-                                });
-                              } else if (isLegacyUnlinked) {
-                                router.push({
-                                  pathname: '/(main)/search',
-                                  params: {
-                                    query: displayName,
-                                  },
-                                });
-                              }
+                              const href = getTripPlaceDetailHref(place, params.destination);
+                              if (href) router.push(href);
                             }}
                           >
                             <SmartImage
@@ -1512,7 +1482,7 @@ export default function TripPlanDetailScreen() {
                                           : 'walk-outline'
                                     }
                                     size={11}
-                                    color="#0052B4"
+                                    color={themeColor('#0052B4')}
                                   />
                                   <Text style={styles.activityBadgeText}>
                                     {isStayAtPrevious
@@ -1536,12 +1506,15 @@ export default function TripPlanDetailScreen() {
                                   <Ionicons
                                     name={locationIconName}
                                     size={13}
-                                    color={isUnspecified ? '#94A3B8' : '#64748B'}
+                                    color={themeColor(isUnspecified ? '#94A3B8' : '#64748B')}
                                   />
                                   <Text
                                     style={[
                                       styles.locationText,
-                                      isUnspecified && { fontStyle: 'italic', color: '#94A3B8' },
+                                      isUnspecified && {
+                                        fontStyle: 'italic',
+                                        color: themeColor('#94A3B8'),
+                                      },
                                     ]}
                                     numberOfLines={1}
                                   >
@@ -1554,28 +1527,14 @@ export default function TripPlanDetailScreen() {
                                   💡 {place.note}
                                 </Text>
                               ) : null}
-                              {isLegacyUnlinked && (
-                                <Pressable
-                                  style={styles.linkPlaceChip}
-                                  onPress={() =>
-                                    router.push({
-                                      pathname: '/(main)/search',
-                                      params: {
-                                        query: displayName,
-                                      },
-                                    })
-                                  }
-                                >
-                                  <Ionicons name="link-outline" size={12} color="#B45309" />
-                                  <Text style={styles.linkPlaceChipText}>Liên kết địa điểm</Text>
-                                </Pressable>
-                              )}
                             </View>
                             <View style={{ justifyContent: 'center', paddingRight: 2 }}>
-                              {(place.placeCache?.googlePlaceId ||
-                                place.placeCacheId ||
-                                isLegacyUnlinked) && (
-                                <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                              {hasPlaceDetail && (
+                                <Ionicons
+                                  name="chevron-forward"
+                                  size={16}
+                                  color={themeColor('#94A3B8')}
+                                />
                               )}
                             </View>
                           </Pressable>
@@ -1619,12 +1578,14 @@ export default function TripPlanDetailScreen() {
                         styles.budgetProgressBarFill,
                         {
                           width: `${Math.min(100, (totalActualSpent / estimatedBudget) * 100)}%`,
-                          backgroundColor:
+                          backgroundColor: themeColor(
                             totalActualSpent > estimatedBudget
                               ? '#EF4444'
                               : totalActualSpent / estimatedBudget > 0.8
                                 ? '#F59E0B'
                                 : '#10B981',
+                            'background',
+                          ),
                         },
                       ]}
                     />
@@ -1668,7 +1629,7 @@ export default function TripPlanDetailScreen() {
                   <Text
                     style={[
                       styles.statTripletValue,
-                      { color: totalActualSpent > 0 ? '#0066CC' : '#64748B' },
+                      { color: themeColor(totalActualSpent > 0 ? '#0066CC' : '#64748B') },
                     ]}
                   >
                     {totalActualSpent > 0 ? `${totalActualSpent.toLocaleString('vi-VN')} đ` : '0 đ'}
@@ -1679,7 +1640,7 @@ export default function TripPlanDetailScreen() {
 
               {/* Nút "+ Thêm khoản chi" */}
               <Pressable style={styles.addExpenseBtn} onPress={handleOpenAddExpense} hitSlop={6}>
-                <Ionicons name="add-circle" size={18} color="#FFFFFF" />
+                <Ionicons name="add-circle" size={18} color={themeColor('#FFFFFF')} />
                 <Text style={styles.addExpenseBtnText}>+ Thêm khoản chi thực tế</Text>
               </Pressable>
             </View>
@@ -1699,13 +1660,13 @@ export default function TripPlanDetailScreen() {
 
               {loadingExpenses ? (
                 <View style={styles.expensesLoading}>
-                  <ActivityIndicator size="small" color="#0058A8" />
+                  <ActivityIndicator size="small" color={themeColor('#0058A8')} />
                   <Text style={styles.expensesLoadingText}>Đang tải chi tiêu...</Text>
                 </View>
               ) : expenses.length === 0 ? (
                 <View style={styles.emptyExpensesCard}>
                   <View style={styles.emptyExpensesIconWrap}>
-                    <Ionicons name="receipt-outline" size={26} color="#94A3B8" />
+                    <Ionicons name="receipt-outline" size={26} color={themeColor('#94A3B8')} />
                   </View>
                   <Text style={styles.emptyExpensesTitle}>Chưa có khoản chi thực tế</Text>
                   <Text style={styles.emptyExpensesSubtitle}>
@@ -1713,7 +1674,7 @@ export default function TripPlanDetailScreen() {
                     thuận tiện hơn.
                   </Text>
                   <Pressable style={styles.emptyAddBtn} onPress={handleOpenAddExpense}>
-                    <Ionicons name="add" size={16} color="#0058A8" />
+                    <Ionicons name="add" size={16} color={themeColor('#0058A8')} />
                     <Text style={styles.emptyAddBtnText}>Ghi khoản chi đầu tiên</Text>
                   </Pressable>
                 </View>
@@ -1730,8 +1691,13 @@ export default function TripPlanDetailScreen() {
                           index < expenses.length - 1 && styles.expenseItemBorder,
                         ]}
                       >
-                        <View style={[styles.expenseIconWrap, { backgroundColor: cfg.bg }]}>
-                          <Ionicons name={cfg.icon} size={18} color={cfg.color} />
+                        <View
+                          style={[
+                            styles.expenseIconWrap,
+                            { backgroundColor: themeColor(cfg.bg, 'background') },
+                          ]}
+                        >
+                          <Ionicons name={cfg.icon} size={18} color={themeColor(cfg.color)} />
                         </View>
 
                         <View style={styles.expenseInfo}>
@@ -1766,14 +1732,18 @@ export default function TripPlanDetailScreen() {
                               onPress={() => handleOpenEditExpense(item)}
                               hitSlop={6}
                             >
-                              <Ionicons name="pencil" size={14} color="#0284C7" />
+                              <Ionicons name="pencil" size={14} color={themeColor('#0284C7')} />
                             </Pressable>
                             <Pressable
                               style={styles.expenseActionBtn}
                               onPress={() => handleDeleteExpense(item.id, item.title)}
                               hitSlop={6}
                             >
-                              <Ionicons name="trash-outline" size={14} color="#EF4444" />
+                              <Ionicons
+                                name="trash-outline"
+                                size={14}
+                                color={themeColor('#EF4444')}
+                              />
                             </Pressable>
                           </View>
                         </View>
@@ -1829,7 +1799,7 @@ export default function TripPlanDetailScreen() {
               <View style={styles.discussionSectionHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <View style={styles.discussionHeaderIconCircle}>
-                    <Ionicons name="people" size={16} color="#0058A8" />
+                    <Ionicons name="people" size={16} color={themeColor('#0058A8')} />
                   </View>
                   <Text style={styles.discussionSectionTitle}>
                     Thành viên ({members.length > 0 ? members.length : trip.members?.length || 1}{' '}
@@ -1841,7 +1811,7 @@ export default function TripPlanDetailScreen() {
                   onPress={handleOpenInviteModal}
                   hitSlop={6}
                 >
-                  <Ionicons name="person-add" size={13} color="#0058A8" />
+                  <Ionicons name="person-add" size={13} color={themeColor('#0058A8')} />
                   <Text style={styles.discussionInviteBtnText}>+ Mời bạn</Text>
                 </Pressable>
               </View>
@@ -1890,7 +1860,7 @@ export default function TripPlanDetailScreen() {
                 {/* Nút mời thêm bạn bè */}
                 <Pressable style={styles.addMemberDashedCard} onPress={handleOpenInviteModal}>
                   <View style={styles.addMemberDashedIcon}>
-                    <Ionicons name="add" size={20} color="#0058A8" />
+                    <Ionicons name="add" size={20} color={themeColor('#0058A8')} />
                   </View>
                   <Text style={styles.addMemberDashedText}>Mời thêm</Text>
                 </Pressable>
@@ -1902,7 +1872,7 @@ export default function TripPlanDetailScreen() {
               <View style={styles.discussionSectionHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <View style={styles.discussionHeaderIconCircle}>
-                    <Ionicons name="chatbubbles" size={16} color="#0058A8" />
+                    <Ionicons name="chatbubbles" size={16} color={themeColor('#0058A8')} />
                   </View>
                   <Text style={styles.discussionSectionTitle}>
                     Góp ý lịch trình ({filteredSuggestions.length})
@@ -1939,13 +1909,17 @@ export default function TripPlanDetailScreen() {
 
               {loadingSuggestions ? (
                 <View style={styles.discussionLoading}>
-                  <ActivityIndicator size="small" color="#0058A8" />
+                  <ActivityIndicator size="small" color={themeColor('#0058A8')} />
                   <Text style={styles.discussionLoadingText}>Đang tải góp ý...</Text>
                 </View>
               ) : filteredSuggestions.length === 0 ? (
                 <View style={styles.emptyDiscussionBox}>
                   <View style={styles.emptyDiscussionIconWrap}>
-                    <Ionicons name="chatbubble-ellipses-outline" size={28} color="#94A3B8" />
+                    <Ionicons
+                      name="chatbubble-ellipses-outline"
+                      size={28}
+                      color={themeColor('#94A3B8')}
+                    />
                   </View>
                   <Text style={styles.emptyDiscussionTitle}>
                     {suggestionFilter === 'ALL'
@@ -2004,14 +1978,16 @@ export default function TripPlanDetailScreen() {
                                     : 'close-circle-outline'
                               }
                               size={12}
-                              color={isPending ? '#D97706' : isApplied ? '#059669' : '#6B7280'}
+                              color={themeColor(
+                                isPending ? '#D97706' : isApplied ? '#059669' : '#6B7280',
+                              )}
                             />
                             <Text
                               style={[
                                 styles.suggestionStatusText,
-                                isPending && { color: '#D97706' },
-                                isApplied && { color: '#059669' },
-                                isDismissed && { color: '#6B7280' },
+                                isPending && { color: themeColor('#D97706') },
+                                isApplied && { color: themeColor('#059669') },
+                                isDismissed && { color: themeColor('#6B7280') },
                               ]}
                             >
                               {isPending ? 'Chờ xử lý' : isApplied ? 'Đã tiếp thu' : 'Bỏ qua'}
@@ -2030,7 +2006,11 @@ export default function TripPlanDetailScreen() {
                                 style={styles.suggestionApplyBtn}
                                 onPress={() => handleUpdateSuggestionStatus(item.id, 'APPLIED')}
                               >
-                                <Ionicons name="checkmark" size={13} color="#059669" />
+                                <Ionicons
+                                  name="checkmark"
+                                  size={13}
+                                  color={themeColor('#059669')}
+                                />
                                 <Text style={styles.suggestionApplyBtnText}>Tiếp thu</Text>
                               </Pressable>
 
@@ -2038,7 +2018,7 @@ export default function TripPlanDetailScreen() {
                                 style={styles.suggestionAiBtn}
                                 onPress={() => handleSendSuggestionToAi(item)}
                               >
-                                <Ionicons name="sparkles" size={13} color="#0058A8" />
+                                <Ionicons name="sparkles" size={13} color={themeColor('#0058A8')} />
                                 <Text style={styles.suggestionAiBtnText}>Sửa với AI</Text>
                               </Pressable>
 
@@ -2056,7 +2036,11 @@ export default function TripPlanDetailScreen() {
                               style={styles.suggestionDeleteBtn}
                               onPress={() => handleDeleteSuggestion(item.id)}
                             >
-                              <Ionicons name="trash-outline" size={13} color="#EF4444" />
+                              <Ionicons
+                                name="trash-outline"
+                                size={13}
+                                color={themeColor('#EF4444')}
+                              />
                               <Text style={styles.suggestionDeleteBtnText}>Rút lại</Text>
                             </Pressable>
                           )}
@@ -2074,7 +2058,7 @@ export default function TripPlanDetailScreen() {
                   value={suggestionInput}
                   onChangeText={setSuggestionInput}
                   placeholder="Góp ý đổi quán, đổi điểm check-in, thêm giờ..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                   multiline
                   maxLength={500}
                 />
@@ -2088,9 +2072,9 @@ export default function TripPlanDetailScreen() {
                   disabled={!suggestionInput.trim() || submittingSuggestion}
                 >
                   {submittingSuggestion ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                   ) : (
-                    <Ionicons name="paper-plane" size={16} color="#FFFFFF" />
+                    <Ionicons name="paper-plane" size={16} color={themeColor('#FFFFFF')} />
                   )}
                 </Pressable>
               </View>
@@ -2117,7 +2101,7 @@ export default function TripPlanDetailScreen() {
               style={styles.inviteModalHeader}
             >
               <View style={styles.inviteHeaderIconWrap}>
-                <Ionicons name="people" size={20} color="#FFFFFF" />
+                <Ionicons name="people" size={20} color={themeColor('#FFFFFF')} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.inviteModalTitle}>Mời bạn bè tham gia</Text>
@@ -2128,18 +2112,14 @@ export default function TripPlanDetailScreen() {
                 onPress={() => setInviteModalVisible(false)}
                 hitSlop={8}
               >
-                <Ionicons name="close" size={20} color="#FFFFFF" />
+                <Ionicons name="close" size={20} color={themeColor('#FFFFFF')} />
               </Pressable>
             </LinearGradient>
 
             <View style={styles.inviteModalBody}>
-              {inviteData?.qrCode ? (
+              {inviteData?.inviteUrl ? (
                 <View style={styles.qrCodeCard}>
-                  <Image
-                    source={{ uri: inviteData.qrCode }}
-                    style={styles.qrCodeImage}
-                    resizeMode="contain"
-                  />
+                  <InviteQrCode value={inviteData.inviteUrl} />
                   <Text style={styles.qrCodeHint}>Quét mã QR để tham gia ngay</Text>
                 </View>
               ) : null}
@@ -2159,7 +2139,7 @@ export default function TripPlanDetailScreen() {
                       <Ionicons
                         name={copyTokenSuccess ? 'checkmark' : 'copy-outline'}
                         size={12}
-                        color={copyTokenSuccess ? '#FFFFFF' : '#0058A8'}
+                        color={themeColor(copyTokenSuccess ? '#FFFFFF' : '#0058A8')}
                       />
                       <Text
                         style={[
@@ -2198,14 +2178,14 @@ export default function TripPlanDetailScreen() {
                       <Ionicons
                         name={copySuccess ? 'checkmark' : 'copy-outline'}
                         size={14}
-                        color="#FFFFFF"
+                        color={themeColor('#FFFFFF')}
                       />
                       <Text style={styles.copyBtnText}>{copySuccess ? 'Đã chép' : 'Sao chép'}</Text>
                     </Pressable>
                   </View>
 
                   <Pressable style={styles.shareNativeBtn} onPress={handleShareNative}>
-                    <Ionicons name="share-social-outline" size={16} color="#0058A8" />
+                    <Ionicons name="share-social-outline" size={16} color={themeColor('#0058A8')} />
                     <Text style={styles.shareNativeBtnText}>Chia sẻ qua Zalo, Messenger...</Text>
                   </Pressable>
                 </>
@@ -2213,7 +2193,7 @@ export default function TripPlanDetailScreen() {
 
               {inviteData?.expiresAt ? (
                 <View style={styles.inviteMetaRow}>
-                  <Ionicons name="time-outline" size={13} color="#64748B" />
+                  <Ionicons name="time-outline" size={13} color={themeColor('#64748B')} />
                   <Text style={styles.inviteMetaText}>
                     Hết hạn: {formatDateVN(inviteData.expiresAt)}
                   </Text>
@@ -2240,7 +2220,7 @@ export default function TripPlanDetailScreen() {
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={styles.shareHeaderIconCircle}>
-                  <Ionicons name="earth" size={18} color="#0060A9" />
+                  <Ionicons name="earth" size={18} color={themeColor('#0060A9')} />
                 </View>
                 <Text style={styles.modalTitle}>Chia sẻ lên Cộng đồng</Text>
               </View>
@@ -2249,7 +2229,7 @@ export default function TripPlanDetailScreen() {
                 onPress={() => setShareModalVisible(false)}
                 hitSlop={10}
               >
-                <Ionicons name="close" size={20} color="#64748B" />
+                <Ionicons name="close" size={20} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
@@ -2285,7 +2265,7 @@ export default function TripPlanDetailScreen() {
                   value={postTitle}
                   onChangeText={setPostTitle}
                   placeholder="Tiêu đề bài viết chia sẻ..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                   maxLength={150}
                 />
               </View>
@@ -2293,14 +2273,15 @@ export default function TripPlanDetailScreen() {
               {/* Post Content / Caption */}
               <View style={styles.shareInputGroup}>
                 <Text style={styles.shareInputLabel}>
-                  Cảm nhận & Kinh nghiệm chuyến đi <Text style={{ color: '#EF4444' }}>*</Text>
+                  Cảm nhận & Kinh nghiệm chuyến đi{' '}
+                  <Text style={{ color: themeColor('#EF4444') }}>*</Text>
                 </Text>
                 <TextInput
                   style={[styles.shareTextInput, styles.shareTextArea]}
                   value={postContent}
                   onChangeText={setPostContent}
                   placeholder="Chia sẻ cảm nhận, lịch trình nổi bật, mẹo du lịch, lưu ý chi phí cho cộng đồng..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                   multiline
                   numberOfLines={4}
                   textAlignVertical="top"
@@ -2315,7 +2296,7 @@ export default function TripPlanDetailScreen() {
 
               {/* Visibility note */}
               <View style={styles.shareVisibilityNote}>
-                <Ionicons name="globe-outline" size={14} color="#0284C7" />
+                <Ionicons name="globe-outline" size={14} color={themeColor('#0284C7')} />
                 <Text style={styles.shareVisibilityNoteText}>
                   Bài viết sẽ được đăng công khai trên tab Cộng đồng WEGO để mọi người cùng học hỏi
                   lịch trình.
@@ -2339,10 +2320,10 @@ export default function TripPlanDetailScreen() {
                 disabled={isPublishing}
               >
                 {isPublishing ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
-                    <Ionicons name="paper-plane" size={16} color="#FFFFFF" />
+                    <Ionicons name="paper-plane" size={16} color={themeColor('#FFFFFF')} />
                     <Text style={styles.shareSubmitBtnText}>Đăng ngay</Text>
                   </>
                 )}
@@ -2367,14 +2348,14 @@ export default function TripPlanDetailScreen() {
             <View style={styles.modalHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={styles.expenseHeaderIconCircle}>
-                  <Ionicons name="wallet" size={18} color="#0058A8" />
+                  <Ionicons name="wallet" size={18} color={themeColor('#0058A8')} />
                 </View>
                 <Text style={styles.modalTitleText}>
                   {editingExpense ? 'Sửa khoản chi' : 'Thêm khoản chi thực tế'}
                 </Text>
               </View>
               <Pressable onPress={() => setExpenseModalVisible(false)} hitSlop={10}>
-                <Ionicons name="close" size={22} color="#64748B" />
+                <Ionicons name="close" size={22} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
@@ -2382,26 +2363,26 @@ export default function TripPlanDetailScreen() {
               {/* Tên khoản chi */}
               <View style={styles.shareInputGroup}>
                 <Text style={styles.shareInputLabel}>
-                  Tên khoản chi <Text style={{ color: '#EF4444' }}>*</Text>
+                  Tên khoản chi <Text style={{ color: themeColor('#EF4444') }}>*</Text>
                 </Text>
                 <TextInput
                   style={styles.shareTextInput}
                   value={expenseFormTitle}
                   onChangeText={setExpenseFormTitle}
                   placeholder="Ví dụ: Ăn trưa hải sản, Thuê xe máy..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                 />
               </View>
 
               {/* Số tiền */}
               <View style={styles.shareInputGroup}>
                 <Text style={styles.shareInputLabel}>
-                  Số tiền (VNĐ) <Text style={{ color: '#EF4444' }}>*</Text>
+                  Số tiền (VNĐ) <Text style={{ color: themeColor('#EF4444') }}>*</Text>
                 </Text>
                 <TextInput
                   style={[
                     styles.shareTextInput,
-                    { fontSize: 18, fontWeight: '700', color: '#0F172A' },
+                    { fontSize: 18, fontWeight: '700', color: themeColor('#0F172A') },
                   ]}
                   value={expenseFormAmount}
                   onChangeText={(text) => {
@@ -2410,7 +2391,7 @@ export default function TripPlanDetailScreen() {
                   }}
                   keyboardType="numeric"
                   placeholder="0"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                 />
                 {expenseFormAmount ? (
                   <Text style={styles.expenseAmountHelper}>
@@ -2431,19 +2412,22 @@ export default function TripPlanDetailScreen() {
                         key={cat}
                         style={[
                           styles.categoryChip,
-                          selected && { backgroundColor: cfg.color, borderColor: cfg.color },
+                          selected && {
+                            backgroundColor: themeColor(cfg.color, 'background'),
+                            borderColor: themeColor(cfg.color, 'border'),
+                          },
                         ]}
                         onPress={() => setExpenseFormCategory(cat)}
                       >
                         <Ionicons
                           name={cfg.icon}
                           size={14}
-                          color={selected ? '#FFFFFF' : cfg.color}
+                          color={themeColor(selected ? '#FFFFFF' : cfg.color)}
                         />
                         <Text
                           style={[
                             styles.categoryChipText,
-                            selected && { color: '#FFFFFF', fontWeight: '700' },
+                            selected && { color: themeColor('#FFFFFF'), fontWeight: '700' },
                           ]}
                         >
                           {cfg.label}
@@ -2510,7 +2494,7 @@ export default function TripPlanDetailScreen() {
                   value={expenseFormNote}
                   onChangeText={setExpenseFormNote}
                   placeholder="Ví dụ: Tên quán, chia đôi với bạn..."
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                   multiline
                 />
               </View>
@@ -2523,7 +2507,7 @@ export default function TripPlanDetailScreen() {
                   value={expenseFormPayer}
                   onChangeText={setExpenseFormPayer}
                   placeholder="Tên người trả tiền (mặc định là bạn)"
-                  placeholderTextColor="#94A3B8"
+                  placeholderTextColor={themeColor(Colors.textMuted)}
                 />
               </View>
             </ScrollView>
@@ -2544,10 +2528,10 @@ export default function TripPlanDetailScreen() {
                 disabled={submittingExpense}
               >
                 {submittingExpense ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
-                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                    <Ionicons name="checkmark" size={16} color={themeColor('#FFFFFF')} />
                     <Text style={styles.shareSubmitBtnText}>Lưu khoản chi</Text>
                   </>
                 )}
@@ -2578,7 +2562,7 @@ export default function TripPlanDetailScreen() {
                 onPress={() => setEditDateModalVisible(false)}
                 style={styles.calendarModalCloseIcon}
               >
-                <Ionicons name="close" size={22} color="#64748B" />
+                <Ionicons name="close" size={22} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
@@ -2603,7 +2587,7 @@ export default function TripPlanDetailScreen() {
               </Pressable>
 
               <View style={styles.editDateArrow}>
-                <Ionicons name="arrow-forward" size={16} color="#94A3B8" />
+                <Ionicons name="arrow-forward" size={16} color={themeColor('#94A3B8')} />
               </View>
 
               <Pressable
@@ -2631,7 +2615,7 @@ export default function TripPlanDetailScreen() {
                 onPress={() => setEditMonthOffset((m) => Math.max(-12, m - 1))}
                 style={styles.calendarNavBtn}
               >
-                <Ionicons name="chevron-back" size={18} color="#0058A8" />
+                <Ionicons name="chevron-back" size={18} color={themeColor('#0058A8')} />
               </Pressable>
               <Text style={styles.calendarMonthTitle}>
                 {getCalendarMonthTitle(editMonthOffset)}
@@ -2640,7 +2624,7 @@ export default function TripPlanDetailScreen() {
                 onPress={() => setEditMonthOffset((m) => Math.min(12, m + 1))}
                 style={styles.calendarNavBtn}
               >
-                <Ionicons name="chevron-forward" size={18} color="#0058A8" />
+                <Ionicons name="chevron-forward" size={18} color={themeColor('#0058A8')} />
               </Pressable>
             </View>
 
@@ -2696,7 +2680,7 @@ export default function TripPlanDetailScreen() {
                         isInRange && styles.calendarDayTextInRange,
                         dayObj.isToday &&
                           !(isSelectedStart || isSelectedEnd) && {
-                            color: '#0058A8',
+                            color: themeColor('#0058A8'),
                             fontWeight: '700',
                           },
                       ]}
@@ -2724,10 +2708,10 @@ export default function TripPlanDetailScreen() {
                 disabled={isSavingDates}
               >
                 {isSavingDates ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
-                    <Ionicons name="checkmark" size={16} color="#FFFFFF" />
+                    <Ionicons name="checkmark" size={16} color={themeColor('#FFFFFF')} />
                     <Text style={styles.calendarSaveBtnText}>Lưu thay đổi</Text>
                   </>
                 )}
@@ -2744,18 +2728,12 @@ export default function TripPlanDetailScreen() {
         animationType="fade"
         onRequestClose={() => setHeaderMenuVisible(false)}
       >
-        <Pressable
-          style={styles.menuOverlay}
-          onPress={() => setHeaderMenuVisible(false)}
-        >
+        <Pressable style={styles.menuOverlay} onPress={() => setHeaderMenuVisible(false)}>
           <Pressable style={styles.menuCard} onPress={(e) => e.stopPropagation()}>
             <View style={styles.menuHeader}>
               <Text style={styles.menuTitle}>Tùy chọn chuyến đi</Text>
-              <Pressable
-                onPress={() => setHeaderMenuVisible(false)}
-                hitSlop={8}
-              >
-                <Ionicons name="close" size={20} color="#64748B" />
+              <Pressable onPress={() => setHeaderMenuVisible(false)} hitSlop={8}>
+                <Ionicons name="close" size={20} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
@@ -2772,14 +2750,19 @@ export default function TripPlanDetailScreen() {
                 });
               }}
             >
-              <View style={[styles.menuItemIcon, { backgroundColor: '#EFF6FF' }]}>
-                <Ionicons name="chatbubbles-outline" size={20} color="#0058A8" />
+              <View
+                style={[
+                  styles.menuItemIcon,
+                  { backgroundColor: themeColor('#EFF6FF', 'background') },
+                ]}
+              >
+                <Ionicons name="chatbubbles-outline" size={20} color={themeColor('#0058A8')} />
               </View>
               <View style={styles.menuItemContent}>
                 <Text style={styles.menuItemLabel}>Trò chuyện AI hỗ trợ</Text>
                 <Text style={styles.menuItemHint}>Hỏi đáp lịch trình, gợi ý điểm đến</Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+              <Ionicons name="chevron-forward" size={18} color={themeColor('#94A3B8')} />
             </Pressable>
 
             {trip.isOwner && (
@@ -2790,14 +2773,21 @@ export default function TripPlanDetailScreen() {
                   handleDeleteTrip();
                 }}
               >
-                <View style={[styles.menuItemIcon, { backgroundColor: '#FEE2E2' }]}>
-                  <Ionicons name="trash-outline" size={20} color="#DC2626" />
+                <View
+                  style={[
+                    styles.menuItemIcon,
+                    { backgroundColor: themeColor('#FEE2E2', 'background') },
+                  ]}
+                >
+                  <Ionicons name="trash-outline" size={20} color={themeColor('#DC2626')} />
                 </View>
                 <View style={styles.menuItemContent}>
-                  <Text style={[styles.menuItemLabel, { color: '#DC2626' }]}>Xóa chuyến đi</Text>
+                  <Text style={[styles.menuItemLabel, { color: themeColor('#DC2626') }]}>
+                    Xóa chuyến đi
+                  </Text>
                   <Text style={styles.menuItemHint}>Xóa vĩnh viễn toàn bộ dữ liệu</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                <Ionicons name="chevron-forward" size={18} color={themeColor('#94A3B8')} />
               </Pressable>
             )}
           </Pressable>
@@ -2825,7 +2815,7 @@ export default function TripPlanDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   menuOverlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
@@ -3284,6 +3274,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   actionCardLabel: {
+    flexShrink: 1,
+    textAlign: 'center',
     fontSize: FontSize.xs,
     fontWeight: '600',
     color: '#334155',
@@ -3349,6 +3341,8 @@ const styles = StyleSheet.create({
 
   // 5. Day Header
   dayHeaderSection: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -3466,6 +3460,7 @@ const styles = StyleSheet.create({
     minHeight: 60,
   },
   timelineContentCol: {
+    minWidth: 0,
     flex: 1,
     paddingLeft: 8,
     gap: 8,
@@ -3524,6 +3519,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
   },
   activityInfo: {
+    minWidth: 0,
     flex: 1,
     justifyContent: 'center',
     gap: 4,
@@ -3550,6 +3546,7 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
   },
   activityBadge: {
+    maxWidth: '100%',
     alignSelf: 'flex-start',
     paddingHorizontal: 7,
     paddingVertical: 2,
@@ -3561,6 +3558,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   activityBadgeText: {
+    flexShrink: 1,
     fontSize: 10,
     fontWeight: '700',
     color: '#0052B4',
@@ -3596,6 +3594,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   sectionHeaderRow: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -3924,12 +3924,6 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     marginBottom: Spacing.md,
   },
-  qrCodeImage: {
-    width: 170,
-    height: 170,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-  },
   qrCodeHint: {
     fontSize: FontSize.xs,
     color: '#64748B',
@@ -4085,6 +4079,8 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   budgetHeaderRow: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
@@ -4120,6 +4116,8 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   budgetProgressLabels: {
+    gap: 6,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -4191,6 +4189,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   expensesSectionHeader: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -4286,6 +4286,7 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   expenseInfo: {
+    minWidth: 0,
     flex: 1,
     marginRight: 8,
   },
@@ -4597,6 +4598,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   suggestionFilterRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     gap: 6,
   },
@@ -4674,6 +4676,8 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   suggestionUserRow: {
+    minWidth: 0,
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -4732,6 +4736,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   suggestionActionsRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -4926,7 +4931,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   calendarWeekDayText: {
-    width: 36,
+    width: '14.28%',
     textAlign: 'center',
     fontSize: 12,
     fontWeight: '700',
@@ -4939,8 +4944,9 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   calendarDayCell: {
-    width: 38,
-    height: 38,
+    aspectRatio: 1,
+    width: '14.28%',
+    height: undefined,
     borderRadius: 19,
     justifyContent: 'center',
     alignItems: 'center',
@@ -5001,4 +5007,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
   },
+});
+
+const compactStyles = StyleSheet.create({
+  header: { paddingHorizontal: 16 },
+  scrollContent: { paddingHorizontal: 16 },
+  activityThumb: { width: 48, height: 48 },
+  activityCard: { gap: 8, padding: 8 },
+  expenseItemRow: { flexWrap: 'wrap', gap: 8 },
+  expenseRightCol: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  draftCard: { flexWrap: 'wrap' },
 });

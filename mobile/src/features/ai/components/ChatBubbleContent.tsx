@@ -1,3 +1,4 @@
+import { useAppStyles } from '@/lib/theme-provider';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -55,6 +56,8 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
   content,
   isUser = false,
 }) => {
+  const styles = useAppStyles(baseStyles);
+
   if (!content) return null;
 
   // Nếu là tin nhắn của AI: Lọc sạch 100% JSON thô và code block rò rỉ cho TẤT CẢ các cuộc trò chuyện
@@ -236,7 +239,7 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
 
 export default ChatBubbleContent;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     width: '100%',
   },

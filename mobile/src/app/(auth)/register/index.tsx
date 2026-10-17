@@ -1,5 +1,8 @@
+import { useResponsiveStyles } from '@/lib/theme-provider';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { getPostAuthInviteHref, parseTripInviteToken } from '@/lib/trip-invite';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -21,6 +24,10 @@ import { useAuth } from '@/lib/auth-store';
 import { toast } from '@/components/ui/Toast';
 
 export default function RegisterScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const params = useLocalSearchParams<{ inviteToken?: string }>();
+  const inviteToken = parseTripInviteToken(params.inviteToken);
+
   const { login } = useAuth();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -75,7 +82,7 @@ export default function RegisterScreen() {
       });
       await login(res);
       toast.success('Đăng ký tài khoản thành công!');
-      router.replace('/home');
+      router.replace(getPostAuthInviteHref(inviteToken));
     } catch (err) {
       const msg = getFriendlyErrorMessage(err);
       setGeneralError(msg);
@@ -146,7 +153,15 @@ export default function RegisterScreen() {
               <Text style={styles.termsLink}>Chính sách bảo mật</Text>
             </Text>
 
-            <Pressable onPress={() => router.back()} style={styles.loginRow}>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/(auth)/login',
+                  params: inviteToken ? { inviteToken } : {},
+                })
+              }
+              style={styles.loginRow}
+            >
               <Text style={styles.loginText}>
                 Đã có tài khoản? <Text style={styles.loginLink}>Đăng nhập</Text>
               </Text>
@@ -158,7 +173,7 @@ export default function RegisterScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xl },
   logoSection: {
@@ -215,4 +230,9 @@ const styles = StyleSheet.create({
   loginRow: { alignItems: 'center' },
   loginText: { fontSize: FontSize.sm, color: Colors.textMuted },
   loginLink: { color: Colors.blue500, fontWeight: '700' },
+});
+
+const compactStyles = StyleSheet.create({
+  scroll: { paddingHorizontal: 16 },
+  card: { padding: 16 },
 });

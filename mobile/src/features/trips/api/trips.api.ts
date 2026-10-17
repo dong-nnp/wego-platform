@@ -203,7 +203,13 @@ export const tripsApi = {
   },
 
   previewInvite(token: string): Promise<TripPreviewResponse> {
-    return apiFetch<TripPreviewResponse>(`/api/v1/trips/invites/${token}`);
+    return apiFetch<TripPreviewResponse>(
+      `/api/v1/trips/invites/${encodeURIComponent(token)}`,
+      {},
+      {
+        skipAuth: true,
+      },
+    );
   },
 
   acceptInvite(token: string): Promise<AcceptInviteResponse> {

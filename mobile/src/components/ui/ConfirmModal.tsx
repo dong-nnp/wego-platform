@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React from 'react';
 import {
   Modal,
@@ -73,6 +74,9 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const config = VARIANT_CONFIG[variant] || VARIANT_CONFIG.danger;
   const activeIcon = icon || config.defaultIcon;
 
@@ -89,8 +93,13 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           <TouchableWithoutFeedback>
             <View style={styles.modalCard}>
               {/* Icon badge */}
-              <View style={[styles.iconContainer, { backgroundColor: config.iconBg }]}>
-                <Ionicons name={activeIcon} size={28} color={config.iconColor} />
+              <View
+                style={[
+                  styles.iconContainer,
+                  { backgroundColor: themeColor(config.iconBg, 'background') },
+                ]}
+              >
+                <Ionicons name={activeIcon} size={28} color={themeColor(config.iconColor)} />
               </View>
 
               {/* Title & Message */}
@@ -112,14 +121,14 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
                   style={[
                     styles.button,
                     styles.confirmButton,
-                    { backgroundColor: config.confirmBg },
+                    { backgroundColor: themeColor(config.confirmBg, 'background') },
                   ]}
                   onPress={onConfirm}
                   disabled={loading}
                   activeOpacity={0.8}
                 >
                   {loading ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                   ) : (
                     <Text style={styles.confirmButtonText}>{confirmText}</Text>
                   )}
@@ -133,7 +142,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.55)',

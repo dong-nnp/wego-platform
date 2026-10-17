@@ -1,4 +1,6 @@
-import React, { createContext, useContext, useEffect, useReducer } from 'react';
+import React, { createContext, useContext, useEffect, useReducer, useRef } from 'react';
+import { AppState } from 'react-native';
+import { usersApi } from '@/features/profile/api/users.api';
 import { setOnUnauthorizedCallback } from './api-client';
 import {
   clearAuth,
@@ -24,6 +26,7 @@ type AuthAction =
     }
   | { type: 'LOGIN_SUCCESS'; payload: AuthResponse }
   | { type: 'UPDATE_USER'; payload: Partial<AuthUser> }
+  | { type: 'REFRESH_PROFILE'; payload: AuthUser }
   | { type: 'LOGOUT' };
 
 const initialState: AuthState = {
@@ -54,6 +57,8 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
         ...state,
         user: state.user ? { ...state.user, ...action.payload } : null,
       };
+    case 'REFRESH_PROFILE':
+      return { ...state, user: action.payload };
     case 'LOGOUT':
       return {
         status: 'unauthenticated',
@@ -76,6 +81,10 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(authReducer, initialState);
+  const userRef = useRef(state.user);
+  userRef.current = state.user;
+  const profileRevision = useRef(0);
+  const persistenceQueue = useRef(Promise.resolve());
 
   useEffect(() => {
     async function initAuth() {
@@ -100,31 +109,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     initAuth();
 
     setOnUnauthorizedCallback(() => {
+      userRef.current = null;
+      profileRevision.current += 1;
       dispatch({ type: 'LOGOUT' });
     });
   }, []);
 
   const login = React.useCallback(async (response: AuthResponse) => {
+    await persistenceQueue.current;
+    userRef.current = response.user;
+    profileRevision.current += 1;
     await saveAuthSession(response.accessToken, response.refreshToken, response.user);
     dispatch({ type: 'LOGIN_SUCCESS', payload: response });
   }, []);
 
-  const updateUser = React.useCallback(
-    (partialUser: Partial<AuthUser>) => {
-      dispatch({ type: 'UPDATE_USER', payload: partialUser });
-      getStoredUser()
-        .then((stored) => {
-          const base = stored || state.user;
-          if (base) {
-            saveStoredUser({ ...base, ...partialUser } as AuthUser);
-          }
-        })
-        .catch(() => {});
-    },
-    [state.user],
-  );
+  const updateUser = React.useCallback((partialUser: Partial<AuthUser>) => {
+    const current = userRef.current;
+    if (!current) return;
+    const updated = { ...current, ...partialUser };
+    userRef.current = updated;
+    profileRevision.current += 1;
+    dispatch({ type: 'UPDATE_USER', payload: partialUser });
+    persistenceQueue.current = persistenceQueue.current
+      .then(() => saveStoredUser(updated))
+      .catch(() => {});
+  }, []);
+
+  // Every avatar reads the same BE profile, including restored email sessions.
+  useEffect(() => {
+    if (state.status !== 'authenticated') return;
+    let active = true;
+    const refreshProfile = async () => {
+      const revision = profileRevision.current;
+      try {
+        const profile = await usersApi.getMyProfile();
+        if (!active || revision !== profileRevision.current) return;
+        userRef.current = profile;
+        dispatch({ type: 'REFRESH_PROFILE', payload: profile });
+        persistenceQueue.current = persistenceQueue.current
+          .then(() => saveStoredUser(profile))
+          .catch(() => {});
+      } catch {
+        // Offline sessions retain the last profile fetched from the server.
+      }
+    };
+    void refreshProfile();
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void refreshProfile();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, [state.status, state.user?.id]);
 
   const logout = React.useCallback(async () => {
+    userRef.current = null;
+    profileRevision.current += 1;
+    await persistenceQueue.current;
     await clearAuth();
     dispatch({ type: 'LOGOUT' });
   }, []);

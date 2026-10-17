@@ -1,11 +1,13 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, { useEffect, useState } from 'react';
 import { Image, ImageStyle, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useAuth } from '@/lib/auth-store';
 import { Colors } from '@/lib/theme';
 
-const DEFAULT_AVATAR = require('@/assets/profile/avatar.png');
+const DEFAULT_AVATAR = require('@/assets/profile/avatar.jpg');
 
 export interface UserAvatarProps {
+  userId?: number | null;
   /**
    * Avatar URL to display.
    * If omitted or undefined, automatically retrieves `user.avatarUrl` from AuthContext.
@@ -26,26 +28,41 @@ export interface UserAvatarProps {
   style?: StyleProp<ImageStyle | ViewStyle>;
   /**
    * Fallback mode when image is missing or fails to load.
-   * 'default-image' renders @/assets/profile/avatar.png (default).
-   * 'initials' renders a colored circle with user's capitalized first letter.
+   * 'default-image' renders @/assets/profile/avatar.jpg.
+   * 'initials' renders a colored circle with user's capitalized first letter (default).
    */
   fallbackMode?: 'default-image' | 'initials';
 }
 
 export function UserAvatar({
+  userId,
   url,
   name,
   size = 36,
   style,
-  fallbackMode = 'default-image',
+  fallbackMode = 'initials',
 }: UserAvatarProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const { user } = useAuth();
   const [loadFailed, setLoadFailed] = useState(false);
 
-  // If url prop is explicitly provided (even null), respect it.
-  // If undefined, default to logged in user's avatarUrl.
-  const targetUrl = url !== undefined ? url : user?.avatarUrl;
-  const targetName = name !== undefined ? name : user?.fullName || user?.email || 'U';
+  // Identified current-user avatars follow the updated BE profile immediately.
+  // Explicit URLs (including null) belong to the draft/author supplied by the caller.
+  const isCurrentUser = userId !== undefined && userId === user?.id;
+  const targetUrl = isCurrentUser
+    ? user?.avatarUrl
+    : url !== undefined
+      ? url
+      : userId !== undefined
+        ? null
+        : user?.avatarUrl;
+  const targetName = isCurrentUser
+    ? user?.fullName
+    : name !== undefined
+      ? name
+      : user?.fullName || user?.email || 'U';
 
   useEffect(() => {
     setLoadFailed(false);
@@ -66,7 +83,7 @@ export function UserAvatar({
           style={[
             styles.fallbackContainer,
             avatarSizeStyle,
-            { backgroundColor: Colors.blue500 },
+            { backgroundColor: themeColor(Colors.blue500, 'background') },
             style as ViewStyle,
           ]}
         >
@@ -102,7 +119,7 @@ export function UserAvatar({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   avatarBase: {
     backgroundColor: '#E2E8F0',
   },

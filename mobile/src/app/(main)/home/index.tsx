@@ -1,3 +1,4 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
@@ -15,10 +16,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WegoLogo } from '@/components/WegoLogo';
+import { MainTopBar } from '@/components/MainTopBar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { UserAvatar } from '@/components/UserAvatar';
-import { NotificationBell } from '@/components/NotificationBell';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
@@ -36,6 +35,9 @@ import {
 } from '@/components/ui/SkeletonPlaceholder';
 
 export default function HomeScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
   const [isDiscoveryStale, setIsDiscoveryStale] = useState(false);
   const [activeCategory, setActiveCategory] = useState('all');
@@ -230,27 +232,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       {/* Top Header */}
-      <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityLabel="Trò chuyện AI"
-            accessibilityRole="button"
-            onPress={goToChat}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
-          </Pressable>
-          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
-          <Pressable
-            accessibilityLabel="Hồ sơ cá nhân"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile' as never)}
-          >
-            <UserAvatar size={34} style={styles.avatar} />
-          </Pressable>
-        </View>
-      </View>
+      <MainTopBar />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -263,7 +245,7 @@ export default function HomeScreen() {
             <Ionicons
               name="search-outline"
               size={18}
-              color="#94A3B8"
+              color={themeColor('#94A3B8')}
               style={{ marginRight: Spacing.xs }}
             />
             <Text style={styles.searchPlaceholder}>Bạn muốn đi đâu hôm nay?</Text>
@@ -276,7 +258,7 @@ export default function HomeScreen() {
               hitSlop={8}
               accessibilityLabel="Trợ lý AI WeGo"
             >
-              <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+              <Ionicons name="sparkles" size={16} color={themeColor('#FFFFFF')} />
             </Pressable>
           </Pressable>
         </View>
@@ -325,7 +307,7 @@ export default function HomeScreen() {
                         <Ionicons
                           name={cat.icon as any}
                           size={14}
-                          color={isActive ? Colors.white : Colors.textPrimary}
+                          color={themeColor(isActive ? Colors.white : Colors.textPrimary)}
                           style={{ marginRight: 4 }}
                         />
                         <Text style={[styles.catText, isActive && styles.catTextActive]}>
@@ -383,7 +365,7 @@ export default function HomeScreen() {
                             <Ionicons
                               name="flame"
                               size={11}
-                              color="#EF4444"
+                              color={themeColor('#EF4444')}
                               style={{ marginRight: 2 }}
                             />
                             <Text style={styles.badgeText}>{item.badge}</Text>
@@ -404,7 +386,11 @@ export default function HomeScreen() {
                                 }}
                                 style={styles.infoBtn}
                               >
-                                <Ionicons name="information-circle" size={16} color="#FFFFFF" />
+                                <Ionicons
+                                  name="information-circle"
+                                  size={16}
+                                  color={themeColor('#FFFFFF')}
+                                />
                               </Pressable>
                             )}
                           </View>
@@ -416,7 +402,11 @@ export default function HomeScreen() {
                             {item.name}
                           </Text>
                           <Text style={styles.cardAddress} numberOfLines={1}>
-                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} />{' '}
+                            <Ionicons
+                              name="location-outline"
+                              size={12}
+                              color={themeColor(Colors.textMuted)}
+                            />{' '}
                             {item.formattedAddress}
                           </Text>
                           <Text style={styles.cardReason} numberOfLines={2}>
@@ -428,7 +418,7 @@ export default function HomeScreen() {
                             <View style={styles.ratingRow}>
                               {item.wegoRating ? (
                                 <>
-                                  <Ionicons name="star" size={12} color="#F59E0B" />
+                                  <Ionicons name="star" size={12} color={themeColor('#F59E0B')} />
                                   <Text style={styles.ratingValue}>{item.wegoRating}</Text>
                                   <Text style={styles.reviewCount}>
                                     ({item.wegoReviewCount} đánh giá WEGO)
@@ -443,7 +433,11 @@ export default function HomeScreen() {
                               <Text style={styles.actionBtnText}>
                                 {item.placeType === 'REGION' ? 'Khám phá' : 'Chi tiết'}
                               </Text>
-                              <Ionicons name="chevron-forward" size={12} color={Colors.blue600} />
+                              <Ionicons
+                                name="chevron-forward"
+                                size={12}
+                                color={themeColor(Colors.blue600)}
+                              />
                             </View>
                           </View>
                         </View>
@@ -487,7 +481,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name="location-sharp"
                         size={12}
-                        color={isActive ? Colors.white : Colors.blue600}
+                        color={themeColor(isActive ? Colors.white : Colors.blue600)}
                         style={{ marginRight: 3 }}
                       />
                       <Text style={[styles.cityChipText, isActive && styles.cityChipTextActive]}>
@@ -511,7 +505,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name={tab.id === 'food' ? 'restaurant' : 'sparkles'}
                         size={14}
-                        color={isActive ? Colors.blue600 : Colors.textMuted}
+                        color={themeColor(isActive ? Colors.blue600 : Colors.textMuted)}
                         style={{ marginRight: 6 }}
                       />
                       <Text style={[styles.expTabText, isActive && styles.expTabTextActive]}>
@@ -547,7 +541,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name={cat.icon as any}
                         size={13}
-                        color={isActive ? Colors.white : Colors.textPrimary}
+                        color={themeColor(isActive ? Colors.white : Colors.textPrimary)}
                         style={{ marginRight: 4 }}
                       />
                       <Text style={[styles.catText, isActive && styles.catTextActive]}>
@@ -608,7 +602,7 @@ export default function HomeScreen() {
                                 <Ionicons
                                   name="flame"
                                   size={9}
-                                  color="#FFFFFF"
+                                  color={themeColor('#FFFFFF')}
                                   style={{ marginRight: 2 }}
                                 />
                               )}
@@ -638,7 +632,7 @@ export default function HomeScreen() {
                                 <Ionicons
                                   name="information-circle-outline"
                                   size={17}
-                                  color="#94A3B8"
+                                  color={themeColor('#94A3B8')}
                                 />
                               </Pressable>
                             )}
@@ -649,10 +643,13 @@ export default function HomeScreen() {
                             <Ionicons
                               name={isFoodItem ? 'storefront-outline' : 'business-outline'}
                               size={12}
-                              color={isFoodItem ? '#EA580C' : Colors.blue600}
+                              color={themeColor(isFoodItem ? '#EA580C' : Colors.blue600)}
                             />
                             <Text
-                              style={[styles.expItemVenue, isFoodItem && { color: '#EA580C' }]}
+                              style={[
+                                styles.expItemVenue,
+                                isFoodItem && { color: themeColor('#EA580C') },
+                              ]}
                               numberOfLines={1}
                             >
                               {exp.venueName}
@@ -685,7 +682,7 @@ export default function HomeScreen() {
                               <Ionicons
                                 name="location-outline"
                                 size={11}
-                                color={Colors.textMuted}
+                                color={themeColor(Colors.textMuted)}
                               />
                               <Text style={styles.expItemMetaText} numberOfLines={1}>
                                 {exp.district || exp.city}
@@ -694,8 +691,14 @@ export default function HomeScreen() {
 
                             {exp.duration ? (
                               <View style={styles.expMetaItem}>
-                                <Ionicons name="time-outline" size={11} color="#4338CA" />
-                                <Text style={[styles.expItemMetaText, { color: '#4338CA' }]}>
+                                <Ionicons
+                                  name="time-outline"
+                                  size={11}
+                                  color={themeColor('#4338CA')}
+                                />
+                                <Text
+                                  style={[styles.expItemMetaText, { color: themeColor('#4338CA') }]}
+                                >
                                   {exp.duration}
                                 </Text>
                               </View>
@@ -742,7 +745,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name={showAllExp ? 'chevron-up' : 'chevron-down'}
                         size={14}
-                        color={Colors.textPrimary}
+                        color={themeColor(Colors.textPrimary)}
                       />
                     </Pressable>
                   )}
@@ -773,7 +776,7 @@ export default function HomeScreen() {
                 onPress={() => setSelectedEvidencePlace(null)}
                 style={styles.modalCloseBtn}
               >
-                <Ionicons name="close" size={20} color={Colors.textPrimary} />
+                <Ionicons name="close" size={20} color={themeColor(Colors.textPrimary)} />
               </Pressable>
             </View>
 
@@ -786,7 +789,7 @@ export default function HomeScreen() {
                 <Pressable
                   key={idx}
                   onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                    if (src.url) Linking.openURL(src.url).catch(() => { });
                   }}
                   style={styles.sourceItem}
                 >
@@ -808,7 +811,7 @@ export default function HomeScreen() {
                     </Text>
                     <View style={styles.sourceLinkWrap}>
                       <Text style={styles.sourceLinkText}>Xem nguồn</Text>
-                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                      <Ionicons name="open-outline" size={12} color={themeColor(Colors.blue600)} />
                     </View>
                   </View>
                 </Pressable>
@@ -837,12 +840,12 @@ export default function HomeScreen() {
                 <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
               </View>
               <Pressable onPress={() => setSelectedEvidenceExp(null)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={20} color={Colors.textPrimary} />
+                <Ionicons name="close" size={20} color={themeColor(Colors.textPrimary)} />
               </Pressable>
             </View>
 
             <View style={styles.modalVenueBadgeWrap}>
-              <Ionicons name="business" size={13} color={Colors.blue600} />
+              <Ionicons name="business" size={13} color={themeColor(Colors.blue600)} />
               <Text style={styles.modalVenueText}>{selectedEvidenceExp?.venueName}</Text>
               <Text style={styles.modalVenueCity}>• {selectedEvidenceExp?.city}</Text>
             </View>
@@ -858,7 +861,7 @@ export default function HomeScreen() {
                 <Pressable
                   key={idx}
                   onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => {});
+                    if (src.url) Linking.openURL(src.url).catch(() => { });
                   }}
                   style={styles.sourceItem}
                 >
@@ -880,7 +883,7 @@ export default function HomeScreen() {
                     </Text>
                     <View style={styles.sourceLinkWrap}>
                       <Text style={styles.sourceLinkText}>Mở liên kết</Text>
-                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                      <Ionicons name="open-outline" size={12} color={themeColor(Colors.blue600)} />
                     </View>
                   </View>
                 </Pressable>
@@ -899,7 +902,7 @@ export default function HomeScreen() {
                 }}
               >
                 <Text style={styles.modalGoDetailText}>Xem chi tiết địa điểm này</Text>
-                <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
+                <Ionicons name="arrow-forward" size={14} color={themeColor('#FFFFFF')} />
               </Pressable>
               <Pressable
                 style={styles.modalCloseSimpleBtn}
@@ -920,7 +923,7 @@ export default function HomeScreen() {
           end={{ x: 1, y: 0 }}
           style={styles.fabGradient}
         >
-          <Ionicons name="sparkles" size={15} color="#FFFFFF" />
+          <Ionicons name="sparkles" size={15} color={themeColor('#FFFFFF')} />
           <Text style={styles.fabText}>Trợ lý Wego</Text>
         </LinearGradient>
       </Pressable>
@@ -928,7 +931,7 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scrollContent: {
     paddingBottom: Spacing.lg,
@@ -982,7 +985,7 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: {
     flex: 1,
-    color: Colors.blue200,
+    color: Colors.textMuted,
     fontSize: FontSize.base,
   },
   aiSparklesBtn: {
@@ -1023,6 +1026,8 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   discoveryHeader: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
@@ -1085,6 +1090,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.xs,
   },
   discoveryCard: {
+    maxWidth: '100%',
     width: 260,
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
@@ -1221,6 +1227,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   aiHeader: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
@@ -1343,6 +1351,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   expItemRight: {
+    minWidth: 0,
     flex: 1,
     marginLeft: Spacing.sm,
     justifyContent: 'space-between',
@@ -1354,6 +1363,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   expItemTitle: {
+    minWidth: 0,
     flex: 1,
     fontSize: 13,
     fontWeight: '700',
@@ -1364,6 +1374,7 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   expItemSubRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1385,6 +1396,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   expItemMetaRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1670,4 +1682,10 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '600',
   },
+});
+
+const compactStyles = StyleSheet.create({
+  header: { paddingHorizontal: 16 },
+  section: { paddingHorizontal: 16 },
+  expThumbWrap: { width: 72, height: 80 },
 });

@@ -1,3 +1,4 @@
+import { useAppStyles } from '@/lib/theme-provider';
 import { Image, ImageStyle, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
 interface WegoLogoProps {
@@ -17,6 +18,8 @@ const SIZES = {
 };
 
 export function WegoLogo({ variant = 'blue', size = 'md', style, imageStyle }: WegoLogoProps) {
+  const styles = useAppStyles(baseStyles);
+
   const dimensions = SIZES[size] || SIZES.md;
   const source =
     variant === 'brand'
@@ -42,7 +45,7 @@ export function WegoLogo({ variant = 'blue', size = 'md', style, imageStyle }: W
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     justifyContent: 'center',
     alignItems: 'center',

@@ -1,3 +1,4 @@
+import { useAppStyles } from '@/lib/theme-provider';
 import { router } from '@/lib/navigation';
 import { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
@@ -12,6 +13,8 @@ import { getFriendlyErrorMessage } from '@/lib/api-client';
 import type { TopDestinationResponse } from '@/lib/types/api.types';
 
 export default function EditProfileScreen() {
+  const styles = useAppStyles(baseStyles);
+
   const { user, updateUser } = useAuth();
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatarUrl || null);
@@ -20,6 +23,7 @@ export default function EditProfileScreen() {
   const [travelStyle, setTravelStyle] = useState('backpacking');
   const [topDestination, setTopDestination] = useState<TopDestinationResponse | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -62,6 +66,7 @@ export default function EditProfileScreen() {
   }, []);
 
   const handleSave = async () => {
+    if (saving || uploadingAvatar) return;
     setError('');
     const trimmedName = fullName.trim();
     if (!trimmedName) {
@@ -99,7 +104,7 @@ export default function EditProfileScreen() {
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <ProfileScreenHeader
         title="Chỉnh sửa hồ sơ"
-        actionLabel={saving ? 'Đang lưu...' : 'Lưu'}
+        actionLabel={uploadingAvatar ? 'Đang tải ảnh...' : saving ? 'Đang lưu...' : 'Lưu'}
         onAction={handleSave}
       />
       <EditProfileForm
@@ -114,7 +119,8 @@ export default function EditProfileScreen() {
         travelStyle={travelStyle}
         setTravelStyle={setTravelStyle}
         topDestination={topDestination}
-        saving={saving}
+        saving={saving || uploadingAvatar}
+        onAvatarUploadChange={setUploadingAvatar}
         error={error}
         onSave={handleSave}
       />
@@ -122,6 +128,6 @@ export default function EditProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Colors.background, width: '100%', height: '100%' },
 });

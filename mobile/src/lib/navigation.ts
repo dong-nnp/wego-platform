@@ -30,9 +30,10 @@ export const router = {
   replace(href: Href) {
     runGuarded(() => expoRouter.replace(href));
   },
-  back() {
+  back(fallbackHref: Href = '/(main)/home') {
     runGuarded(() => {
       if (expoRouter.canGoBack()) expoRouter.back();
+      else expoRouter.replace(fallbackHref);
     });
   },
   canGoBack(): boolean {

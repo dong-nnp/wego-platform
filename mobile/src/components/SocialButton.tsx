@@ -1,14 +1,17 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 /* eslint-disable react-hooks/immutability */
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 
-type SocialProvider = 'google' | 'facebook';
+type SocialProvider = 'google';
 
 interface SocialButtonProps {
   provider: SocialProvider;
   onPress: () => void;
+  loading?: boolean;
+  disabled?: boolean;
 }
 
 const PROVIDER_CONFIG = {
@@ -16,15 +19,19 @@ const PROVIDER_CONFIG = {
     label: 'Google',
     iconName: 'logo-google' as const,
   },
-  facebook: {
-    label: 'Facebook',
-    iconName: 'logo-facebook' as const,
-  },
 };
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-export function SocialButton({ provider, onPress }: SocialButtonProps) {
+export function SocialButton({
+  provider,
+  onPress,
+  loading = false,
+  disabled = false,
+}: SocialButtonProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const config = PROVIDER_CONFIG[provider];
   const scale = useSharedValue(1);
 
@@ -36,6 +43,10 @@ export function SocialButton({ provider, onPress }: SocialButtonProps) {
     <AnimatedPressable
       style={[styles.button, animStyle]}
       onPress={onPress}
+      disabled={disabled || loading}
+      accessibilityRole="button"
+      accessibilityLabel={config.label}
+      accessibilityState={{ disabled: disabled || loading, busy: loading }}
       onPressIn={() => {
         scale.value = withSpring(0.96);
       }}
@@ -44,14 +55,18 @@ export function SocialButton({ provider, onPress }: SocialButtonProps) {
       }}
     >
       <View style={styles.iconCircle}>
-        <Ionicons name={config.iconName} size={18} color="#1E293B" />
+        {loading ? (
+          <ActivityIndicator size="small" color={themeColor(Colors.blue500)} />
+        ) : (
+          <Ionicons name={config.iconName} size={18} color={themeColor('#1E293B')} />
+        )}
       </View>
       <Text style={styles.label}>{config.label}</Text>
     </AnimatedPressable>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   button: {
     flex: 1,
     flexDirection: 'row',

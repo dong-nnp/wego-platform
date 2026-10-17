@@ -1,7 +1,17 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
+import React, { useCallback, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { parsePaymentId } from '@/lib/payment-navigation';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth-store';
@@ -19,56 +29,105 @@ function formatVND(amount: number): string {
 }
 
 export default function PaymentResultScreen() {
-  const { paymentId } = useLocalSearchParams<{ paymentId?: string }>();
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
+  const { paymentId: rawPaymentId } = useLocalSearchParams<{ paymentId?: string }>();
+  const paymentId = parsePaymentId(rawPaymentId);
   const { updateUser } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [payment, setPayment] = useState<PaymentResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const checkPayment = React.useCallback(async () => {
-    if (!paymentId) {
-      setErrorMsg('Không tìm thấy thông tin đơn hàng');
-      setLoading(false);
-      return;
-    }
+  const [profileReady, setProfileReady] = useState(false);
+  const active = useRef(false);
+  const busy = useRef(false);
+  const finished = useRef(false);
 
-    try {
-      setLoading(true);
-      setErrorMsg(null);
-      const res = await paymentsApi.syncPayment(Number(paymentId));
-      setPayment(res);
-
-      if (res.status === 'SUCCESS') {
-        // Sync user profile to refresh remainingTrips across the app
-        try {
-          const profile = await usersApi.getMyProfile();
-          updateUser({ remainingTrips: profile.remainingTrips });
-        } catch {
-          // ignore profile fetch failure
-        }
+  const checkPayment = useCallback(
+    async (showLoading = true) => {
+      if (!active.current || busy.current || (finished.current && !showLoading)) return;
+      if (!paymentId) {
+        setErrorMsg('Không tìm thấy thông tin đơn hàng');
+        setLoading(false);
+        return;
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Không thể kiểm tra giao dịch';
-      setErrorMsg(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [paymentId, updateUser]);
+      busy.current = true;
+      try {
+        if (showLoading) setLoading(true);
+        setErrorMsg(null);
+        const res = showLoading
+          ? await paymentsApi.syncPayment(paymentId)
+          : await paymentsApi.getPayment(paymentId);
+        if (!active.current) return;
+        setPayment(res);
+        if (res.status === 'SUCCESS') {
+          try {
+            const profile = await usersApi.getMyProfile();
+            if (!active.current) return;
+            updateUser({ remainingTrips: profile.remainingTrips });
+            setProfileReady(true);
+            finished.current = true;
+          } catch {
+            if (active.current)
+              setErrorMsg(
+                'Đang cập nhật lượt tạo chuyến đi. Vui lòng giữ màn hình này hoặc kiểm tra lại.',
+              );
+          }
+        } else if (res.status !== 'PENDING') {
+          finished.current = true;
+        }
+      } catch (err: unknown) {
+        if (active.current)
+          setErrorMsg(err instanceof Error ? err.message : 'Không thể kiểm tra giao dịch');
+      } finally {
+        busy.current = false;
+        if (active.current) setLoading(false);
+      }
+    },
+    [paymentId, updateUser],
+  );
 
-  useEffect(() => {
-    checkPayment();
-  }, [checkPayment]);
+  useFocusEffect(
+    useCallback(() => {
+      active.current = true;
+      finished.current = false;
+      void checkPayment();
+      const timer = setInterval(() => {
+        if (AppState.currentState !== 'background') void checkPayment(false);
+      }, 5000);
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') void checkPayment(false);
+      });
+      return () => {
+        active.current = false;
+        clearInterval(timer);
+        subscription.remove();
+      };
+    }, [checkPayment]),
+  );
+
+  const goToCreateTrip = useCallback(() => {
+    router.replace({ pathname: '/(main)/trip', params: { view: 'create' } });
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (payment?.status !== 'SUCCESS' || !profileReady) return;
+      const timer = setTimeout(goToCreateTrip, 5000);
+      return () => clearTimeout(timer);
+    }, [payment?.status, profileReady, goToCreateTrip]),
+  );
 
   const isSuccess = payment?.status === 'SUCCESS';
   const isPending = payment?.status === 'PENDING';
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container}>
         {loading ? (
           <View style={styles.centerBox}>
-            <ActivityIndicator size="large" color={Colors.blue500} />
+            <ActivityIndicator size="large" color={themeColor(Colors.blue500)} />
             <Text style={styles.loadingTitle}>Đang kiểm tra kết quả...</Text>
             <Text style={styles.loadingSubtitle}>Đang đồng bộ giao dịch với PayOS</Text>
           </View>
@@ -76,18 +135,34 @@ export default function PaymentResultScreen() {
           /* SUCCESS STATE */
           <View style={styles.contentBox}>
             <View style={styles.iconCircleSuccess}>
-              <Ionicons name="checkmark" size={48} color="#FFFFFF" />
+              <Ionicons name="checkmark" size={48} color={themeColor('#FFFFFF')} />
             </View>
 
             <Text style={styles.titleSuccess}>Thanh toán thành công!</Text>
             <Text style={styles.subtitleSuccess}>
-              Cảm ơn bạn. Số lượt tạo chuyến đi AI đã được kích hoạt và sẵn sàng sử dụng.
+              Cảm ơn bạn. Thanh toán đã được xác nhận và lượt tạo chuyến đi đã được cộng vào tài
+              khoản.
             </Text>
+
+            <Text style={styles.subtitleSuccess}>
+              {profileReady
+                ? 'Tự chuyển đến trang tạo chuyến đi sau 5 giây.'
+                : (errorMsg ?? 'Đang cập nhật số lượt tạo chuyến đi...')}
+            </Text>
+            {!profileReady ? (
+              <Pressable
+                onPress={() => {
+                  void checkPayment();
+                }}
+              >
+                <Text style={styles.secondaryBtnText}>Kiểm tra lại</Text>
+              </Pressable>
+            ) : null}
 
             {/* Receipt Summary */}
             <View style={styles.receiptCard}>
               <View style={styles.receiptHeader}>
-                <Ionicons name="sparkles" size={18} color={Colors.blue500} />
+                <Ionicons name="sparkles" size={18} color={themeColor(Colors.blue500)} />
                 <Text style={styles.receiptHeaderText}>Chi tiết giao dịch</Text>
               </View>
 
@@ -116,11 +191,8 @@ export default function PaymentResultScreen() {
 
             {/* Actions */}
             <View style={styles.btnCol}>
-              <Pressable
-                style={styles.primaryBtn}
-                onPress={() => router.replace('/(main)/trip' as never)}
-              >
-                <Ionicons name="compass" size={18} color="#FFFFFF" />
+              <Pressable style={styles.primaryBtn} onPress={goToCreateTrip}>
+                <Ionicons name="compass" size={18} color={themeColor('#FFFFFF')} />
                 <Text style={styles.primaryBtnText}>Tạo chuyến đi AI ngay</Text>
               </Pressable>
 
@@ -136,7 +208,7 @@ export default function PaymentResultScreen() {
           /* PENDING STATE */
           <View style={styles.contentBox}>
             <View style={styles.iconCirclePending}>
-              <Ionicons name="time-outline" size={48} color="#FFFFFF" />
+              <Ionicons name="time-outline" size={48} color={themeColor('#FFFFFF')} />
             </View>
 
             <Text style={styles.titlePending}>Chờ xác nhận thanh toán</Text>
@@ -159,14 +231,21 @@ export default function PaymentResultScreen() {
                 </View>
                 <View style={styles.receiptRow}>
                   <Text style={styles.receiptLabel}>Trạng thái</Text>
-                  <Text style={{ color: '#F59E0B', fontWeight: '700' }}>Đang chờ xử lý</Text>
+                  <Text style={{ color: themeColor('#F59E0B'), fontWeight: '700' }}>
+                    Đang chờ xử lý
+                  </Text>
                 </View>
               </View>
             )}
 
             <View style={styles.btnCol}>
-              <Pressable style={styles.primaryBtn} onPress={checkPayment}>
-                <Ionicons name="refresh" size={18} color="#FFFFFF" />
+              <Pressable
+                style={styles.primaryBtn}
+                onPress={() => {
+                  void checkPayment();
+                }}
+              >
+                <Ionicons name="refresh" size={18} color={themeColor('#FFFFFF')} />
                 <Text style={styles.primaryBtnText}>Kiểm tra lại</Text>
               </Pressable>
 
@@ -182,20 +261,31 @@ export default function PaymentResultScreen() {
           /* FAILED OR ERROR STATE */
           <View style={styles.contentBox}>
             <View style={styles.iconCircleFailed}>
-              <Ionicons name="close" size={48} color="#FFFFFF" />
+              <Ionicons name="close" size={48} color={themeColor('#FFFFFF')} />
             </View>
 
             <Text style={styles.titleFailed}>Thanh toán chưa hoàn tất</Text>
             <Text style={styles.subtitleFailed}>
-              {errorMsg ?? 'Giao dịch đã bị huỷ hoặc hết hạn thanh toán. Bạn chưa bị trừ tiền.'}
+              {errorMsg ??
+                'Giao dịch chưa được xác nhận thành công, đã bị huỷ hoặc hết hạn. Nếu đã chuyển khoản, hãy kiểm tra lại hoặc liên hệ hỗ trợ.'}
             </Text>
 
             <View style={styles.btnCol}>
+              {paymentId ? (
+                <Pressable
+                  style={styles.primaryBtn}
+                  onPress={() => {
+                    void checkPayment();
+                  }}
+                >
+                  <Text style={styles.primaryBtnText}>Kiểm tra lại giao dịch</Text>
+                </Pressable>
+              ) : null}
               <Pressable
                 style={styles.primaryBtn}
                 onPress={() => router.replace('/pricing' as never)}
               >
-                <Ionicons name="arrow-back" size={18} color="#FFFFFF" />
+                <Ionicons name="arrow-back" size={18} color={themeColor('#FFFFFF')} />
                 <Text style={styles.primaryBtnText}>Thử lại gói khác</Text>
               </Pressable>
 
@@ -208,18 +298,19 @@ export default function PaymentResultScreen() {
             </View>
           </View>
         )}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: Colors.background,
   },
   container: {
-    flex: 1,
+    flexGrow: 1,
+    paddingVertical: Spacing.lg,
     justifyContent: 'center',
     paddingHorizontal: Spacing.lg,
   },
@@ -341,27 +432,33 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 2,
+    flexWrap: 'wrap',
+    gap: 6,
   },
   receiptLabel: {
     fontSize: FontSize.sm,
     color: Colors.textMuted,
   },
   receiptValue: {
+    flexShrink: 1,
     fontSize: FontSize.sm,
     fontWeight: '600',
     color: Colors.textPrimary,
   },
   receiptValueBold: {
+    flexShrink: 1,
     fontSize: FontSize.sm,
     fontWeight: '700',
     color: Colors.textPrimary,
   },
   receiptValueHighlight: {
+    flexShrink: 1,
     fontSize: FontSize.sm,
     fontWeight: '800',
     color: Colors.blue500,
   },
   receiptValueMuted: {
+    flexShrink: 1,
     fontSize: FontSize.xs,
     color: Colors.textMuted,
   },

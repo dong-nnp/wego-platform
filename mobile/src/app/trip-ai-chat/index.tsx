@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
@@ -24,7 +25,7 @@ import { ChatBubbleContent, DayPlanOptionCard, DayPlanDetailModal } from '@/feat
 import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { router } from '@/lib/navigation';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
-import { FontSize, Spacing } from '@/lib/theme';
+import { Colors, FontSize, Spacing } from '@/lib/theme';
 import type {
   ConversationMessageItem,
   DayPlanOption,
@@ -106,8 +107,7 @@ function parseItineraryAndSuggestions(
   outroText: string;
   suggestions: ParsedSuggestionCard[];
 } {
-  const hasBackendPlaces =
-    Array.isArray(suggestedPlaces) && suggestedPlaces.length > 0;
+  const hasBackendPlaces = Array.isArray(suggestedPlaces) && suggestedPlaces.length > 0;
   if (!content && !hasBackendPlaces) {
     return { itinerary: null, introText: '', outroText: '', suggestions: [] };
   }
@@ -127,12 +127,16 @@ function parseItineraryAndSuggestions(
         jsonSub.includes('places') ||
         jsonSub.includes('optionNumber')
       ) {
-        cleanIntro = (cleanIntro.substring(0, firstBrace) + cleanIntro.substring(lastBrace + 1)).trim();
+        cleanIntro = (
+          cleanIntro.substring(0, firstBrace) + cleanIntro.substring(lastBrace + 1)
+        ).trim();
       }
     }
     return {
       itinerary: null,
-      introText: cleanIntro.trim() || 'Dưới đây là một số phương án thay thế, bạn có thể lựa chọn hoặc điều chỉnh thêm:',
+      introText:
+        cleanIntro.trim() ||
+        'Dưới đây là một số phương án thay thế, bạn có thể lựa chọn hoặc điều chỉnh thêm:',
       outroText: '',
       suggestions: [],
     };
@@ -637,7 +641,8 @@ function parseItineraryAndSuggestions(
         dayNumber: dayNum,
         mealType: meal,
         badge,
-        description: sp.description || sp.formattedAddress || 'Địa điểm hấp dẫn được gợi ý cho chuyến đi.',
+        description:
+          sp.description || sp.formattedAddress || 'Địa điểm hấp dẫn được gợi ý cho chuyến đi.',
         rating: sp.rating || 4.8,
         imageUrl: sp.photoUrl,
         applyPrompt: `Áp dụng quán ${sp.name} vào lịch trình`,
@@ -672,9 +677,8 @@ function parseItineraryAndSuggestions(
     .trim();
 
   if (introText === '---' || introText === '***' || /^[\s\-\*\_]{3,}$/.test(introText)) {
-    introText = suggestions.length > 0
-      ? 'Dưới đây là các gợi ý địa điểm phù hợp cho yêu cầu của bạn:'
-      : '';
+    introText =
+      suggestions.length > 0 ? 'Dưới đây là các gợi ý địa điểm phù hợp cho yêu cầu của bạn:' : '';
   }
   if (outroText === '---' || outroText === '***' || /^[\s\-\*\_]{3,}$/.test(outroText)) {
     outroText = '';
@@ -778,6 +782,9 @@ function SuggestionCard({
   isApplied?: boolean;
   isExpired?: boolean;
 }) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const displayBadge =
     compactBadge && item.badge ? item.badge.replace(/^NGÀY\s*\d+\s*•\s*/i, '').trim() : item.badge;
 
@@ -788,7 +795,10 @@ function SuggestionCard({
       style={[
         styles.suggestionCard,
         isSelected && styles.suggestionCardActive,
-        isApplied && { borderColor: '#A7F3D0', backgroundColor: '#F0FDF4' },
+        isApplied && {
+          borderColor: themeColor('#A7F3D0', 'border'),
+          backgroundColor: themeColor('#F0FDF4', 'background'),
+        },
         isExpired && { opacity: 0.65 },
       ]}
     >
@@ -809,12 +819,12 @@ function SuggestionCard({
           badgePosition="top-left"
         />
         <View style={styles.suggestionRatingBadge}>
-          <Ionicons name="star" size={11} color="#EAB308" />
+          <Ionicons name="star" size={11} color={themeColor('#EAB308')} />
           <Text style={styles.suggestionRatingText}>{item.rating?.toFixed(1) || '4.8'}</Text>
         </View>
         <View style={styles.suggestionDetailChip}>
           <Text style={styles.suggestionDetailChipText}>Xem chi tiết</Text>
-          <Ionicons name="chevron-forward" size={11} color="#FFFFFF" />
+          <Ionicons name="chevron-forward" size={11} color={themeColor('#FFFFFF')} />
         </View>
       </Pressable>
 
@@ -822,7 +832,7 @@ function SuggestionCard({
         <Pressable onPress={() => !isDisabled && onToggleSelect(item)}>
           <View style={styles.suggestionTitleRow}>
             <Text
-              style={[styles.suggestionTitle, isExpired && { color: '#64748B' }]}
+              style={[styles.suggestionTitle, isExpired && { color: themeColor('#64748B') }]}
               numberOfLines={1}
             >
               {item.title}
@@ -831,10 +841,19 @@ function SuggestionCard({
               <View
                 style={[
                   styles.suggestionBadge,
-                  { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 },
+                  {
+                    backgroundColor: themeColor('#ECFDF5', 'background'),
+                    borderColor: themeColor('#A7F3D0', 'border'),
+                    borderWidth: 1,
+                  },
                 ]}
               >
-                <Text style={[styles.suggestionBadgeText, { color: '#059669', fontWeight: '700' }]}>
+                <Text
+                  style={[
+                    styles.suggestionBadgeText,
+                    { color: themeColor('#059669'), fontWeight: '700' },
+                  ]}
+                >
                   ĐÃ ÁP DỤNG
                 </Text>
               </View>
@@ -850,17 +869,22 @@ function SuggestionCard({
           <View style={styles.suggestionMetaRow}>
             {item.time ? (
               <View style={styles.suggestionMetaChip}>
-                <Ionicons name="time-outline" size={11} color="#0284C7" />
+                <Ionicons name="time-outline" size={11} color={themeColor('#0284C7')} />
                 <Text style={styles.suggestionMetaChipText} numberOfLines={1}>
                   {item.time}
                 </Text>
               </View>
             ) : null}
             {item.replaceTarget ? (
-              <View style={[styles.suggestionMetaChip, { backgroundColor: '#FEF3C7' }]}>
-                <Ionicons name="swap-horizontal" size={11} color="#B45309" />
+              <View
+                style={[
+                  styles.suggestionMetaChip,
+                  { backgroundColor: themeColor('#FEF3C7', 'background') },
+                ]}
+              >
+                <Ionicons name="swap-horizontal" size={11} color={themeColor('#B45309')} />
                 <Text
-                  style={[styles.suggestionMetaChipText, { color: '#B45309' }]}
+                  style={[styles.suggestionMetaChipText, { color: themeColor('#B45309') }]}
                   numberOfLines={1}
                 >
                   Thay: {item.replaceTarget}
@@ -871,7 +895,7 @@ function SuggestionCard({
         ) : null}
 
         <Text
-          style={[styles.suggestionDescription, isExpired && { color: '#94A3B8' }]}
+          style={[styles.suggestionDescription, isExpired && { color: themeColor('#94A3B8') }]}
           numberOfLines={2}
         >
           {item.description}
@@ -879,14 +903,14 @@ function SuggestionCard({
 
         {item.price ? (
           <View style={styles.suggestionPriceRow}>
-            <Ionicons name="cash-outline" size={12} color="#059669" />
+            <Ionicons name="cash-outline" size={12} color={themeColor('#059669')} />
             <Text style={styles.suggestionPriceText}>{item.price}</Text>
           </View>
         ) : null}
 
         <View style={styles.suggestionActionsRow}>
           <Pressable style={styles.suggestionDetailBtn} onPress={() => onViewDetail(item)}>
-            <Ionicons name="information-circle-outline" size={13} color="#0052B4" />
+            <Ionicons name="information-circle-outline" size={13} color={themeColor('#0052B4')} />
             <Text style={styles.suggestionDetailBtnText}>Chi tiết</Text>
           </Pressable>
 
@@ -894,12 +918,19 @@ function SuggestionCard({
             <View
               style={[
                 styles.suggestionSelectBtn,
-                { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 },
+                {
+                  backgroundColor: themeColor('#ECFDF5', 'background'),
+                  borderColor: themeColor('#A7F3D0', 'border'),
+                  borderWidth: 1,
+                },
               ]}
             >
-              <Ionicons name="checkmark-circle" size={14} color="#059669" />
+              <Ionicons name="checkmark-circle" size={14} color={themeColor('#059669')} />
               <Text
-                style={[styles.suggestionSelectBtnText, { color: '#059669', fontWeight: '700' }]}
+                style={[
+                  styles.suggestionSelectBtnText,
+                  { color: themeColor('#059669'), fontWeight: '700' },
+                ]}
               >
                 Đã áp dụng
               </Text>
@@ -908,11 +939,15 @@ function SuggestionCard({
             <View
               style={[
                 styles.suggestionSelectBtn,
-                { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', borderWidth: 1 },
+                {
+                  backgroundColor: themeColor('#F1F5F9', 'background'),
+                  borderColor: themeColor('#E2E8F0', 'border'),
+                  borderWidth: 1,
+                },
               ]}
             >
-              <Ionicons name="ban-outline" size={14} color="#94A3B8" />
-              <Text style={[styles.suggestionSelectBtnText, { color: '#94A3B8' }]}>
+              <Ionicons name="ban-outline" size={14} color={themeColor('#94A3B8')} />
+              <Text style={[styles.suggestionSelectBtnText, { color: themeColor('#94A3B8') }]}>
                 Hết hiệu lực
               </Text>
             </View>
@@ -929,7 +964,7 @@ function SuggestionCard({
               <Ionicons
                 name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
                 size={14}
-                color={isSelected ? '#FFFFFF' : '#0060A9'}
+                color={themeColor(isSelected ? '#FFFFFF' : '#0060A9')}
               />
               <Text
                 style={[
@@ -969,6 +1004,9 @@ function ItineraryPreviewCard({
   isApplying?: boolean;
   onViewDetail: () => void;
 }) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [expandedDay, setExpandedDay] = useState<number | null>(itinerary.days[0]?.dayNumber ?? 1);
 
   return (
@@ -983,7 +1021,7 @@ function ItineraryPreviewCard({
           <Ionicons
             name={isApplied ? 'checkmark-done-circle' : 'sparkles'}
             size={16}
-            color="#FFFFFF"
+            color={themeColor('#FFFFFF')}
           />
         </View>
         <View style={{ flex: 1 }}>
@@ -1010,7 +1048,10 @@ function ItineraryPreviewCard({
                 onPress={() => setExpandedDay(isExpanded ? null : dayNum)}
               >
                 <View
-                  style={[styles.itineraryDayBadge, isApplied && { backgroundColor: '#059669' }]}
+                  style={[
+                    styles.itineraryDayBadge,
+                    isApplied && { backgroundColor: themeColor('#059669', 'background') },
+                  ]}
                 >
                   <Text style={styles.itineraryDayBadgeText}>Ngày {dayNum}</Text>
                 </View>
@@ -1021,7 +1062,7 @@ function ItineraryPreviewCard({
                 <Ionicons
                   name={isExpanded ? 'chevron-up' : 'chevron-down'}
                   size={15}
-                  color="#64748B"
+                  color={themeColor('#64748B')}
                 />
               </Pressable>
 
@@ -1079,13 +1120,15 @@ function ItineraryPreviewCard({
                             <View
                               style={[
                                 styles.itineraryPlaceBullet,
-                                isApplied && { backgroundColor: '#ECFDF5' },
+                                isApplied && {
+                                  backgroundColor: themeColor('#ECFDF5', 'background'),
+                                },
                               ]}
                             >
                               <Ionicons
                                 name="location"
                                 size={12}
-                                color={isApplied ? '#059669' : '#0052B4'}
+                                color={themeColor(isApplied ? '#059669' : '#0052B4')}
                               />
                             </View>
                             <View style={{ flex: 1 }}>
@@ -1098,8 +1141,8 @@ function ItineraryPreviewCard({
                                     style={[
                                       styles.itineraryPlaceTime,
                                       isApplied && {
-                                        color: '#059669',
-                                        backgroundColor: '#ECFDF5',
+                                        color: themeColor('#059669'),
+                                        backgroundColor: themeColor('#ECFDF5', 'background'),
                                       },
                                     ]}
                                   >
@@ -1143,9 +1186,9 @@ function ItineraryPreviewCard({
               style={styles.itineraryApplyBtnGradient}
             >
               {isApplying ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
               ) : (
-                <Ionicons name="checkmark-circle" size={17} color="#FFFFFF" />
+                <Ionicons name="checkmark-circle" size={17} color={themeColor('#FFFFFF')} />
               )}
               <Text style={styles.itineraryApplyBtnText}>
                 {isApplying ? 'Đang áp dụng vào chuyến đi...' : 'Áp dụng đề xuất này'}
@@ -1159,7 +1202,7 @@ function ItineraryPreviewCard({
       ) : (
         <Pressable style={styles.viewDetailBtn} onPress={onViewDetail}>
           <Text style={styles.viewDetailBtnText}>Xem trên lịch trình chi tiết</Text>
-          <Ionicons name="arrow-forward" size={14} color="#0052B4" />
+          <Ionicons name="arrow-forward" size={14} color={themeColor('#0052B4')} />
         </Pressable>
       )}
     </View>
@@ -1220,6 +1263,9 @@ function getMessageActionStatus(
 }
 
 export default function TripAiChatScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     tripId?: string;
     destination?: string;
@@ -1518,7 +1564,8 @@ export default function TripAiChatScreen() {
     setConfirmModal({
       visible: true,
       title: 'Bắt đầu đoạn chat mới',
-      message: 'Bạn có muốn xóa đoạn chat hiện tại và bắt đầu hội thoại mới với AI cho chuyến đi này?',
+      message:
+        'Bạn có muốn xóa đoạn chat hiện tại và bắt đầu hội thoại mới với AI cho chuyến đi này?',
       confirmText: 'Bắt đầu mới',
       cancelText: 'Hủy',
       variant: 'primary',
@@ -1586,7 +1633,8 @@ export default function TripAiChatScreen() {
       setConfirmModal({
         visible: true,
         title: 'Hết lượt chỉnh sửa miễn phí',
-        message: 'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        message:
+          'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
         confirmText: 'Đổi ngay',
         cancelText: 'Để sau',
         variant: 'primary',
@@ -1651,7 +1699,8 @@ export default function TripAiChatScreen() {
       setConfirmModal({
         visible: true,
         title: 'Hết lượt chỉnh sửa miễn phí',
-        message: 'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        message:
+          'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
         confirmText: 'Đổi ngay',
         cancelText: 'Để sau',
         variant: 'primary',
@@ -1716,7 +1765,8 @@ export default function TripAiChatScreen() {
       setConfirmModal({
         visible: true,
         title: 'Hết lượt chỉnh sửa miễn phí',
-        message: 'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        message:
+          'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
         confirmText: 'Đổi ngay',
         cancelText: 'Để sau',
         variant: 'primary',
@@ -1729,7 +1779,8 @@ export default function TripAiChatScreen() {
     setConfirmModal({
       visible: true,
       title: 'Áp dụng đề xuất lịch trình',
-      message: 'Bạn có chắc chắn muốn áp dụng đề xuất tối ưu này vào toàn bộ lịch trình chuyến đi?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI. Bạn có thể hoàn tác sau khi áp dụng.',
+      message:
+        'Bạn có chắc chắn muốn áp dụng đề xuất tối ưu này vào toàn bộ lịch trình chuyến đi?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI. Bạn có thể hoàn tác sau khi áp dụng.',
       confirmText: 'Áp dụng',
       cancelText: 'Hủy',
       variant: 'primary',
@@ -1791,13 +1842,13 @@ export default function TripAiChatScreen() {
         style={styles.headerGradient}
       >
         <Pressable style={styles.headerGlassBtn} onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+          <Ionicons name="arrow-back" size={22} color={themeColor('#FFFFFF')} />
         </Pressable>
 
         {/* 3D Illustration Avatar Bot với viền Glow nhẹ */}
         <View style={styles.avatarGlowContainer}>
           <LinearGradient colors={['#38BDF8', '#0284C7', '#0369A1']} style={styles.avatarGradient}>
-            <Ionicons name="sparkles" size={18} color="#FFFFFF" />
+            <Ionicons name="sparkles" size={18} color={themeColor('#FFFFFF')} />
           </LinearGradient>
         </View>
 
@@ -1812,7 +1863,7 @@ export default function TripAiChatScreen() {
         </View>
 
         <Pressable style={styles.headerGlassBtn} onPress={handleResetConversation} hitSlop={8}>
-          <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
+          <Ionicons name="refresh-outline" size={20} color={themeColor('#FFFFFF')} />
         </Pressable>
       </LinearGradient>
 
@@ -1820,7 +1871,7 @@ export default function TripAiChatScreen() {
       {trip && (
         <View style={styles.limitBanner}>
           <View style={styles.limitInfo}>
-            <Ionicons name="sparkles-outline" size={14} color="#0060A9" />
+            <Ionicons name="sparkles-outline" size={14} color={themeColor('#0060A9')} />
             <Text style={styles.limitText}>
               Lượt sửa AI còn lại:{' '}
               <Text style={styles.limitHighlight}>
@@ -1849,13 +1900,13 @@ export default function TripAiChatScreen() {
 
       {/* Chat Area */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       >
         {initialLoading ? (
           <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color="#0060A9" />
+            <ActivityIndicator size="large" color={themeColor('#0060A9')} />
             <Text style={styles.loadingText}>Đang kết nối với trợ lý AI...</Text>
           </View>
         ) : (
@@ -1864,12 +1915,14 @@ export default function TripAiChatScreen() {
             style={styles.chatScroll}
             contentContainerStyle={styles.chatContent}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
           >
             {messages.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <View style={styles.emptyIconBox}>
-                  <Ionicons name="sparkles" size={28} color="#0060A9" />
+                  <Ionicons name="sparkles" size={28} color={themeColor('#0060A9')} />
                 </View>
                 <Text style={styles.emptyTitle}>Sửa đổi lịch trình cùng AI</Text>
                 <Text style={styles.emptySubtitle}>
@@ -1885,7 +1938,7 @@ export default function TripAiChatScreen() {
                       style={styles.suggestionChip}
                       onPress={() => handleSend(sug.label)}
                     >
-                      <Ionicons name={sug.icon} size={15} color="#0060A9" />
+                      <Ionicons name={sug.icon} size={15} color={themeColor('#0060A9')} />
                       <Text style={styles.suggestionChipText}>{sug.label}</Text>
                     </Pressable>
                   ))}
@@ -2004,7 +2057,11 @@ export default function TripAiChatScreen() {
                                 <View style={styles.suggestionGroupHeader}>
                                   <View style={styles.suggestionGroupHeaderLeft}>
                                     <View style={styles.suggestionGroupIconBox}>
-                                      <Ionicons name={group.iconName} size={13} color="#0052B4" />
+                                      <Ionicons
+                                        name={group.iconName}
+                                        size={13}
+                                        color={themeColor('#0052B4')}
+                                      />
                                     </View>
                                     <Text style={styles.suggestionGroupTitle}>{group.label}</Text>
                                   </View>
@@ -2114,7 +2171,7 @@ export default function TripAiChatScreen() {
                         onPress={() => handleUndoEdit(msg.id)}
                         disabled={undoing}
                       >
-                        <Ionicons name="arrow-undo" size={13} color="#DC2626" />
+                        <Ionicons name="arrow-undo" size={13} color={themeColor('#DC2626')} />
                         <Text style={styles.undoBtnText}>
                           {undoing ? 'Đang khôi phục...' : 'Hoàn tác chỉnh sửa này'}
                         </Text>
@@ -2154,7 +2211,7 @@ export default function TripAiChatScreen() {
 
             {sending && (
               <View style={styles.typingContainer}>
-                <ActivityIndicator size="small" color="#0060A9" />
+                <ActivityIndicator size="small" color={themeColor('#0060A9')} />
                 <Text style={styles.typingText}>{streamingStatus || 'AI đang xử lý...'}</Text>
               </View>
             )}
@@ -2166,7 +2223,7 @@ export default function TripAiChatScreen() {
           <View style={styles.batchSelectionBar}>
             <View style={styles.batchSelectionInfo}>
               <View style={styles.batchSelectionBadge}>
-                <Ionicons name="checkmark-circle" size={15} color="#0052B4" />
+                <Ionicons name="checkmark-circle" size={15} color={themeColor('#0052B4')} />
                 <Text style={styles.batchSelectionCountText}>
                   Đã chọn {Object.keys(selectedCards).length} thay đổi
                 </Text>
@@ -2191,10 +2248,10 @@ export default function TripAiChatScreen() {
                 disabled={applyingBatch}
               >
                 {applyingBatch ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
-                    <Ionicons name="sparkles" size={14} color="#FFFFFF" />
+                    <Ionicons name="sparkles" size={14} color={themeColor('#FFFFFF')} />
                     <Text style={styles.batchApplyBtnText}>Áp dụng thay đổi</Text>
                   </>
                 )}
@@ -2206,7 +2263,7 @@ export default function TripAiChatScreen() {
         {/* Banner thử lại nếu bị mất mạng hoặc lỗi stream */}
         {failedMessage && !sending && (
           <View style={styles.retryBanner}>
-            <Ionicons name="cloud-offline-outline" size={16} color="#DC2626" />
+            <Ionicons name="cloud-offline-outline" size={16} color={themeColor('#DC2626')} />
             <Text style={styles.retryBannerText} numberOfLines={1}>
               Mất kết nối với AI. Nhấn để tiếp tục:
             </Text>
@@ -2225,7 +2282,7 @@ export default function TripAiChatScreen() {
             <TextInput
               style={styles.pillTextInput}
               placeholder="Yêu cầu sửa lịch trình (vd: thêm cafe view đẹp)..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={themeColor(Colors.textMuted)}
               value={input}
               onChangeText={setInput}
               multiline
@@ -2242,7 +2299,7 @@ export default function TripAiChatScreen() {
               }
               hitSlop={6}
             >
-              <Ionicons name="mic-outline" size={21} color="#64748B" />
+              <Ionicons name="mic-outline" size={21} color={themeColor('#64748B')} />
             </Pressable>
           </View>
 
@@ -2256,7 +2313,7 @@ export default function TripAiChatScreen() {
               colors={!input.trim() || sending ? ['#CBD5E1', '#94A3B8'] : ['#0058A8', '#0284C7']}
               style={styles.sendBtnGradient}
             >
-              <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
+              <Ionicons name="arrow-up" size={20} color={themeColor('#FFFFFF')} />
             </LinearGradient>
           </Pressable>
         </View>
@@ -2345,7 +2402,7 @@ export default function TripAiChatScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#F5F9FF',
@@ -2394,6 +2451,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerInfo: {
+    minWidth: 0,
     flex: 1,
   },
   headerTitle: {
@@ -2420,6 +2478,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   limitBanner: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2923,6 +2983,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   suggestionCard: {
+    maxWidth: '100%',
     width: 255,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
@@ -3099,6 +3160,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   batchSelectionBar: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

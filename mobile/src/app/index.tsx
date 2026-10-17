@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Redirect } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View, ActivityIndicator, StyleSheet } from 'react-native';
@@ -8,6 +9,9 @@ import { Colors } from '@/lib/theme';
 type AppRoute = '/(onboarding)/splash' | '/(auth)/login' | '/(main)/home';
 
 export default function IndexScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [route, setRoute] = useState<AppRoute | null>(null);
 
   useEffect(() => {
@@ -41,7 +45,7 @@ export default function IndexScreen() {
   if (!route) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator color={Colors.blue500} size="large" />
+        <ActivityIndicator color={themeColor(Colors.blue500)} size="large" />
       </View>
     );
   }
@@ -49,7 +53,7 @@ export default function IndexScreen() {
   return <Redirect href={route} />;
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   loading: {
     flex: 1,
     alignItems: 'center',

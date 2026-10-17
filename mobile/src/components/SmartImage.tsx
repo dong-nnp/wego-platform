@@ -1,3 +1,4 @@
+import { useAppStyles } from '@/lib/theme-provider';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
@@ -43,6 +44,8 @@ export const SmartImage: React.FC<SmartImageProps> = ({
   resizeMode = 'cover',
   ...restProps
 }) => {
+  const styles = useAppStyles(baseStyles);
+
   // 1. Thu thập danh sách các URL ảnh thật hợp lệ
   const validCandidates = useMemo(() => {
     const list: string[] = [];
@@ -170,7 +173,7 @@ export const SmartImage: React.FC<SmartImageProps> = ({
 
 export default SmartImage;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   wrapper: {
     position: 'relative',
     overflow: 'hidden',

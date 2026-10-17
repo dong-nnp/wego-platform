@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useState } from 'react';
@@ -21,6 +22,9 @@ import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { toast } from '@/components/ui/Toast';
 
 export default function ForgotPasswordScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -67,7 +71,7 @@ export default function ForgotPasswordScreen() {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {/* Back button */}
           <Pressable onPress={() => router.back()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={20} color="#1E293B" />
+            <Ionicons name="arrow-back" size={20} color={themeColor('#1E293B')} />
           </Pressable>
 
           <View style={styles.logoSection}>
@@ -77,7 +81,7 @@ export default function ForgotPasswordScreen() {
           <View style={styles.card}>
             {/* Icon */}
             <View style={styles.iconWrapper}>
-              <Ionicons name="lock-closed-outline" size={32} color="#1E293B" />
+              <Ionicons name="lock-closed-outline" size={32} color={themeColor('#1E293B')} />
             </View>
 
             <Text style={styles.title}>Quên mật khẩu?</Text>
@@ -110,7 +114,7 @@ export default function ForgotPasswordScreen() {
 
             <Pressable onPress={() => router.back()} style={styles.backRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                <Ionicons name="arrow-back" size={14} color={Colors.textMuted} />
+                <Ionicons name="arrow-back" size={14} color={themeColor(Colors.textMuted)} />
                 <Text style={styles.backText}>Quay lại đăng nhập</Text>
               </View>
             </Pressable>
@@ -121,7 +125,7 @@ export default function ForgotPasswordScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scroll: { flexGrow: 1, paddingHorizontal: Spacing.lg, paddingBottom: Spacing.xl },
   backBtn: {

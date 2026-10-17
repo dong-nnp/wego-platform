@@ -42,7 +42,6 @@ export interface SettingsItem {
   iconBackground: string;
   value?: string;
   variant?: 'default' | 'danger';
-  hasSwitch?: boolean;
 }
 
 export interface SettingsGroup {
@@ -106,7 +105,7 @@ export const travelStyles = [
 export const favoriteDestination = {
   title: 'Hà Giang',
   subtitle: 'Đã ghé thăm 3 lần',
-  image: require('../../../assets/profile/favorite-ha-giang.png') as ImageSourcePropType,
+  image: require('../../../assets/profile/favorite-ha-giang.jpg') as ImageSourcePropType,
 };
 
 export const settingsGroups: SettingsGroup[] = [
@@ -127,7 +126,7 @@ export const settingsGroups: SettingsGroup[] = [
       },
       {
         id: 'privacy',
-        label: 'Quyền riêng tư',
+        label: 'Đổi mật khẩu',
         icon: require('../../../assets/profile/settings-lock.png') as ImageSourcePropType,
         iconBackground: '#D3E4FF',
       },
@@ -143,13 +142,6 @@ export const settingsGroups: SettingsGroup[] = [
         icon: require('../../../assets/profile/settings-language.png') as ImageSourcePropType,
         iconBackground: '#DCE9FF',
       },
-      {
-        id: 'dark-mode',
-        label: 'Chế độ tối',
-        icon: require('../../../assets/profile/settings-moon.png') as ImageSourcePropType,
-        iconBackground: '#DCE9FF',
-        hasSwitch: true,
-      },
     ],
   },
   {
@@ -157,7 +149,7 @@ export const settingsGroups: SettingsGroup[] = [
     items: [
       {
         id: 'notifications',
-        label: 'Quản lý thông báo',
+        label: 'Thông báo ngoài ứng dụng',
         icon: require('../../../assets/profile/settings-notification.png') as ImageSourcePropType,
         iconBackground: '#B5FFF0',
       },

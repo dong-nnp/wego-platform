@@ -1,7 +1,8 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from '@/lib/navigation';
-import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ImageBackground, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DotIndicator } from '@/components/DotIndicator';
 import { WegoLogo } from '@/components/WegoLogo';
@@ -9,12 +10,15 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { SLIDE_1_CONTENT } from './data';
 
 export default function Slide1() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const goNext = () => router.push('/(onboarding)/slide-2');
   const goSkip = () => router.push('/(auth)/login');
 
   return (
     <ImageBackground
-      source={require('../../../../assets/images/onboarding-1.png')}
+      source={require('../../../../assets/images/onboarding-1.jpg')}
       style={styles.bg}
       resizeMode="cover"
     >
@@ -26,51 +30,59 @@ export default function Slide1() {
       />
 
       <SafeAreaView style={styles.safe}>
-        {/* Top bar */}
-        <View style={styles.topBar}>
-          <WegoLogo variant="white" size="md" />
-          <Pressable onPress={goSkip} style={styles.skipBtn}>
-            <Text style={styles.skipText}>Bỏ qua</Text>
-          </Pressable>
-        </View>
-
-        {/* Bottom content */}
-        <View style={styles.content}>
-          {/* AI Power badge */}
-          <View style={styles.badge}>
-            <View style={styles.badgeContainer}>
-              <Ionicons name="sparkles" size={12} color="#FFFFFF" style={{ marginRight: 4 }} />
-              <Text style={styles.badgeText}>AI POWER</Text>
-            </View>
-          </View>
-
-          <Text style={styles.title}>{SLIDE_1_CONTENT.title}</Text>
-          <Text style={styles.description}>{SLIDE_1_CONTENT.description}</Text>
-
-          {/* Navigation row */}
-          <View style={styles.navRow}>
-            <DotIndicator total={3} current={0} variant="white" />
-            <Pressable style={styles.nextBtn} onPress={goNext}>
-              <LinearGradient
-                colors={['#1E293B', '#0F172A']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.nextBtnGradient}
-              >
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={styles.nextBtnText}>Tiếp tục</Text>
-                  <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-                </View>
-              </LinearGradient>
+        <ScrollView contentContainerStyle={styles.slideScroll} showsVerticalScrollIndicator={false}>
+          {/* Top bar */}
+          <View style={styles.topBar}>
+            <WegoLogo variant="white" size="md" />
+            <Pressable onPress={goSkip} style={styles.skipBtn}>
+              <Text style={styles.skipText}>Bỏ qua</Text>
             </Pressable>
           </View>
-        </View>
+
+          {/* Bottom content */}
+          <View style={styles.content}>
+            {/* AI Power badge */}
+            <View style={styles.badge}>
+              <View style={styles.badgeContainer}>
+                <Ionicons
+                  name="sparkles"
+                  size={12}
+                  color={themeColor('#FFFFFF')}
+                  style={{ marginRight: 4 }}
+                />
+                <Text style={styles.badgeText}>AI POWER</Text>
+              </View>
+            </View>
+
+            <Text style={styles.title}>{SLIDE_1_CONTENT.title}</Text>
+            <Text style={styles.description}>{SLIDE_1_CONTENT.description}</Text>
+
+            {/* Navigation row */}
+            <View style={styles.navRow}>
+              <DotIndicator total={3} current={0} variant="white" />
+              <Pressable style={styles.nextBtn} onPress={goNext}>
+                <LinearGradient
+                  colors={['#1E293B', '#0F172A']}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={styles.nextBtnGradient}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={styles.nextBtnText}>Tiếp tục</Text>
+                    <Ionicons name="arrow-forward" size={16} color={themeColor('#FFFFFF')} />
+                  </View>
+                </LinearGradient>
+              </Pressable>
+            </View>
+          </View>
+        </ScrollView>
       </SafeAreaView>
     </ImageBackground>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
+  slideScroll: { flexGrow: 1, justifyContent: 'space-between', gap: 24 },
   bg: {
     flex: 1,
   },
