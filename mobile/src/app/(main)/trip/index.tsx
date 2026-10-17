@@ -275,8 +275,22 @@ export default function TripScreen() {
           comp.includes('couple')
         ) {
           setSelectedCompanion('COUPLE');
-        } else if (comp.includes('gia đình') || comp.includes('con') || comp.includes('family')) {
-          setSelectedCompanion('FAMILY');
+        } else if (
+          comp.includes('già') ||
+          comp.includes('lớn tuổi') ||
+          comp.includes('cao tuổi') ||
+          comp.includes('elderly')
+        ) {
+          setSelectedCompanion('FAMILY_WITH_ELDERLY');
+        } else if (
+          comp.includes('trẻ') ||
+          comp.includes('con') ||
+          comp.includes('kids') ||
+          comp.includes('nhỏ')
+        ) {
+          setSelectedCompanion('FAMILY_WITH_KIDS');
+        } else if (comp.includes('gia đình') || comp.includes('family')) {
+          setSelectedCompanion('FAMILY_WITH_KIDS');
         } else if (
           comp.includes('bạn') ||
           comp.includes('nhóm') ||
@@ -700,8 +714,10 @@ export default function TripScreen() {
       const companionMap: Record<string, string> = {
         SOLO: 'Đi một mình',
         COUPLE: 'Cặp đôi',
-        FAMILY: 'Gia đình',
         FRIENDS: 'Bạn bè',
+        FAMILY_WITH_KIDS: 'Gia đình có trẻ nhỏ',
+        FAMILY_WITH_ELDERLY: 'Gia đình có người cao tuổi',
+        FAMILY: 'Gia đình',
       };
       const companion = companionMap[selectedCompanion] || selectedCompanion || 'Cặp đôi';
 
@@ -720,7 +736,7 @@ export default function TripScreen() {
         startDate: startDateStr,
         numberOfPeople: peopleCount,
         budget: safeBudget * 1000000,
-        travelCompanion: companion,
+        travelCompanion: selectedCompanion,
         transportations: selectedTransports.length > 0 ? selectedTransports : undefined,
         arrivalTime: arrivalTime.trim() || undefined,
         returnDepartureTime: returnDepartureTime.trim() || undefined,
@@ -1164,12 +1180,12 @@ export default function TripScreen() {
           {/* Basic Info Form */}
           <View style={styles.section}>
             <View style={styles.formGroup}>
-              <Text style={styles.label}>Điểm đến hoặc Tên chuyến đi</Text>
+              <Text style={styles.label}>Điểm đến (Tỉnh / Thành phố)</Text>
               <TextInput
                 style={styles.input}
                 value={tripName}
                 onChangeText={setTripName}
-                placeholder="Ví dụ: Đà Lạt, Phú Quốc, Hạ Long..."
+                placeholder="Ví dụ: Đà Lạt, Phú Quốc, Đà Nẵng, Hà Nội..."
                 placeholderTextColor={Colors.blue200}
               />
             </View>
@@ -1438,7 +1454,12 @@ export default function TripScreen() {
 
           {/* 2b. Phương tiện di chuyển */}
           <View style={styles.cardSection}>
-            <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
+            <View style={{ marginBottom: Spacing.xs }}>
+              <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
+              <Text style={styles.cardSectionSubtitle}>
+                Có thể chọn nhiều (VD: Máy bay đến nơi + Xe máy đi lại)
+              </Text>
+            </View>
             <View style={styles.stylesWrap}>
               {TRANSPORTATION_OPTIONS.map((item) => {
                 const selected = selectedTransports.includes(item.id);
@@ -1564,7 +1585,36 @@ export default function TripScreen() {
           {/* 3. Ngân sách dự kiến */}
           <View style={styles.cardSection}>
             <View style={styles.budgetHeader}>
-              <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
+              <View>
+                <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
+                {(() => {
+                  const perPersonPerDay = Math.round(
+                    (safeBudget * 1000000) / (numberOfDays * peopleCount),
+                  );
+                  const perPersonText =
+                    perPersonPerDay >= 1000000
+                      ? `${(perPersonPerDay / 1000000).toFixed(1)}tr`
+                      : `${Math.round(perPersonPerDay / 1000)}k`;
+                  const tierLabel =
+                    perPersonPerDay < 600000
+                      ? 'Tiết kiệm'
+                      : perPersonPerDay <= 1500000
+                        ? 'Tiêu chuẩn'
+                        : 'Cao cấp';
+                  return (
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        color: '#0066CC',
+                        fontWeight: '600',
+                        marginTop: 2,
+                      }}
+                    >
+                      ~{perPersonText}/người/ngày • {tierLabel}
+                    </Text>
+                  );
+                })()}
+              </View>
               <Text style={styles.budgetValue}>{safeBudget}tr VNĐ</Text>
             </View>
 
