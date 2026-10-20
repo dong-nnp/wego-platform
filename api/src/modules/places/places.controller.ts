@@ -39,6 +39,7 @@ import { GetExperiencesQueryDto } from './dto/experience.dto';
 import { ExperienceService } from './experience.service';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
+import { OptionalJwtAuthGuard } from '../../common/guards/optional-jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -207,10 +208,15 @@ export class PlacesController {
 
   // GET /places/:googlePlaceId
   @Get(':googlePlaceId')
+  @UseGuards(OptionalJwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Chi tiết địa điểm + ảnh + review summary' })
   @ApiParam({ name: 'googlePlaceId', example: 'ChIJlclXM5WrNTERDqL5tGu_ugE' })
-  getDetail(@Param('googlePlaceId') googlePlaceId: string) {
-    return this.placesService.getByGooglePlaceId(googlePlaceId);
+  getDetail(
+    @Param('googlePlaceId') googlePlaceId: string,
+    @CurrentUser() user?: AuthenticatedUser,
+  ) {
+    return this.placesService.getByGooglePlaceId(googlePlaceId, user?.id);
   }
 
   // GET /places/:googlePlaceId/photos

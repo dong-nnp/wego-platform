@@ -310,10 +310,34 @@ export class GroqService {
         );
       }
 
+      // Phát hiện output bị cắt: finish_reason='length' nghĩa là model
+      // dừng vì hết maxTokens, không phải vì viết xong
+      if (choice.finish_reason === 'length' && opts.jsonMode) {
+        if (attempt <= this.MAX_RETRIES) {
+          const increasedTokens = Math.min(Math.round(opts.maxTokens * 1.5), 32768);
+          this.logger.warn(
+            `Groq output bị cắt (finish_reason=length, completion_tokens=${res.data.usage?.completion_tokens}, maxTokens=${opts.maxTokens}). Retry lần ${attempt}/${this.MAX_RETRIES} với maxTokens=${increasedTokens}...`,
+          );
+          await this.sleep(500);
+          return this.callWithRetry(
+            messages,
+            { ...opts, maxTokens: increasedTokens },
+            attempt + 1,
+          );
+        }
+        // Hết lượt retry: TUYỆT ĐỐI KHÔNG trả về choice.message.content bị cắt cụt
+        this.logger.error(
+          `Groq output bị cắt (finish_reason=length) và đã hết ${this.MAX_RETRIES} lần retry (maxTokens=${opts.maxTokens}).`,
+        );
+        throw new ServiceUnavailableException(
+          `AI không thể hoàn thành toàn bộ nội dung do vượt giới hạn độ dài (${opts.maxTokens} tokens). Vui lòng thử lại hoặc giảm bớt yêu cầu.`,
+        );
+      }
+
       const cachedTokens = res.data.usage?.prompt_tokens_details?.cached_tokens ?? 0;
       const cachedInfo = cachedTokens > 0 ? ` (cached: ${cachedTokens} tokens)` : '';
       this.logger.debug(
-        `Groq [${opts.model}] ${res.data.usage.total_tokens} tokens${cachedInfo} | ${responseTimeMs}ms | temp=${opts.temperature}`,
+        `Groq [${opts.model}] ${res.data.usage.total_tokens} tokens (completion=${res.data.usage.completion_tokens})${cachedInfo} | ${responseTimeMs}ms | temp=${opts.temperature} | finish=${choice.finish_reason}`,
       );
 
       return {
@@ -327,6 +351,27 @@ export class GroqService {
     }
   }
 
+  private parseRetryAfter(headerValue?: string | number): number | null {
+    if (headerValue === undefined || headerValue === null) return null;
+    const str = String(headerValue).trim();
+    if (!str) return null;
+
+    // 1. Thử parse delay-seconds (ví dụ: "30" hoặc "30.5")
+    const seconds = Number.parseFloat(str);
+    if (!Number.isNaN(seconds) && Number.isFinite(seconds) && seconds >= 0) {
+      return seconds;
+    }
+
+    // 2. Thử parse HTTP-date (ví dụ: "Wed, 21 Oct 2026 07:28:00 GMT")
+    const dateMs = Date.parse(str);
+    if (!Number.isNaN(dateMs)) {
+      const diffSec = (dateMs - Date.now()) / 1000;
+      return diffSec > 0 ? diffSec : 0;
+    }
+
+    return null;
+  }
+
   private async handleError(
     error: unknown,
     messages: ChatMessage[],
@@ -337,16 +382,36 @@ export class GroqService {
       throw error;
     }
 
-    const axiosErr = error as AxiosError<{ error?: { message?: string } }>;
+    const axiosErr = error as AxiosError<{
+      error?: { message?: string; code?: string; failed_generation?: string };
+      failed_generation?: string;
+    }>;
     const status = axiosErr.response?.status;
     const errMsg = axiosErr.response?.data?.error?.message ?? axiosErr.message;
 
     if (status === 429 && attempt <= this.MAX_RETRIES) {
       const retryAfterHeader = axiosErr.response?.headers?.['retry-after'];
-      const waitSec = retryAfterHeader ? parseInt(retryAfterHeader, 10) : Math.pow(2, attempt);
+      const parsedRetryAfter = this.parseRetryAfter(retryAfterHeader);
+
+      const MAX_WAIT_BEFORE_GIVING_UP_SEC = 20;
+      if (parsedRetryAfter !== null && parsedRetryAfter > MAX_WAIT_BEFORE_GIVING_UP_SEC) {
+        this.logger.error(
+          `Groq rate limit (429): Server yêu cầu chờ ${parsedRetryAfter}s, vượt mức tối đa ${MAX_WAIT_BEFORE_GIVING_UP_SEC}s. Hủy retry để tránh treo client.`,
+        );
+        throw new ServiceUnavailableException(
+          `Hệ thống AI đang quá tải (Rate limit). Vui lòng thử lại sau ${Math.ceil(parsedRetryAfter)} giây.`,
+        );
+      }
+
+      const baseWait =
+        parsedRetryAfter !== null && parsedRetryAfter > 0
+          ? parsedRetryAfter
+          : Math.pow(2, attempt + 1);
+      const jitter = Math.random() * 2;
+      const waitSec = Math.min(baseWait + jitter, MAX_WAIT_BEFORE_GIVING_UP_SEC);
 
       this.logger.warn(
-        `Groq rate limit (429). Retry ${attempt}/${this.MAX_RETRIES} sau ${waitSec}s...`,
+        `Groq rate limit (429). Retry ${attempt}/${this.MAX_RETRIES} sau ${waitSec.toFixed(1)}s (retryAfter=${retryAfterHeader ?? 'none'})...`,
       );
 
       await this.sleep(waitSec * 1000);
@@ -354,8 +419,13 @@ export class GroqService {
     }
 
     // Xử lý riêng lỗi json_validate_failed của Groq:
-    // Thử lại ở chế độ Text (jsonMode: false) để vượt qua validator nội bộ của Groq và parse bằng Regex
-    const errCode = (axiosErr.response?.data?.error as any)?.code;
+    // Phân biệt output bị cắt (truncation) vs JSON sai cấu trúc (malformed)
+    const errorData = axiosErr.response?.data?.error;
+    const errCode = errorData?.code ?? (axiosErr.response?.data as any)?.code;
+    const failedGeneration =
+      errorData?.failed_generation ??
+      axiosErr.response?.data?.failed_generation;
+
     if (
       (errCode === 'json_validate_failed' ||
         errMsg.includes('json_validate_failed') ||
@@ -363,8 +433,21 @@ export class GroqService {
       opts.jsonMode &&
       attempt <= this.MAX_RETRIES
     ) {
+      // Phát hiện truncation: failed_generation không kết thúc bằng '}' hoặc errMsg chứa từ khóa cắt cụt
+      const isFailedGenStr = typeof failedGeneration === 'string' && failedGeneration.trim().length > 0;
+      const looksLikeTruncation =
+        (isFailedGenStr && !failedGeneration.trimEnd().endsWith('}')) ||
+        (typeof errMsg === 'string' &&
+          (errMsg.includes('incomplete') ||
+            errMsg.includes('unterminated') ||
+            errMsg.includes('unexpected end of JSON')));
+
+      const retryMaxTokens = looksLikeTruncation
+        ? Math.min(Math.round(opts.maxTokens * 1.5), 32768)
+        : opts.maxTokens;
+
       this.logger.warn(
-        `Groq json_validate_failed (400). Thử lại ở chế độ Text Fallback (attempt ${attempt}/${this.MAX_RETRIES})...`,
+        `Groq json_validate_failed (400). truncation=${looksLikeTruncation}, maxTokens=${opts.maxTokens}→${retryMaxTokens}. Text Fallback (attempt ${attempt}/${this.MAX_RETRIES})...`,
       );
       await this.sleep(800 * attempt);
       return this.callWithRetry(
@@ -373,7 +456,7 @@ export class GroqService {
           ...opts,
           jsonMode: false,
           temperature: Math.max(0.1, opts.temperature - 0.2),
-          maxTokens: Math.max(opts.maxTokens, 8192),
+          maxTokens: retryMaxTokens,
         },
         attempt + 1,
       );
@@ -394,21 +477,53 @@ export class GroqService {
   }
 
   public parseJsonResponse(content: string): Record<string, unknown> {
-    try {
-      return JSON.parse(content) as Record<string, unknown>;
-    } catch {
-      const match = content.match(/ + '`' + (?:json)?\s*([\s\S]*?) + '`' + /);
-      if (match?.[1]) {
-        try {
-          return JSON.parse(match[1].trim()) as Record<string, unknown>;
-        } catch {
-          // fall through
-        }
-      }
-
-      this.logger.error('Groq trả về JSON không hợp lệ', { content });
-      throw new ServiceUnavailableException('AI trả về dữ liệu không hợp lệ. Vui lòng thử lại.');
+    if (!content || typeof content !== 'string') {
+      throw new ServiceUnavailableException('AI không trả về nội dung.');
     }
+
+    // 1. Thử parse trực tiếp JSON string
+    try {
+      const parsed = JSON.parse(content);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Tiếp tục các bước trích xuất fallback bên dưới
+    }
+
+    // 2. Thử trích xuất từ Markdown code block
+    const codeBlockMatch = content.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (codeBlockMatch?.[1]) {
+      try {
+        const parsed = JSON.parse(codeBlockMatch[1].trim());
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Tiếp tục thử heuristic bên dưới
+      }
+    }
+
+    // 3. Fallback: Tìm cặp ngoặc nhọn ngoài cùng { ... }
+    const firstBrace = content.indexOf('{');
+    const lastBrace = content.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        const potentialJson = content.slice(firstBrace, lastBrace + 1);
+        const parsed = JSON.parse(potentialJson);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Không parse được
+      }
+    }
+
+    this.logger.error('Groq trả về dữ liệu không thể parse thành JSON object', {
+      contentLength: content.length,
+      sample: content.slice(0, 300),
+    });
+    throw new ServiceUnavailableException('AI trả về dữ liệu không hợp lệ. Vui lòng thử lại.');
   }
 
   private sleep(ms: number): Promise<void> {

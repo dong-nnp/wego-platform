@@ -11,6 +11,7 @@ import { usersApi } from '@/features/profile/api/users.api';
 import type { TripPackage } from '@/lib/types/api.types';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { toast } from '@/components/ui/Toast';
+import { PricingPackageListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 
 const FALLBACK_PACKAGES: TripPackage[] = [
   {
@@ -72,12 +73,15 @@ export default function PricingScreen() {
 
         if (pkgs.status === 'fulfilled' && Array.isArray(pkgs.value) && pkgs.value.length > 0) {
           setPackages(pkgs.value);
+        } else {
+          setPackages(FALLBACK_PACKAGES);
         }
         if (profile.status === 'fulfilled' && profile.value) {
           updateUserRef.current({ remainingTrips: profile.value.remainingTrips });
         }
       } catch (e) {
         console.warn('Failed to load packages:', e);
+        setPackages(FALLBACK_PACKAGES);
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -104,7 +108,7 @@ export default function PricingScreen() {
       }
 
       router.push({
-        pathname: '/payment-checkout',
+        pathname: '/payment-checkout' as any,
         params: { paymentId: String(res.id) },
       });
     } catch (err: unknown) {
@@ -168,10 +172,7 @@ export default function PricingScreen() {
         </View>
 
         {loading && packages.length === 0 ? (
-          <View style={styles.loaderWrap}>
-            <ActivityIndicator size="large" color={themeColor(Colors.blue500)} />
-            <Text style={styles.loaderText}>Đang tải danh sách gói...</Text>
-          </View>
+          <PricingPackageListSkeleton count={3} />
         ) : (
           /* Package Cards */
           <View style={styles.cardsWrap}>

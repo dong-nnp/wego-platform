@@ -66,10 +66,32 @@ export class SafeImageFileInterceptor implements NestInterceptor {
   }
 }
 
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+
+const tempMediaDir = path.join(os.tmpdir(), 'wego-media-uploads');
+if (!fs.existsSync(tempMediaDir)) {
+  try {
+    fs.mkdirSync(tempMediaDir, { recursive: true });
+  } catch {}
+}
+
+const mediaDiskStorage = multer.diskStorage({
+  destination: (_request, _file, callback) => {
+    callback(null, tempMediaDir);
+  },
+  filename: (_request, file, callback) => {
+    const ext = path.extname(file.originalname);
+    const uniqueName = `upload-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
+    callback(null, uniqueName);
+  },
+});
+
 @Injectable()
 export class SafeMediaFileInterceptor implements NestInterceptor {
   private readonly receiveFile = multer({
-    storage: multer.memoryStorage(),
+    storage: mediaDiskStorage,
     limits: { fileSize: MAX_MEDIA_BYTES, files: 1, fields: 10 },
     fileFilter: (_request, file, callback) => {
       const ext = file.originalname.split('.').pop()?.toLowerCase();

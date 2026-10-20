@@ -509,9 +509,100 @@ export function SearchPlacesSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
+/**
+ * Skeleton mô phỏng 1 thẻ gói chuyến đi AI (Pricing Package Card)
+ */
+export function PricingPackageCardSkeleton({ isPopular = false }: { isPopular?: boolean }) {
+  const styles = useAppStyles(baseStyles);
+
+  return (
+    <View style={[styles.pricingCardSkeleton, isPopular && styles.pricingCardPopularSkeleton]}>
+      {isPopular && (
+        <View style={styles.pricingTagSkeleton}>
+          <SkeletonBox width={180} height={13} borderRadius={4} />
+        </View>
+      )}
+      <View style={styles.pricingCardBodySkeleton}>
+        {/* Header: Name + Badge (Left), Price (Right) */}
+        <View style={styles.rowBetween}>
+          <View style={{ gap: 6 }}>
+            <SkeletonBox width={150} height={20} borderRadius={6} />
+            <SkeletonBox width={110} height={20} borderRadius={10} />
+          </View>
+          <View style={{ alignItems: 'flex-end', gap: 4 }}>
+            <SkeletonBox width={85} height={22} borderRadius={6} />
+            <SkeletonBox width={65} height={14} borderRadius={4} />
+          </View>
+        </View>
+
+        {/* Short Description */}
+        <SkeletonBox width="90%" height={14} borderRadius={4} style={{ marginVertical: 4 }} />
+
+        {/* Feature List (3 items) */}
+        <View style={{ gap: 8, marginVertical: 6 }}>
+          {[1, 2, 3].map((item) => (
+            <View key={item} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <SkeletonBox width={16} height={16} borderRadius={8} />
+              <SkeletonBox
+                width={item === 1 ? 210 : item === 2 ? 180 : 160}
+                height={14}
+                borderRadius={4}
+              />
+            </View>
+          ))}
+        </View>
+
+        {/* Buy Button */}
+        <SkeletonBox
+          width="100%"
+          height={44}
+          borderRadius={BorderRadius.md}
+          style={{ marginTop: 4 }}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Skeleton danh sách các gói cước AI (3 thẻ)
+ */
+export function PricingPackageListSkeleton({ count = 3 }: { count?: number }) {
+  return (
+    <View style={{ gap: Spacing.md }}>
+      {Array.from({ length: count }).map((_, index) => (
+        <PricingPackageCardSkeleton key={index} isPopular={index === 1} />
+      ))}
+    </View>
+  );
+}
+
 const baseStyles = StyleSheet.create({
   box: {
     backgroundColor: '#CBD5E1',
+  },
+  pricingCardSkeleton: {
+    backgroundColor: Colors.white,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: '#DCE7F4',
+    overflow: 'hidden',
+    ...Shadow.card,
+  },
+  pricingCardPopularSkeleton: {
+    borderColor: '#93C5FD',
+    borderWidth: 1.5,
+  },
+  pricingTagSkeleton: {
+    backgroundColor: '#EFF6FF',
+    paddingVertical: 6,
+    paddingHorizontal: Spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pricingCardBodySkeleton: {
+    padding: Spacing.md,
+    gap: Spacing.sm,
   },
   tripCardSkeleton: {
     backgroundColor: Colors.white,

@@ -327,7 +327,7 @@ export function parsePriorities(interests?: string[]): ParsedPriorities {
 
 // ─── Prompt B — Generate Trip Itinerary ──────────────────────────────────────
 
-function buildGenerateTripPrompt(
+export function buildGenerateTripPrompt(
   dto: GenerateTripDto,
   selectedPlaces?: Array<{
     id?: number;
@@ -488,17 +488,15 @@ CẤU TRÚC JSON BẮT BUỘC:
       "title": "Ngày 1: [Chủ đề ngày]",
       "places": [
         {
-          "orderIndex": 0,
           "itemType": "PLACE",
           "locationMode": "LINKED",
           "placeCacheId": 101,
           "activityTitle": null,
           "aiPlaceName": "Tên địa điểm từ danh sách ứng viên",
-          "aiDescription": "Mô tả ngắn 1-2 câu",
+          "aiDescription": "Ghi chú cực ngắn ≤10 từ (VD: 'Ăn sáng đặc sản bún bò', 'Ngắm hoàng hôn', 'Tour bao gồm ăn trưa')",
           "arrivalTime": "08:00",
           "duration": 90,
-          "estimatedCost": 150000,
-          "transportation": "Phương tiện di chuyển đến đây"
+          "transportation": "WALK | CAR | MOTORBIKE | BUS"
         }
       ]
     }
@@ -546,11 +544,14 @@ QUY TẮC BẮT BUỘC VỀ THỜI GIAN & LỊCH TRÌNH:
    - Gom các địa điểm CÙNG KHU VỰC ĐỊA LÝ vào cùng 1 ngày/buổi. TUYỆT ĐỐI KHÔNG chạy qua chạy lại giữa các khu vực quá xa trong cùng một buổi.
    - Mỗi bữa ăn: 60-90 phút. Điểm tham quan/vui chơi lớn (VinWonders, Bà Nà Hills, Safari): 180-240 phút. Điểm tham quan nhẹ/ngắm cảnh: 60-90 phút.
    - Ước tính thời gian di chuyển: Giữa các điểm gần nhau: 15-20 phút. Giữa các cụm xa hơn: 30-45 phút.
-   - arrivalTime của điểm sau = arrivalTime trước + duration trước + thời gian di chuyển ước tính. Các arrivalTime trong ngày PHẢI tăng dần liên tục theo orderIndex.
+   - arrivalTime của điểm sau = arrivalTime trước + duration trước + thời gian di chuyển ước tính. Các arrivalTime trong ngày PHẢI tăng dần liên tục theo thứ tự các điểm trong mảng.
 3. QUY TẮC KHÔNG TRÙNG LẶP ĐỊA ĐIỂM:
    - Toàn bộ các địa điểm tham quan, vui chơi, ăn uống, quán cà phê CHỈ XUẤT HIỆN DUY NHẤT 1 LẦN trong suốt cả chuyến đi (ngoại trừ khách sạn lưu trú nghỉ đêm nếu có). Mọi ngày phải có trải nghiệm mới mẻ, phong phú và khác biệt.
 4. QUY TẮC CHI PHÍ & NGÂN SÁCH:
    - Phân bổ ngân sách tổng thể: Ăn uống ~40%, Tham quan ~30%, Di chuyển ~20%, Dự phòng ~10%.
+5. QUY TẮC PHƯƠNG TIỆN DI CHUYỂN (transportation):
+   - Điền đúng 1 trong các giá trị: "WALK", "CAR", "MOTORBIKE", hoặc "BUS".
+   - Chỉ chọn "WALK" khi 2 điểm liền kề nằm trong cùng khu vực và cách nhau dưới 1.5km. Với khoảng cách xa hơn hoặc di chuyển giữa các cụm, chọn "CAR", "MOTORBIKE" hoặc "BUS" phù hợp với phương tiện người dùng đã chọn.
 
 ${
   priorities.hasRelaxation
@@ -1100,14 +1101,18 @@ export class AiTripPlannerService {
       // 1. Gọi Groq
       timer.start('t_groq_generation');
       const prompt = buildGenerateTripPrompt(dto, selectedPlaces, groundedPlaces);
-      const raw = await this.groqService.jsonCompletion(prompt, 0.3);
+      // maxTokens động theo số ngày: tránh JSON bị cắt (json_validate_failed)
+      // khi form điền nhiều trường, output có thể vượt 8192 ngay cả trip ngắn
+      const tripDays = dto.numberOfDays ?? 3;
+      const tripMaxTokens = tripDays <= 3 ? 12288 : 16384;
+      const raw = await this.groqService.jsonCompletion(prompt, 0.3, tripMaxTokens);
       timer.end('t_groq_generation');
 
       const days = raw['days'] as Array<{
         dayNumber: number;
         title: string;
         places: Array<{
-          orderIndex: number;
+          orderIndex?: number;
           itemType?: 'PLACE' | 'ACTIVITY';
           locationMode?: 'LINKED' | 'STAY_AT_PREVIOUS' | 'UNSPECIFIED';
           placeCacheId?: number | null;
@@ -1122,10 +1127,35 @@ export class AiTripPlannerService {
       }>;
 
       if (!days || !Array.isArray(days) || days.length === 0) {
-        throw new Error('Groq trả về JSON không hợp lệ (thiếu days)');
+        throw new Error('Groq trả về JSON không hợp lệ: thiếu trường days hoặc mảng days rỗng');
       }
 
-      this.logger.log(`[generate] Trip #${tripId} — received ${days.length} days from AI`);
+      // Schema validation: kiểm tra từng ngày và đảm bảo có địa điểm/hoạt động
+      for (const d of days) {
+        if (!d || typeof d.dayNumber !== 'number' || !Array.isArray(d.places)) {
+          throw new Error(`Groq trả về JSON sai cấu trúc ngày: Day ${d?.dayNumber ?? 'unknown'}`);
+        }
+        const validPlacesCount = d.places.filter(
+          (p) => p && (p.aiPlaceName || p.activityTitle),
+        ).length;
+        if (validPlacesCount < 3) {
+          this.logger.warn(
+            `[generate] Trip #${tripId} — Day ${d.dayNumber} chỉ có ${validPlacesCount} địa điểm (ngưỡng khuyến nghị thông thường là 3-6 điểm/ngày)`,
+          );
+        }
+      }
+
+      const totalPlaces = days.reduce(
+        (sum, d) => sum + d.places.filter((p) => p && (p.aiPlaceName || p.activityTitle)).length,
+        0,
+      );
+      if (totalPlaces === 0) {
+        throw new Error('Groq trả về lịch trình rỗng: không có địa điểm hoặc hoạt động hợp lệ nào');
+      }
+
+      this.logger.log(
+        `[generate] Trip #${tripId} — received ${days.length} days (${totalPlaces} items) from AI`,
+      );
 
       // 2. Insert TripDay + TripPlace trong transaction
       await this.prisma.$transaction(
@@ -1176,8 +1206,17 @@ export class AiTripPlannerService {
           const isVegetarian = interestsLower.some(
             (i) => i.includes('chay') || i.includes('vegetarian') || i.includes('vegan'),
           );
-          const hasElderly = dto.travelCompanion === 'FAMILY_WITH_ELDERLY';
-          const hasKids = dto.travelCompanion === 'FAMILY_WITH_KIDS';
+          const tcUpper = (dto.travelCompanion || '').toUpperCase();
+          const hasElderly =
+            tcUpper === 'FAMILY_WITH_ELDERLY' ||
+            tcUpper.includes('NGƯỜI LỚN TUỔI') ||
+            tcUpper.includes('NGƯỜI CAO TUỔI') ||
+            tcUpper.includes('NGƯỜI GIÀ');
+          const hasKids =
+            tcUpper === 'FAMILY_WITH_KIDS' ||
+            tcUpper.includes('TRẺ NHỎ') ||
+            tcUpper.includes('TRẺ EM') ||
+            tcUpper.includes('CON NHỎ');
 
           const daysCount = dto.numberOfDays ?? 3;
           const peopleCount = dto.numberOfPeople ?? 2;
@@ -1499,9 +1538,18 @@ export class AiTripPlannerService {
                       : null,
                     duration: place.duration ?? (itemType === 'ACTIVITY' ? 60 : 90),
                     estimatedCost: finalEstimatedCost,
-                    transportation: place.transportation
-                      ? `${place.transportation} (ước tính ~${estTravelTime} phút)`
-                      : null,
+                    transportation: (() => {
+                      if (!place.transportation) return null;
+                      const transLabelMap: Record<string, string> = {
+                        WALK: 'Đi bộ',
+                        CAR: 'Ô tô / Taxi',
+                        MOTORBIKE: 'Xe máy',
+                        BUS: 'Xe buýt',
+                      };
+                      const rawTrans = place.transportation.trim();
+                      const transLabel = transLabelMap[rawTrans.toUpperCase()] || rawTrans;
+                      return `${transLabel} (ước tính ~${estTravelTime} phút)`;
+                    })(),
                     isVerified,
                   },
                 });
@@ -1609,11 +1657,31 @@ export class AiTripPlannerService {
             }
           }
 
-          // 3. Chuyển trip → DRAFT
-          await tx.trip.update({
-            where: { id: tripId },
+          // 3. Kiểm tra số lượng TripPlace thực tế đã insert vào DB
+          // (sau khi các bước verify/dedup/filter có thể bỏ qua tất cả place)
+          const actualInsertedPlaces = await tx.tripPlace.count({
+            where: { tripId },
+          });
+          if (actualInsertedPlaces === 0) {
+            throw new Error(
+              `Không có địa điểm nào được xác minh thành công cho lịch trình. ` +
+                `AI đề xuất ${totalPlaces} địa điểm nhưng tất cả đều bị loại sau khi kiểm tra xác thực.`,
+            );
+          }
+          this.logger.log(
+            `[generate] Trip #${tripId} — ${actualInsertedPlaces}/${totalPlaces} địa điểm AI đã được xác minh và lưu vào DB`,
+          );
+
+          // 4. Chuyển trip → DRAFT (Late-write guard nguyên tử)
+          const updateResult = await tx.trip.updateMany({
+            where: { id: tripId, status: 'GENERATING' },
             data: { status: 'DRAFT' },
           });
+          if (updateResult.count !== 1) {
+            throw new Error(
+              `Trip #${tripId} không còn ở trạng thái GENERATING (đã bị timeout hoặc cleanup). Rollback toàn bộ dữ liệu lịch trình.`,
+            );
+          }
           timer.end('t_db_save');
         },
         {
@@ -1628,45 +1696,86 @@ export class AiTripPlannerService {
       );
 
       // Log AI recommendation
-      await this.prisma.aIRecommendationLog.create({
-        data: {
-          userId: (await this.prisma.trip.findUnique({ where: { id: tripId } }))!.userId,
-          tripId,
-          action: 'GENERATE_TRIP',
-          prompt: JSON.stringify(dto),
-          response: JSON.stringify(raw),
-          success: true,
-        },
-      });
+      const tripRecord = await this.prisma.trip.findUnique({ where: { id: tripId } });
+      if (tripRecord) {
+        await this.prisma.aIRecommendationLog.create({
+          data: {
+            userId: tripRecord.userId,
+            tripId,
+            action: 'GENERATE_TRIP',
+            prompt: JSON.stringify(dto),
+            response: JSON.stringify(raw),
+            success: true,
+          },
+        });
+      }
     } catch (err: any) {
       this.logger.error(`[generate] Trip #${tripId} → GENERATION_FAILED: ${err.message}`);
+      await this.failAndRefundTrip(tripId, err.message, dto);
+    }
+  }
 
-      await this.prisma.trip.update({
+  /**
+   * Chuyển trạng thái Trip sang GENERATION_FAILED và hoàn trả credit một cách nguyên tử.
+   * Lấy userId trực tiếp từ database Trip record để đảm bảo hoàn đúng người.
+   * Chống double-refund: chỉ hoàn khi chính transaction này là bên chuyển từ GENERATING sang GENERATION_FAILED.
+   */
+  async failAndRefundTrip(
+    tripId: number,
+    errorMessage: string,
+    dto?: GenerateTripDto,
+    threshold?: Date,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      // 1. Lấy userId trực tiếp từ DB
+      const trip = await tx.trip.findUnique({
         where: { id: tripId },
+        select: { id: true, userId: true, status: true },
+      });
+
+      if (!trip) {
+        return false;
+      }
+
+      // 2. Chuyển trạng thái có điều kiện nguyên tử
+      const updateResult = await tx.trip.updateMany({
+        where: {
+          id: tripId,
+          status: 'GENERATING',
+          ...(threshold ? { updatedAt: { lt: threshold } } : {}),
+        },
         data: { status: 'GENERATION_FAILED' },
       });
 
-      // Refund credit
-      const trip = await this.prisma.trip.findUnique({ where: { id: tripId } });
-      if (trip) {
-        await this.prisma.user.update({
-          where: { id: trip.userId },
-          data: { remainingTrips: { increment: 1 } },
-        });
-        this.logger.log(`[generate] Refunded 1 credit to user #${trip.userId}`);
+      // Nếu không phải chính transaction này đổi status thành công (đã có bên khác đổi trước) -> không refund
+      if (updateResult.count !== 1) {
+        return false;
       }
 
-      // Log failure
-      await this.prisma.aIRecommendationLog.create({
-        data: {
-          userId: trip?.userId ?? 0,
-          tripId,
-          action: 'GENERATE_TRIP',
-          prompt: JSON.stringify(dto),
-          success: false,
-          errorMessage: err.message,
-        },
+      // 3. Hoàn 1 credit cho đúng chủ sở hữu từ DB
+      await tx.user.update({
+        where: { id: trip.userId },
+        data: { remainingTrips: { increment: 1 } },
       });
-    }
+
+      // 4. Log failure
+      if (dto) {
+        await tx.aIRecommendationLog.create({
+          data: {
+            userId: trip.userId,
+            tripId,
+            action: 'GENERATE_TRIP',
+            prompt: JSON.stringify(dto),
+            success: false,
+            errorMessage,
+          },
+        });
+      }
+
+      this.logger.log(
+        `[failAndRefundTrip] Trip #${tripId} → GENERATION_FAILED, hoàn 1 credit cho User #${trip.userId}`,
+      );
+      return true;
+    });
   }
 }

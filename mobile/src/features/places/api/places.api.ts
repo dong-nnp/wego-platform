@@ -69,6 +69,7 @@ export const placesApi = {
     );
     return {
       ...data,
+      isFavorited: Boolean(data?.isFavorited),
       rating: data.rating ?? data.googleRating ?? null,
       photos: (data.photos || []).map((p: any) => ({
         ...p,

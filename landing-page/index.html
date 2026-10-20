@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<meta name="description" content="WEGO - Khám phá địa điểm, lên kế hoạch chuyến đi với AI và lưu giữ trải nghiệm."/>
+<title>WEGO — Đi đâu cũng có kế hoạch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<noscript><style>.rv{opacity:1 !important;transform:none !important}</style></noscript>
+<style>
+:root{
+  --blue:#0b66e8; --blue-d:#0a52bd; --blue-soft:#e8f2ff;
+  --ink:#0f1e33; --muted:#5d7288; --faint:#8ba0b5;
+  --bg:#f3f8ff; --line:#e3ecf7; --card:#ffffff;
+  --orange:#ff8a1e; --orange-soft:#fff1e2; --teal:#00a894; --teal-soft:#ddf7f1; --purple-soft:#efe9ff;
+  --sh:0 10px 30px rgba(15,40,90,.07);
+  --sh-lg:0 40px 80px rgba(11,70,160,.22);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:'Be Vietnam Pro',system-ui,sans-serif;color:var(--ink);background:#fff;-webkit-font-smoothing:antialiased}
+a{text-decoration:none;color:inherit}
+img{display:block;max-width:100%}
+.wrap{max-width:1160px;margin:0 auto;padding:0 28px}
+
+/* ---------- header ---------- */
+.site-header{position:sticky;top:0;z-index:60;background:rgba(255,255,255,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.site-header .wrap{height:72px;display:flex;align-items:center;justify-content:space-between}
+.logo{font-size:29px;font-weight:800;letter-spacing:-1.5px;line-height:1;display:flex;align-items:baseline;gap:7px}
+.logo .lw{background:linear-gradient(135deg,#2f9bff,#0b66e8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.logo .lg{color:var(--ink)}
+.logo small{font-size:9.5px;font-weight:700;letter-spacing:2.5px;color:var(--faint)}
+.nav{display:flex;gap:34px;font-size:13.5px;font-weight:600;color:#43586e}
+.nav a{position:relative;padding:6px 0}
+.nav a:hover{color:var(--blue)}
+
+/* ---------- buttons / pills ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;background:var(--blue);color:#fff;
+  padding:16px 30px;border-radius:999px;font-weight:700;font-size:14.5px;border:none;cursor:pointer;
+  box-shadow:0 12px 26px rgba(11,102,232,.32);transition:transform .18s ease,box-shadow .18s ease,background .18s ease}
+.btn:hover{background:var(--blue-d);transform:translateY(-2px);box-shadow:0 16px 32px rgba(11,102,232,.38)}
+.btn.ghost{background:#fff;color:var(--blue);border:1.5px solid #c9dcf5;box-shadow:0 8px 20px rgba(15,40,90,.06)}
+.btn.ghost:hover{border-color:var(--blue);background:#f7fbff;box-shadow:0 12px 24px rgba(15,40,90,.08)}
+.btn.small{padding:12px 22px;font-size:13px}
+.btn.white{background:#fff;color:var(--blue-d);box-shadow:0 14px 30px rgba(0,40,110,.28)}
+.btn.white:hover{background:#f2f7ff}
+
+/* ---------- hero ---------- */
+.hero{position:relative;overflow:hidden;background:linear-gradient(180deg,#eef5ff 0%,#f7fbff 55%,#ffffff 100%)}
+.hero::before{content:"";position:absolute;width:640px;height:640px;right:-160px;top:-120px;border-radius:50%;
+  background:radial-gradient(circle,rgba(47,155,255,.16),transparent 65%)}
+.hero::after{content:"";position:absolute;width:480px;height:480px;left:-180px;bottom:-200px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,138,30,.10),transparent 65%)}
+.hero-grid{position:relative;z-index:1;display:grid;grid-template-columns:1.02fr .98fr;gap:40px;align-items:center;padding:72px 0 88px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;background:#e2f0ff;border:1px solid #cbe2fb;color:var(--blue);
+  border-radius:999px;padding:10px 18px;font-size:12.5px;font-weight:700}
+.hero h1{font-size:clamp(38px,4.6vw,62px);line-height:1.16;letter-spacing:-2.2px;margin:24px 0 18px;font-weight:800}
+.hero h1 em{font-style:normal;background:linear-gradient(120deg,#1f8bff,#0b66e8);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero .sub{font-size:15.5px;color:var(--muted);line-height:1.9;max-width:500px}
+.actions{display:flex;flex-wrap:wrap;gap:14px;margin-top:32px}
+.hero-tags{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+.hero-tags span{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:#43586e;
+  background:#fff;border:1px solid var(--line);border-radius:999px;padding:9px 15px;box-shadow:var(--sh)}
+.hero-tags .dot{width:7px;height:7px;border-radius:50%;background:var(--teal)}
+
+/* phone */
+.visual{position:relative;display:flex;justify-content:center;align-items:center;min-height:600px}
+.orb{position:absolute;width:440px;height:440px;border-radius:50%;background:radial-gradient(circle,#cfe6ff 0%,rgba(207,230,255,0) 68%)}
+.phone{position:relative;width:272px;border-radius:48px;background:#0e1c31;padding:11px;box-shadow:var(--sh-lg);z-index:2;transform:rotate(-6deg)}
+.phone .scr{border-radius:38px;overflow:hidden;aspect-ratio:421/848;background:#e6eef8}
+.phone .scr img{width:100%;height:100%;object-fit:cover;object-position:top center}
+.phone.back{position:absolute;width:240px;transform:rotate(8deg) translate(150px,-6px);z-index:1;opacity:.96}
+.chip-float{position:absolute;z-index:3;background:#fff;border-radius:999px;padding:13px 19px;font-size:13px;font-weight:700;
+  box-shadow:0 18px 38px rgba(13,60,120,.18);display:flex;align-items:center;gap:9px;white-space:nowrap;
+  animation:floaty 5.5s ease-in-out infinite}
+.chip-float .fi{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+.chip-float.a{top:96px;left:2%}
+.chip-float.b{bottom:96px;right:0;animation-delay:2.6s}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-11px)}}
+
+/* ---------- sections ---------- */
+.section{padding:100px 0}
+.section.alt{background:var(--bg)}
+.center{text-align:center}
+.kicker{font-size:12.5px;color:var(--blue);font-weight:800;letter-spacing:2.5px;text-transform:uppercase}
+.section h2{font-size:clamp(27px,3.1vw,40px);line-height:1.32;letter-spacing:-1.2px;margin:14px 0 14px;font-weight:800}
+.lead{font-size:14.5px;line-height:1.9;color:var(--muted);max-width:660px;margin:0 auto}
+
+/* features */
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:52px}
+.feature{background:var(--card);border:1px solid var(--line);padding:30px;border-radius:24px;box-shadow:var(--sh);
+  transition:transform .2s ease,box-shadow .2s ease}
+.feature:hover{transform:translateY(-6px);box-shadow:0 20px 44px rgba(15,40,90,.12)}
+.ico{width:54px;height:54px;border-radius:18px;display:grid;place-items:center}
+.ico svg{width:26px;height:26px}
+.feature h3{font-size:16.5px;margin:22px 0 10px;font-weight:700}
+.feature p{font-size:13px;line-height:1.85;color:var(--muted)}
+
+/* trending */
+.chips{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:30px 0 36px}
+.chip{font-size:13px;font-weight:600;border-radius:999px;padding:11px 20px;border:1.5px solid var(--line);background:#fff;color:#43586e}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip.teal{background:var(--teal);border-color:var(--teal);color:#fff}
+.dests{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.dest{background:#fff;border:1px solid var(--line);border-radius:26px;overflow:hidden;box-shadow:var(--sh);
+  transition:transform .2s ease,box-shadow .2s ease}
+.dest:hover{transform:translateY(-6px);box-shadow:0 22px 48px rgba(15,40,90,.13)}
+.dest .ph{position:relative;aspect-ratio:16/10;overflow:hidden;background:#dfe9f5}
+.dest .ph img{width:100%;height:100%;object-fit:cover;transition:transform .5s ease}
+.dest:hover .ph img{transform:scale(1.05)}
+.badge-hot{position:absolute;top:14px;left:14px;background:rgba(255,255,255,.96);border-radius:999px;padding:9px 15px;
+  font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:7px;box-shadow:0 8px 18px rgba(0,0,0,.14)}
+.dest .bd{padding:22px 24px 20px}
+.dest h3{font-size:17px;font-weight:700}
+.dest .loc{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted);margin:8px 0 10px}
+.dest .loc svg{width:14px;height:14px;flex-shrink:0}
+.dest p{font-size:12.5px;line-height:1.8;color:var(--muted)}
+.dest .ft{display:flex;align-items:center;justify-content:space-between;margin-top:16px;padding-top:15px;border-top:1px solid var(--line)}
+.dest .ft small{font-size:11.5px;color:var(--faint);font-weight:500}
+.dest .ft a{font-size:13px;font-weight:700;color:var(--blue)}
+
+/* showcase (AI) */
+.showcase{display:grid;grid-template-columns:.94fr 1.06fr;gap:70px;align-items:center}
+.shot-panel{position:relative;background:linear-gradient(145deg,#e3f1ff,#f4faff);border-radius:36px;min-height:560px;
+  display:flex;justify-content:center;align-items:center;overflow:hidden}
+.shot-panel::before{content:"";position:absolute;width:380px;height:380px;border-radius:50%;
+  background:radial-gradient(circle,rgba(47,155,255,.22),transparent 68%)}
+.shot-panel .phone{width:252px;transform:rotate(-4deg)}
+.points{margin:26px 0 30px;display:grid;gap:15px}
+.points li{list-style:none;display:flex;align-items:center;gap:13px;font-size:14px;color:#43586e;font-weight:500}
+.tick{width:24px;height:24px;border-radius:50%;background:var(--blue-soft);display:inline-grid;place-items:center;flex-shrink:0}
+.tick svg{width:13px;height:13px}
+
+/* screens gallery */
+.gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:26px;margin-top:54px}
+.g-card{text-align:center}
+.g-phone{width:100%;max-width:230px;margin:0 auto;border-radius:40px;background:#0e1c31;padding:9px;box-shadow:var(--sh-lg);
+  transition:transform .25s ease}
+.g-card:hover .g-phone{transform:translateY(-8px) rotate(-1.5deg)}
+.g-phone .scr{border-radius:32px;overflow:hidden;aspect-ratio:421/848;background:#e6eef8}
+.g-phone .scr img{width:100%;height:100%;object-fit:cover;object-position:top center}
+.g-card p{font-size:13.5px;font-weight:700;margin-top:18px}
+.g-card small{display:block;font-size:12px;color:var(--faint);font-weight:500;margin-top:5px}
+
+/* download */
+.download{position:relative;overflow:hidden;background:linear-gradient(115deg,#0f70e8 0%,#0a4fc0 60%,#083d94 100%);
+  border-radius:32px;padding:70px 64px;display:flex;align-items:center;justify-content:space-between;gap:40px;color:#fff}
+.download::before{content:"";position:absolute;width:520px;height:520px;right:-140px;top:-180px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.14),transparent 65%)}
+.download::after{content:"";position:absolute;width:340px;height:340px;left:-110px;bottom:-160px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,170,60,.20),transparent 65%)}
+.download h2{font-size:clamp(26px,3vw,37px);letter-spacing:-1px;margin-bottom:14px;position:relative;z-index:1}
+.download p{font-size:14px;line-height:1.9;color:#d8e9ff;max-width:560px;position:relative;z-index:1}
+.download .notice{font-size:11.5px;color:#bcd8f7;margin-top:16px;position:relative;z-index:1}
+.download .btn{position:relative;z-index:1;flex-shrink:0}
+
+/* footer */
+footer{padding:46px 0;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+footer .tag{font-size:12.5px;color:var(--faint);margin-top:8px}
+footer .copy{font-size:12px;color:var(--faint)}
+
+/* reveal */
+.rv{opacity:0;transform:translateY(26px);transition:opacity .7s ease,transform .7s ease}
+.rv.in{opacity:1;transform:none}
+
+/* responsive */
+@media(max-width:960px){
+  .hero-grid{grid-template-columns:1fr;padding:56px 0 70px}
+  .visual{min-height:520px}
+  .features{grid-template-columns:1fr 1fr}
+  .dests{grid-template-columns:1fr 1fr}
+  .dest:last-child{grid-column:1/-1;max-width:520px;margin:0 auto;width:100%}
+  .showcase{grid-template-columns:1fr;gap:44px}
+  .gallery{grid-template-columns:1fr 1fr;gap:34px}
+  .download{flex-direction:column;align-items:flex-start;padding:48px 36px}
+}
+@media(max-width:600px){
+  .wrap{padding:0 20px}
+  .nav{display:none}
+  .section{padding:70px 0}
+  .features{grid-template-columns:1fr}
+  .dests{grid-template-columns:1fr}
+  .dest:last-child{max-width:none}
+  .phone{width:236px}
+  .phone.back{width:200px;transform:rotate(8deg) translate(112px,-4px)}
+  .chip-float{font-size:11.5px;padding:10px 15px}
+  .chip-float.a{top:56px;left:0}
+  .chip-float.b{bottom:56px;right:0}
+  .visual{min-height:470px}
+  .shot-panel{min-height:480px}
+  .download{padding:40px 28px;border-radius:26px}
+  .hero h1{letter-spacing:-1.4px}
+}
+</style>
+</head>
+<body>
+
+<header class="site-header">
+  <div class="wrap">
+    <a class="logo" href="#" aria-label="WEGO"><span class="lw">we</span><span class="lg">go</span><small>TRAVEL SMARTER</small></a>
+    <nav class="nav">
+      <a href="#features">Tính năng</a>
+      <a href="#trending">Khám phá</a>
+      <a href="#experience">Trải nghiệm</a>
+      <a href="#screens">Ứng dụng</a>
+    </nav>
+    <a class="btn small" href="#download">Tải ứng dụng ↗</a>
+  </div>
+</header>
+
+<main>
+<!-- ================= HERO ================= -->
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div>
+      <div class="eyebrow">✦ Trợ lý du lịch AI dành cho bạn</div>
+      <h1>Chuyến đi tuyệt vời<br>bắt đầu cùng <em>WEGO.</em></h1>
+      <p class="sub">Không biết đi đâu, chơi gì hay lên lịch trình thế nào? WEGO giúp bạn khám phá địa điểm thú vị, lập kế hoạch cá nhân hóa bằng AI và tận hưởng mọi hành trình dễ dàng hơn.</p>
+      <div class="actions">
+        <a class="btn" href="#download">↓ Tải WEGO cho Android</a>
+        <a class="btn ghost" href="#features">Khám phá tính năng →</a>
+      </div>
+      <div class="hero-tags">
+        <span><i class="dot"></i>Khám phá địa điểm</span>
+        <span><i class="dot"></i>Lịch trình AI</span>
+        <span><i class="dot"></i>Chia sẻ trải nghiệm</span>
+      </div>
+    </div>
+    <div class="visual">
+      <div class="orb"></div>
+      <div class="phone back"><div class="scr"><img src="assets/screen-onboard.png" alt="Màn hình AI lên lịch trình WEGO"/></div></div>
+      <div class="phone"><div class="scr"><img src="assets/screen-home.png" alt="Màn hình khám phá WEGO"/></div></div>
+      <div class="chip-float a"><span class="fi" style="background:var(--orange-soft)"><svg width="16" height="16" viewBox="0 0 24 24" fill="#ff8a1e"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></span>Khám phá điểm đến</div>
+      <div class="chip-float b"><span class="fi" style="background:var(--blue-soft)"><svg width="16" height="16" viewBox="0 0 24 24" fill="#0b66e8"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5z"/></svg></span>AI đồng hành cùng bạn</div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= FEATURES ================= -->
+<section id="features" class="section">
+  <div class="wrap">
+    <div class="center rv">
+      <div class="kicker">WEGO có gì?</div>
+      <h2>Mọi thứ bạn cần cho một chuyến đi</h2>
+      <p class="lead">Từ lúc nảy ra ý tưởng cho đến khi chia sẻ những khoảnh khắc đáng nhớ, WEGO đồng hành trong từng bước.</p>
+    </div>
+    <div class="features">
+      <article class="feature rv">
+        <div class="ico" style="background:var(--blue-soft)"><svg viewBox="0 0 24 24" fill="#0b66e8"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></div>
+        <h3>Khám phá địa điểm</h3>
+        <p>Tìm địa điểm phù hợp sở thích, xem thông tin, hình ảnh và đánh giá trước khi quyết định.</p>
+      </article>
+      <article class="feature rv">
+        <div class="ico" style="background:var(--orange-soft)"><svg viewBox="0 0 24 24" fill="#ff8a1e"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg></div>
+        <h3>AI lên lịch trình</h3>
+        <p>Tạo kế hoạch theo điểm đến, thời gian, ngân sách và nhu cầu riêng của bạn.</p>
+      </article>
+      <article class="feature rv">
+        <div class="ico" style="background:var(--teal-soft)"><svg viewBox="0 0 24 24" fill="#00a894"><path d="M20 2H4a2 2 0 00-2 2v18l4-4h14a2 2 0 002-2V4a2 2 0 00-2-2zm-9 9H7V9h4v2zm6 0h-4V9h4v2z"/></svg></div>
+        <h3>Trò chuyện với AI</h3>
+        <p>Hỏi ý tưởng vui chơi, khám phá gợi ý và tìm cảm hứng cho hành trình tiếp theo.</p>
+      </article>
+      <article class="feature rv">
+        <div class="ico" style="background:var(--purple-soft)"><svg viewBox="0 0 24 24" fill="#7a5af8"><path d="M20.5 3l-.16.03L15 5.1 9 3 3.36 4.9c-.21.07-.36.25-.36.48V20.5c0 .28.22.5.5.5l.16-.03L9 18.9l6 2.1 5.64-1.9c.21-.07.36-.25.36-.48V3.5c0-.28-.22-.5-.5-.5zM15 19l-6-2.11V5l6 2.11V19z"/></svg></div>
+        <h3>Quản lý chuyến đi</h3>
+        <p>Theo dõi lịch trình và các điểm dừng trong chuyến đi một cách trực quan.</p>
+      </article>
+      <article class="feature rv">
+        <div class="ico" style="background:var(--blue-soft)"><svg viewBox="0 0 24 24" fill="#0b66e8"><path d="M16 11a3 3 0 10-3-3 3 3 0 003 3zm-8 0a3 3 0 10-3-3 3 3 0 003 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05A4.22 4.22 0 0117 16.5V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg></div>
+        <h3>Đi cùng bạn bè</h3>
+        <p>Mời thành viên tham gia chuyến đi, đề xuất địa điểm và quản lý chi phí chung.</p>
+      </article>
+      <article class="feature rv">
+        <div class="ico" style="background:#ffe9ec"><svg viewBox="0 0 24 24" fill="#f43f5e"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></div>
+        <h3>Cộng đồng du lịch</h3>
+        <p>Khám phá trải nghiệm của mọi người, lưu cảm hứng và chia sẻ hành trình của mình.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================= TRENDING ================= -->
+<section id="trending" class="section alt">
+  <div class="wrap">
+    <div class="center rv">
+      <div class="kicker">Xu hướng du lịch</div>
+      <h2>Điểm đến đang được quan tâm</h2>
+      <p class="lead">Gợi ý từ cộng đồng WEGO — những nơi mọi người đang tìm kiếm nhiều nhất tuần này.</p>
+    </div>
+    <div class="chips rv">
+      <span class="chip on">✦ Tất cả</span>
+      <span class="chip">Thiên nhiên</span>
+      <span class="chip">Biển đảo</span>
+      <span class="chip">Ẩm thực</span>
+    </div>
+    <div class="dests">
+      <article class="dest rv">
+        <div class="ph"><img src="assets/dest-mangden.jpg" alt="Thị trấn Măng Đen"/></div>
+        <div class="bd">
+          <h3>Thị trấn Măng Đen</h3>
+          <div class="loc"><svg viewBox="0 0 24 24" fill="#8ba0b5"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Huyện Kon Plông, Kon Tum</div>
+          <p>Mùa săn mây và hoa dã quỳ nở rộ thu hút đông đảo du khách trẻ đến trải nghiệm.</p>
+          <div class="ft"><small>Chưa có đánh giá WEGO</small><a href="#download">Khám phá →</a></div>
+        </div>
+      </article>
+      <article class="dest rv">
+        <div class="ph">
+          <img src="assets/dest-halong.jpg" alt="Vịnh Hạ Long"/>
+          <span class="badge-hot"><svg width="13" height="13" viewBox="0 0 24 24" fill="#ff8a1e"><path d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z"/></svg>Đang được quan tâm</span>
+        </div>
+        <div class="bd">
+          <h3>Vịnh Hạ Long</h3>
+          <div class="loc"><svg viewBox="0 0 24 24" fill="#8ba0b5"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Quảng Ninh</div>
+          <p>Kỳ quan thiên nhiên thế giới với hàng nghìn đảo đá vôi giữa làn nước xanh ngọc.</p>
+          <div class="ft"><small>Chưa có đánh giá WEGO</small><a href="#download">Khám phá →</a></div>
+        </div>
+      </article>
+      <article class="dest rv">
+        <div class="ph">
+          <img src="assets/dest-doiche.jpg" alt="Đồi chè Cầu Đất"/>
+          <span class="badge-hot"><svg width="13" height="13" viewBox="0 0 24 24" fill="#ff8a1e"><path d="M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z"/></svg>Đang được quan tâm</span>
+        </div>
+        <div class="bd">
+          <h3>Đồi chè Cầu Đất</h3>
+          <div class="loc"><svg viewBox="0 0 24 24" fill="#8ba0b5"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>Đà Lạt, Lâm Đồng</div>
+          <p>Những đồi chè xanh mướt trải dài — điểm săn mây lý tưởng mỗi sớm mai.</p>
+          <div class="ft"><small>Chưa có đánh giá WEGO</small><a href="#download">Khám phá →</a></div>
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ================= AI SHOWCASE ================= -->
+<section id="experience" class="section">
+  <div class="wrap showcase">
+    <div class="shot-panel rv">
+      <div class="phone"><div class="scr"><img src="assets/screen-trip.png" alt="Lịch trình AI trong chuyến đi Đà Nẵng"/></div></div>
+      <div class="chip-float b" style="right:6%"><span class="fi" style="background:var(--blue-soft)"><svg width="16" height="16" viewBox="0 0 24 24" fill="#0b66e8"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5z"/></svg></span>Lịch trình nhập từ AI</div>
+    </div>
+    <div class="rv">
+      <div class="kicker">Lên kế hoạch thông minh</div>
+      <h2>Để AI lo lịch trình.<br>Bạn chỉ việc tận hưởng.</h2>
+      <p class="lead" style="margin:0">Không còn mất hàng giờ tìm kiếm và sắp xếp từng địa điểm. WEGO biến ý tưởng thành hành trình phù hợp với bạn.</p>
+      <ul class="points">
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="#0b66e8"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>Gợi ý theo sở thích và ngân sách</li>
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="#0b66e8"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>Sắp xếp điểm đến theo lịch trình</li>
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="#0b66e8"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>Theo dõi chi phí dự kiến</li>
+        <li><span class="tick"><svg viewBox="0 0 24 24" fill="#0b66e8"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>Điều chỉnh kế hoạch linh hoạt</li>
+      </ul>
+      <a class="btn" href="#download">Trải nghiệm WEGO →</a>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SCREENS ================= -->
+<section id="screens" class="section alt">
+  <div class="wrap">
+    <div class="center rv">
+      <div class="kicker">Giao diện thực tế</div>
+      <h2>Một ứng dụng, nhiều trải nghiệm</h2>
+      <p class="lead">Ảnh chụp màn hình thực tế từ ứng dụng WEGO.</p>
+    </div>
+    <div class="gallery">
+      <div class="g-card rv">
+        <div class="g-phone"><div class="scr"><img src="assets/screen-home.png" alt="Màn hình khám phá"/></div></div>
+        <p>Khám phá địa điểm</p><small>Xu hướng &amp; trải nghiệm địa phương</small>
+      </div>
+      <div class="g-card rv">
+        <div class="g-phone"><div class="scr"><img src="assets/screen-onboard.png" alt="Màn hình AI lên lịch trình"/></div></div>
+        <p>Trợ lý AI</p><small>Lịch trình thông minh tối ưu</small>
+      </div>
+      <div class="g-card rv">
+        <div class="g-phone"><div class="scr"><img src="assets/screen-trip.png" alt="Màn hình quản lý chuyến đi"/></div></div>
+        <p>Quản lý chuyến đi</p><small>Timeline &amp; chi phí trực quan</small>
+      </div>
+      <div class="g-card rv">
+        <div class="g-phone"><div class="scr"><img src="assets/screen-splash.png" alt="Màn hình chào WEGO"/></div></div>
+        <p>Chào mừng bạn mới</p><small>Đi theo cách của bạn</small>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= DOWNLOAD ================= -->
+<section class="section" id="download" style="padding-top:24px">
+  <div class="wrap">
+    <div class="download rv">
+      <div>
+        <h2>Sẵn sàng khám phá cùng WEGO?</h2>
+        <p>Tải ứng dụng trên Android và bắt đầu lên kế hoạch cho chuyến đi tiếp theo của bạn.</p>
+        <div class="notice">Bản Android APK • Khi cài từ ngoài Google Play, thiết bị có thể yêu cầu cho phép cài đặt.</div>
+      </div>
+      <a class="btn white" id="apkLink" href="#download">↓ Tải ứng dụng Android</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;width:100%">
+    <div>
+      <a class="logo" href="#" style="font-size:24px"><span class="lw">we</span><span class="lg">go</span></a>
+      <div class="tag">Đi theo cách của bạn</div>
+    </div>
+    <span class="copy">© 2026 WEGO · Smart Travel &amp; Leisure Planning</span>
+  </div>
+</footer>
+
+<script>
+const APK_DOWNLOAD_URL='';
+(function(){
+  const el=document.getElementById('apkLink');
+  if(APK_DOWNLOAD_URL){el.href=APK_DOWNLOAD_URL;}
+  else{el.addEventListener('click',function(e){e.preventDefault();alert('Chưa cấu hình liên kết APK. Hãy thay APK_DOWNLOAD_URL trong file index.html bằng đường dẫn tải APK của bạn.');});}
+  // reveal on scroll
+  const rvEls=document.querySelectorAll('.rv');
+  if('IntersectionObserver' in window){
+    const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}}),{threshold:.12});
+    rvEls.forEach(elm=>io.observe(elm));
+  }else{rvEls.forEach(elm=>elm.classList.add('in'));}
+})();
+</script>
+</body>
+</html>

@@ -64,11 +64,21 @@ export default function PaymentCheckoutScreen() {
         }
       };
       void check();
+      let checkCount = 0;
+      const MAX_CHECK_COUNT = 24;
       const timer = setInterval(() => {
+        checkCount++;
+        if (checkCount > MAX_CHECK_COUNT) {
+          clearInterval(timer);
+          return;
+        }
         void check();
       }, 5000);
       const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') void check();
+        if (state === 'active') {
+          checkCount = 0;
+          void check();
+        }
       });
       return () => {
         active = false;

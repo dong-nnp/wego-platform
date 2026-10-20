@@ -69,6 +69,9 @@ export default function HomeScreen() {
   const [discoveryFailed, setDiscoveryFailed] = useState(false);
   const [experiencesFailed, setExperiencesFailed] = useState(false);
   const fetchingRef = useRef(false);
+  const fetchReqSeqRef = useRef(0);
+  const lastFetchTimeRef = useRef(0);
+  const lastFetchUserRef = useRef<number | undefined>(undefined);
   const error = [
     discoveryFailed ? 'điểm đến' : '',
     experiencesFailed ? 'trải nghiệm địa phương' : '',
@@ -83,9 +86,12 @@ export default function HomeScreen() {
       setDiscoveryFailed(false);
       try {
         const response = await getHomeRecommendations(Boolean(userId), category);
-        if (requestId === discoveryRequestRef.current) setDiscoveryPlaces(response.data);
+        if (requestId !== discoveryRequestRef.current) return false;
+        setDiscoveryPlaces(response.data);
+        return true;
       } catch {
         if (requestId === discoveryRequestRef.current) setDiscoveryFailed(true);
+        return false;
       } finally {
         if (requestId === discoveryRequestRef.current) setLoadingDiscovery(false);
       }
@@ -93,34 +99,58 @@ export default function HomeScreen() {
     [userId],
   );
 
-  const fetchData = useCallback(async () => {
-    if (fetchingRef.current) return;
-    fetchingRef.current = true;
-    setRefreshing(true);
-    try {
-      const [, expRes] = await Promise.allSettled([
-        fetchDiscovery(activeCategoryRef.current),
-        placesApi.getExperiences({ limit: 30 }),
-      ]);
+  const fetchData = useCallback(
+    async (isForceRefresh = false) => {
+      if (fetchingRef.current && !isForceRefresh) return;
+      fetchingRef.current = true;
+      const seq = ++fetchReqSeqRef.current;
+      setRefreshing(true);
+      try {
+        const [discoveryRes, expRes] = await Promise.allSettled([
+          fetchDiscovery(activeCategoryRef.current),
+          placesApi.getExperiences({ limit: 30 }),
+        ]);
 
-      setExperiencesFailed(expRes.status === 'rejected');
-      if (expRes.status === 'fulfilled') {
-        setExperiences(expRes.value.data || []);
-        setIsExperiencesStale(expRes.value.isStale || false);
+        if (seq !== fetchReqSeqRef.current) return;
+        setExperiencesFailed(expRes.status === 'rejected');
+        if (expRes.status === 'fulfilled') {
+          setExperiences(expRes.value.data || []);
+          setIsExperiencesStale(expRes.value.isStale || false);
+        }
+        if (
+          discoveryRes.status === 'fulfilled' &&
+          discoveryRes.value &&
+          expRes.status === 'fulfilled'
+        ) {
+          lastFetchTimeRef.current = Date.now();
+          lastFetchUserRef.current = userId;
+        } else {
+          lastFetchTimeRef.current = 0;
+        }
+      } finally {
+        if (seq === fetchReqSeqRef.current) {
+          fetchingRef.current = false;
+          setRefreshing(false);
+          setLoadingExp(false);
+          setLoading(false);
+        }
       }
-    } finally {
-      fetchingRef.current = false;
-      setRefreshing(false);
-      setLoadingExp(false);
-      setLoading(false);
-    }
-  }, [fetchDiscovery]);
+    },
+    [fetchDiscovery, userId],
+  );
 
   useFocusEffect(
     useCallback(() => {
-      fetchData();
-    }, [fetchData]),
+      const isFresh = Date.now() - lastFetchTimeRef.current < 15_000;
+      const userChanged = lastFetchUserRef.current !== userId;
+      if (!userChanged && lastFetchTimeRef.current > 0 && isFresh) return;
+      void fetchData(userChanged);
+    }, [fetchData, userId]),
   );
+
+  const onRefresh = useCallback(async () => {
+    await fetchData(true);
+  }, [fetchData]);
 
   const handleDiscoveryPress = (place: DiscoveryPlaceItem) => {
     if (place.placeType === 'REGION') {
@@ -256,7 +286,7 @@ export default function HomeScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={fetchData} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {/* Search Bar */}
         <View style={styles.searchSection}>
@@ -292,7 +322,7 @@ export default function HomeScreen() {
             </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={fetchData}
+              onPress={onRefresh}
               disabled={refreshing}
               style={styles.retryButton}
             >

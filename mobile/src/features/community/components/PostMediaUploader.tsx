@@ -49,6 +49,35 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
 
   const currentVideoCount = mediaItems.filter((m) => m.type === 'VIDEO').length;
 
+  // Hàng đợi upload tuần tự (concurrency = 1)
+  const uploadQueueRef = useRef<LocalMediaItem[]>([]);
+  const isProcessingQueueRef = useRef(false);
+
+  const processQueue = async () => {
+    if (isProcessingQueueRef.current) return;
+    isProcessingQueueRef.current = true;
+
+    try {
+      while (uploadQueueRef.current.length > 0) {
+        const nextItem = uploadQueueRef.current.shift();
+        if (!nextItem) continue;
+
+        // Nếu người dùng đã xoá item này trong lúc đang chờ ở queue thì bỏ qua
+        const exists = mediaItemsRef.current.some((m) => m.id === nextItem.id);
+        if (!exists) continue;
+
+        await uploadSingleItem(nextItem);
+      }
+    } finally {
+      isProcessingQueueRef.current = false;
+    }
+  };
+
+  const enqueueUploads = (items: LocalMediaItem[]) => {
+    uploadQueueRef.current.push(...items);
+    void processQueue();
+  };
+
   const uploadSingleItem = async (targetItem: LocalMediaItem) => {
     try {
       const fileInput = sanitizeMediaFileInput(
@@ -79,7 +108,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
       const msg = getFriendlyErrorMessage(err) || err?.message || 'Lỗi khi tải file lên máy chủ';
       toast.error(msg, 'Tải media thất bại');
 
-      // Cập nhật trạng thái lỗi để cho phép thử lại
+      // Cập nhật trạng thái lỗi để cho phép thử lại (không làm kẹt hàng đợi)
       onChangeMedia(
         mediaItemsRef.current.map((m) =>
           m.id === targetItem.id
@@ -159,10 +188,8 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
       mediaItemsRef.current = updatedList;
       onChangeMedia(updatedList);
 
-      // Bắt đầu upload ngầm từng file
-      for (const item of newItems) {
-        uploadSingleItem(item);
-      }
+      // Đưa các file mới vào hàng đợi upload tuần tự (concurrency = 1)
+      enqueueUploads(newItems);
     } catch (err: any) {
       toast.error(err?.message || 'Không thể chọn ảnh/video từ thư viện.', 'Lỗi chọn media');
     }
@@ -174,7 +201,8 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
     );
     mediaItemsRef.current = listWithUploading;
     onChangeMedia(listWithUploading);
-    uploadSingleItem(item);
+    // Đưa vào hàng đợi upload tuần tự thay vì bắn ngay lập tức
+    enqueueUploads([item]);
   };
 
   const handleShowError = (item: LocalMediaItem) => {
@@ -187,7 +215,10 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   };
 
   const handleRemove = (itemId: string) => {
+    // Xoá khỏi danh sách hiển thị
     onChangeMedia(mediaItemsRef.current.filter((m) => m.id !== itemId));
+    // Đồng thời xoá khỏi hàng đợi nếu chưa tới lượt upload
+    uploadQueueRef.current = uploadQueueRef.current.filter((m) => m.id !== itemId);
   };
 
   return (
