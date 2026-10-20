@@ -1,10 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiTripPlannerService } from './ai-trip-planner.service';
 
 @Injectable()
-export class AiCleanupService {
+export class AiCleanupService implements OnModuleInit {
   private readonly logger = new Logger(AiCleanupService.name);
 
   constructor(
@@ -12,9 +12,21 @@ export class AiCleanupService {
     private readonly aiTripPlannerService: AiTripPlannerService,
   ) {}
 
-  @Cron(CronExpression.EVERY_5_MINUTES)
+  async onModuleInit() {
+    this.logger.log(
+      'AiCleanupService khởi động — tự động kiểm tra và dọn dẹp các trip bị kẹt từ trước (phục hồi sau restart server)...',
+    );
+    try {
+      await this.cleanupStuckTrips();
+    } catch (err: any) {
+      this.logger.error('Lỗi khi chạy cleanupStuckTrips lúc onModuleInit:', err?.message);
+    }
+  }
+
+  @Cron('*/2 * * * *') // Chạy mỗi 2 phút
   async cleanupStuckTrips() {
-    const threshold = new Date(Date.now() - 3 * 60 * 1000); // 3 minutes ago
+    // Coi một trip là bị kẹt nếu đang GENERATING và không cập nhật trong hơn 5 phút (Groq + enrich places tối đa ~3-4 phút)
+    const threshold = new Date(Date.now() - 5 * 60 * 1000); // 5 minutes ago
 
     // Find stuck trips
     const stuckTrips = await this.prisma.trip.findMany({

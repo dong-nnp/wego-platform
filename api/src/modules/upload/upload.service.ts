@@ -1,6 +1,10 @@
+import * as fs from 'fs';
+import { Readable } from 'stream';
 import {
   BadGatewayException,
   BadRequestException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   Logger,
@@ -26,6 +30,10 @@ const PURPOSE_FOLDER: Record<UploadPurpose, string> = {
 export class UploadService {
   private readonly logger = new Logger(UploadService.name);
 
+  /** Giới hạn số lượng upload xử lý đồng thời trên server để tránh bão tài nguyên */
+  private static activeUploads = 0;
+  private static readonly MAX_CONCURRENT_UPLOADS = 5;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -50,86 +58,122 @@ export class UploadService {
       throw new BadRequestException('File đính kèm không được để trống');
     }
 
-    const isVideo = file.mimetype.startsWith('video/');
-    const isImage = file.mimetype.startsWith('image/');
-
-    if (!isImage && !isVideo) {
-      throw new BadRequestException('Chỉ chấp nhận file ảnh hoặc video');
+    if (UploadService.activeUploads >= UploadService.MAX_CONCURRENT_UPLOADS) {
+      if (file.path) {
+        fs.promises.unlink(file.path).catch(() => {});
+      }
+      throw new HttpException(
+        'Hệ thống đang xử lý nhiều lượt tải lên đồng thời. Vui lòng thử lại sau vài giây.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     }
 
-    if (isImage) {
-      if (!this.hasMatchingImageSignature(file.buffer, file.mimetype)) {
-        throw new BadRequestException('File không khớp với định dạng ảnh hợp lệ (JPEG, PNG, WebP)');
+    UploadService.activeUploads++;
+
+    try {
+      const isVideo = file.mimetype.startsWith('video/');
+      const isImage = file.mimetype.startsWith('image/');
+
+      if (!isImage && !isVideo) {
+        throw new BadRequestException('Chỉ chấp nhận file ảnh hoặc video');
       }
 
-      const uploaded = await this.uploadToCloudinary(file.buffer, purpose);
-      try {
-        await this.prisma.uploadAsset.create({
-          data: {
-            userId,
-            publicId: uploaded.public_id,
-            secureUrl: uploaded.secure_url,
-            purpose,
-            width: uploaded.width,
-            height: uploaded.height,
-            bytes: uploaded.bytes,
-            format: uploaded.format,
-          },
-        });
-      } catch (error) {
-        await this.destroyQuietly(uploaded.public_id, 'image');
-        throw error;
+      if (isImage) {
+        let headerBuf: Buffer;
+        if (file.buffer) {
+          headerBuf = file.buffer;
+        } else if (file.path) {
+          const fd = await fs.promises.open(file.path, 'r');
+          headerBuf = Buffer.alloc(16);
+          await fd.read(headerBuf, 0, 16, 0);
+          await fd.close();
+        } else {
+          throw new BadRequestException('Dữ liệu file không hợp lệ');
+        }
+
+        if (!this.hasMatchingImageSignature(headerBuf, file.mimetype)) {
+          throw new BadRequestException('File không khớp với định dạng ảnh hợp lệ (JPEG, PNG, WebP)');
+        }
+
+        const uploaded = await this.uploadToCloudinary(file, purpose);
+        try {
+          await this.prisma.uploadAsset.create({
+            data: {
+              userId,
+              publicId: uploaded.public_id,
+              secureUrl: uploaded.secure_url,
+              purpose,
+              width: uploaded.width,
+              height: uploaded.height,
+              bytes: uploaded.bytes,
+              format: uploaded.format,
+            },
+          });
+        } catch (error) {
+          await this.destroyQuietly(uploaded.public_id, 'image');
+          throw error;
+        }
+
+        return {
+          url: uploaded.secure_url,
+          publicId: uploaded.public_id,
+          mediaType: 'IMAGE',
+        };
+      } else {
+        // Xử lý Video (tối đa 50MB, thời lượng <= 60s)
+        const fileSize = file.size ?? file.buffer?.length ?? 0;
+        if (fileSize > 50 * 1024 * 1024) {
+          throw new BadRequestException('Video không được vượt quá 50 MB');
+        }
+
+        const uploaded = await this.uploadVideoToCloudinary(file, purpose);
+
+        // Kiểm tra thời lượng video (nếu Cloudinary trả về duration)
+        if (uploaded.duration && uploaded.duration > 65) {
+          await this.destroyQuietly(uploaded.public_id, 'video');
+          throw new BadRequestException('Thời lượng video không được vượt quá 60 giây');
+        }
+
+        const thumbnailUrl = uploaded.secure_url.replace(/\.[^/.]+$/, '.jpg');
+
+        try {
+          await this.prisma.uploadAsset.create({
+            data: {
+              userId,
+              publicId: uploaded.public_id,
+              secureUrl: uploaded.secure_url,
+              purpose,
+              width: uploaded.width,
+              height: uploaded.height,
+              bytes: uploaded.bytes,
+              format: uploaded.format,
+            },
+          });
+        } catch (error) {
+          await this.destroyQuietly(uploaded.public_id, 'video');
+          throw error;
+        }
+
+        return {
+          url: uploaded.secure_url,
+          publicId: uploaded.public_id,
+          mediaType: 'VIDEO',
+          thumbnailUrl,
+        };
       }
-
-      return {
-        url: uploaded.secure_url,
-        publicId: uploaded.public_id,
-        mediaType: 'IMAGE',
-      };
-    } else {
-      // Xử lý Video (tối đa 50MB, thời lượng <= 60s)
-      if (file.buffer.length > 50 * 1024 * 1024) {
-        throw new BadRequestException('Video không được vượt quá 50 MB');
+    } finally {
+      UploadService.activeUploads--;
+      // Luôn dọn dẹp file tạm trên đĩa sau khi hoàn thành hoặc có lỗi
+      if (file.path) {
+        fs.promises.unlink(file.path).catch(() => {});
       }
-
-      const uploaded = await this.uploadVideoToCloudinary(file.buffer, purpose);
-
-      // Kiểm tra thời lượng video (nếu Cloudinary trả về duration)
-      if (uploaded.duration && uploaded.duration > 65) {
-        await this.destroyQuietly(uploaded.public_id, 'video');
-        throw new BadRequestException('Thời lượng video không được vượt quá 60 giây');
-      }
-
-      const thumbnailUrl = uploaded.secure_url.replace(/\.[^/.]+$/, '.jpg');
-
-      try {
-        await this.prisma.uploadAsset.create({
-          data: {
-            userId,
-            publicId: uploaded.public_id,
-            secureUrl: uploaded.secure_url,
-            purpose,
-            width: uploaded.width,
-            height: uploaded.height,
-            bytes: uploaded.bytes,
-            format: uploaded.format,
-          },
-        });
-      } catch (error) {
-        await this.destroyQuietly(uploaded.public_id, 'video');
-        throw error;
-      }
-
-      return {
-        url: uploaded.secure_url,
-        publicId: uploaded.public_id,
-        mediaType: 'VIDEO',
-        thumbnailUrl,
-      };
     }
   }
 
-  private uploadToCloudinary(buffer: Buffer, purpose: UploadPurpose): Promise<UploadApiResponse> {
+  private uploadToCloudinary(
+    file: Express.Multer.File,
+    purpose: UploadPurpose,
+  ): Promise<UploadApiResponse> {
     const root = this.config.get<string>('cloudinary.uploadFolder') ?? 'wego';
 
     return new Promise((resolve, reject) => {
@@ -166,12 +210,26 @@ export class UploadService {
         },
       );
 
-      stream.end(buffer);
+      // Stream trực tiếp từ file trên đĩa (tiết kiệm tối đa RAM), hoặc từ buffer nếu có
+      if (file.path) {
+        const fileStream = fs.createReadStream(file.path);
+        fileStream.on('error', (err) => {
+          clearTimeout(timer);
+          reject(new BadGatewayException(`Lỗi đọc tập tin tạm: ${err.message}`));
+        });
+        fileStream.pipe(stream);
+      } else if (file.buffer) {
+        const bufferStream = Readable.from(file.buffer);
+        bufferStream.pipe(stream);
+      } else {
+        clearTimeout(timer);
+        reject(new BadRequestException('Không tìm thấy nội dung tập tin để tải lên'));
+      }
     });
   }
 
   private uploadVideoToCloudinary(
-    buffer: Buffer,
+    file: Express.Multer.File,
     purpose: UploadPurpose,
   ): Promise<UploadApiResponse> {
     const root = this.config.get<string>('cloudinary.uploadFolder') ?? 'wego';
@@ -202,7 +260,21 @@ export class UploadService {
         },
       );
 
-      stream.end(buffer);
+      // Stream trực tiếp từ file trên đĩa (tiết kiệm tối đa RAM), hoặc từ buffer nếu có
+      if (file.path) {
+        const fileStream = fs.createReadStream(file.path);
+        fileStream.on('error', (err) => {
+          clearTimeout(timer);
+          reject(new BadGatewayException(`Lỗi đọc tập tin video tạm: ${err.message}`));
+        });
+        fileStream.pipe(stream);
+      } else if (file.buffer) {
+        const bufferStream = Readable.from(file.buffer);
+        bufferStream.pipe(stream);
+      } else {
+        clearTimeout(timer);
+        reject(new BadRequestException('Không tìm thấy nội dung video để tải lên'));
+      }
     });
   }
 

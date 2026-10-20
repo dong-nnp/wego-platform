@@ -92,4 +92,17 @@ describe('UploadService', () => {
       invalidate: true,
     });
   });
+
+  it('rejects with 429 TooManyRequests when active uploads exceed MAX_CONCURRENT_UPLOADS', async () => {
+    // Manually simulate active uploads at limit
+    (UploadService as any).activeUploads = 5;
+    const file = { mimetype: 'image/jpeg', buffer: jpeg } as Express.Multer.File;
+
+    await expect(service.uploadImage(1, UploadPurpose.AVATAR, file)).rejects.toThrow(
+      'Hệ thống đang xử lý nhiều lượt tải lên đồng thời. Vui lòng thử lại sau vài giây.',
+    );
+
+    // Reset back
+    (UploadService as any).activeUploads = 0;
+  });
 });

@@ -44,6 +44,8 @@ export default function PaymentResultScreen() {
   const active = useRef(false);
   const busy = useRef(false);
   const finished = useRef(false);
+  const pollCountRef = useRef(0);
+  const MAX_POLL_COUNT = 24; // 24 lần * 5s = 2 phút tối đa polling tự động
 
   const checkPayment = useCallback(
     async (showLoading = true) => {
@@ -93,12 +95,25 @@ export default function PaymentResultScreen() {
     useCallback(() => {
       active.current = true;
       finished.current = false;
+      pollCountRef.current = 0;
       void checkPayment();
+
       const timer = setInterval(() => {
-        if (AppState.currentState !== 'background') void checkPayment(false);
+        if (AppState.currentState === 'background') return;
+        pollCountRef.current++;
+        // Tự động dừng polling nếu quá thời gian tối đa để tránh lãng phí request lên server
+        if (pollCountRef.current > MAX_POLL_COUNT) {
+          clearInterval(timer);
+          return;
+        }
+        void checkPayment(false);
       }, 5000);
+
       const subscription = AppState.addEventListener('change', (state) => {
-        if (state === 'active') void checkPayment(false);
+        if (state === 'active') {
+          pollCountRef.current = 0;
+          void checkPayment(false);
+        }
       });
       return () => {
         active.current = false;
@@ -242,6 +257,7 @@ export default function PaymentResultScreen() {
               <Pressable
                 style={styles.primaryBtn}
                 onPress={() => {
+                  pollCountRef.current = 0;
                   void checkPayment();
                 }}
               >

@@ -2,7 +2,7 @@ import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -62,7 +62,16 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchData = useCallback(async () => {
+  const inFlightFetchRef = useRef(false);
+  const fetchReqSeqRef = useRef(0);
+  const lastFetchTimeRef = useRef(0);
+
+  const fetchData = useCallback(async (isForceRefresh = false) => {
+    // Chống request trùng đang chạy (trừ khi người dùng chủ động pull-to-refresh)
+    if (inFlightFetchRef.current && !isForceRefresh) return;
+    inFlightFetchRef.current = true;
+    const seq = ++fetchReqSeqRef.current;
+
     setError('');
     try {
       const [discoveryRes, expRes] = await Promise.all([
@@ -74,32 +83,42 @@ export default function HomeScreen() {
           .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
       ]);
 
-      setDiscoveryPlaces(discoveryRes?.data || []);
-      setIsDiscoveryStale(discoveryRes?.isStale || false);
+      // Chỉ cập nhật state nếu đây là request mới nhất (chống out-of-order overwrite)
+      if (seq === fetchReqSeqRef.current) {
+        setDiscoveryPlaces(discoveryRes?.data || []);
+        setIsDiscoveryStale(discoveryRes?.isStale || false);
 
-      setExperiences(expRes?.data || []);
-      setIsExperiencesStale(expRes?.isStale || false);
+        setExperiences(expRes?.data || []);
+        setIsExperiencesStale(expRes?.isStale || false);
+
+        lastFetchTimeRef.current = Date.now();
+      }
     } catch {
-      setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
+      if (seq === fetchReqSeqRef.current) {
+        setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
+      }
     } finally {
-      setLoadingExp(false);
-      setLoading(false);
+      if (seq === fetchReqSeqRef.current) {
+        setLoadingExp(false);
+        setLoading(false);
+      }
+      inFlightFetchRef.current = false;
     }
   }, []);
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
+  // Chỉ dùng duy nhất useFocusEffect (loại bỏ hoàn toàn useEffect trùng lặp lúc mount)
   useFocusEffect(
     useCallback(() => {
-      fetchData();
+      const isFresh = Date.now() - lastFetchTimeRef.current < 15_000;
+      // Nếu đã có dữ liệu và vừa mới fetch trong vòng 15 giây thì không fetch lại khi chuyển tab liên tục
+      if (lastFetchTimeRef.current > 0 && isFresh) return;
+      void fetchData();
     }, [fetchData]),
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchData();
+    await fetchData(true); // Force refresh bỏ qua throttle
     setRefreshing(false);
   }, [fetchData]);
 

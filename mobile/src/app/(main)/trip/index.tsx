@@ -256,12 +256,23 @@ export default function TripScreen() {
   const [returnDepartureTime, setReturnDepartureTime] = useState('');
   const [showAdvancedTimes, setShowAdvancedTimes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingPlanRef = useRef(false);
 
   // Search Places Modal state
   const [searchModalVisible, setSearchModalVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PlaceSearchResultItem[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const searchDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const searchReqSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceTimerRef.current) {
+        clearTimeout(searchDebounceTimerRef.current);
+      }
+    };
+  }, []);
 
   // Pre-fill from navigation params (e.g., from AI Chatbot draft)
   useEffect(() => {
@@ -734,23 +745,54 @@ export default function TripScreen() {
     );
   };
 
-  const handleSearchPlaces = async (queryText: string) => {
-    setSearchQuery(queryText);
-    const trimmed = queryText.trim();
-    if (!trimmed) {
+  const executeSearchPlaces = async (text: string) => {
+    const trimmed = text.trim();
+    if (trimmed.length < 2) {
       setSearchResults([]);
+      setSearchLoading(false);
       return;
     }
 
+    const seq = ++searchReqSeqRef.current;
+    setSearchLoading(true);
     try {
-      setSearchLoading(true);
       const results = await placesApi.searchPlaces(trimmed, 15);
-      setSearchResults(results);
+      // Chỉ cập nhật kết quả nếu đây là request mới nhất (tránh race condition)
+      if (seq === searchReqSeqRef.current) {
+        setSearchResults(Array.isArray(results) ? results : []);
+      }
     } catch {
-      setSearchResults([]);
+      if (seq === searchReqSeqRef.current) {
+        setSearchResults([]);
+      }
     } finally {
-      setSearchLoading(false);
+      if (seq === searchReqSeqRef.current) {
+        setSearchLoading(false);
+      }
     }
+  };
+
+  const handleSearchPlaces = (queryText: string) => {
+    setSearchQuery(queryText);
+
+    // Hủy timer debounce trước đó
+    if (searchDebounceTimerRef.current) {
+      clearTimeout(searchDebounceTimerRef.current);
+      searchDebounceTimerRef.current = null;
+    }
+
+    const trimmed = queryText.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+
+    // Đặt lịch tìm kiếm sau 400ms không gõ thêm
+    setSearchLoading(true);
+    searchDebounceTimerRef.current = setTimeout(() => {
+      void executeSearchPlaces(trimmed);
+    }, 400);
   };
 
   const handleAddPlace = () => {
@@ -758,7 +800,7 @@ export default function TripScreen() {
     const dest = tripName.trim() || params.destination || '';
     if (dest && searchResults.length === 0) {
       setSearchQuery(dest);
-      handleSearchPlaces(dest);
+      void executeSearchPlaces(dest);
     }
   };
 
@@ -794,6 +836,8 @@ export default function TripScreen() {
   };
 
   const handleSubmitPlan = async () => {
+    if (isSubmittingPlanRef.current) return;
+
     const destination = tripName.trim() || selectedPlaces[0]?.name;
     if (!destination) {
       toast.warning('Vui lòng nhập tên điểm đến hoặc chọn ít nhất một địa điểm.');
@@ -835,6 +879,7 @@ export default function TripScreen() {
       return;
     }
 
+    isSubmittingPlanRef.current = true;
     setIsSubmitting(true);
     try {
       const companionMap: Record<string, string> = {
@@ -905,6 +950,7 @@ export default function TripScreen() {
         toast.error(msg, 'Không thể tạo chuyến đi');
       }
     } finally {
+      isSubmittingPlanRef.current = false;
       setIsSubmitting(false);
     }
   };
