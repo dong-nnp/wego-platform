@@ -3,7 +3,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  Animated,
+  AppState,
+  type AppStateStatus,
+  Easing,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
@@ -39,6 +49,8 @@ export default function TripLoadingScreen() {
   const progressAnim = useRef(new Animated.Value(0)).current;
 
   const hasNavigatedRef = useRef(false);
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
   const paramsRef = useRef(params);
   paramsRef.current = params;
 
@@ -95,8 +107,8 @@ export default function TripLoadingScreen() {
 
   // 3. Step sequence progression (UI visual feedback)
   useEffect(() => {
-    const t1 = setTimeout(() => setCurrentStepIndex((prev) => Math.max(prev, 1)), 1500);
-    const t2 = setTimeout(() => setCurrentStepIndex((prev) => Math.max(prev, 2)), 3500);
+    const t1 = setTimeout(() => setCurrentStepIndex((prev: number) => Math.max(prev, 1)), 1500);
+    const t2 = setTimeout(() => setCurrentStepIndex((prev: number) => Math.max(prev, 2)), 3500);
 
     return () => {
       clearTimeout(t1);
@@ -104,7 +116,8 @@ export default function TripLoadingScreen() {
     };
   }, []);
 
-  // 4. Polling backend for trip generation status
+
+  // 4. Polling backend for trip generation status (Recursive setTimeout + AppState)
   useEffect(() => {
     if (!tripId || isNaN(tripId)) {
       console.warn('[trip-loading] No valid tripId provided, returning to trip list');
@@ -118,18 +131,23 @@ export default function TripLoadingScreen() {
     }
 
     let isMounted = true;
-    let pollTimer: ReturnType<typeof setInterval> | null = null;
-    let pollCount = 0;
     let consecutiveErrors = 0;
-    const maxPolls = 40; // 40 * 2s = 80s
+    const startTime = Date.now();
+    const maxElapsedMs = 180_000; // 180s = 3 minutes
+
+    const getPollInterval = (elapsedMs: number) => {
+      if (elapsedMs < 20_000) return 2000;
+      if (elapsedMs < 60_000) return 3000;
+      return 5000;
+    };
 
     const navigateToDetail = () => {
       if (hasNavigatedRef.current) return;
       hasNavigatedRef.current = true;
 
-      if (pollTimer) {
-        clearInterval(pollTimer);
-        pollTimer = null;
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
       }
 
       setCurrentStepIndex(3);
@@ -161,8 +179,20 @@ export default function TripLoadingScreen() {
     const checkStatus = async () => {
       if (!isMounted || hasNavigatedRef.current) return;
 
+      const elapsedMs = Date.now() - startTime;
+      if (elapsedMs >= maxElapsedMs) {
+        hasNavigatedRef.current = true;
+        // Quá 180s theo dõi trên màn hình loading: thông báo trung tính khách quan
+        // TUYỆT ĐỐI KHÔNG gọi deleteTrip (backend vẫn quản lý vòng đời độc lập)
+        toast.info(
+          'WEGO chưa nhận được kết quả cuối cùng. Bạn có thể kiểm tra trạng thái trong mục Chuyến đi.',
+          'Đang xử lý',
+        );
+        router.replace('/(main)/trip' as any);
+        return;
+      }
+
       try {
-        pollCount++;
         const res = await tripsApi.getGenerateTripStatus(tripId);
         if (!isMounted || hasNavigatedRef.current) return;
 
@@ -176,14 +206,12 @@ export default function TripLoadingScreen() {
           status === 'COMPLETED'
         ) {
           navigateToDetail();
+          return;
         } else if (status === 'GENERATION_FAILED') {
-          if (pollTimer) clearInterval(pollTimer);
           hasNavigatedRef.current = true;
-          // Xóa dọn dẹp bản ghi trip lỗi để không xuất hiện trong danh sách chuyến đi
-          tripsApi.deleteTrip(tripId).catch(() => null);
-
+          // Backend đã hoàn lại credit trong transaction nguyên tử
           toast.error(
-            'Hệ thống AI gặp sự cố kết nối tạm thời. Thông tin bạn vừa nhập đã được giữ lại để bạn kiểm tra và thử lại.',
+            'Hệ thống AI gặp sự cố kết nối tạm thời. Lượt tạo đã được hoàn lại và thông tin đã được giữ để bạn thử lại.',
             'Tạo chuyến đi chưa thành công',
           );
           const p = paramsRef.current;
@@ -191,6 +219,9 @@ export default function TripLoadingScreen() {
             pathname: '/(main)/trip' as any,
             params: {
               view: 'create',
+              failed: '1',
+              failReason:
+                'Hệ thống AI gặp sự cố kết nối hoặc quá tải tạm thời. WEGO đã tự động hoàn lại 1 lượt tạo vào tài khoản của bạn.',
               destination: p.destination || destination,
               days: p.days || '',
               budget: p.budget || '',
@@ -201,10 +232,7 @@ export default function TripLoadingScreen() {
               selectedPlaceIds: p.selectedPlaceIds || '',
             },
           });
-        } else if (pollCount >= maxPolls) {
-          if (pollTimer) clearInterval(pollTimer);
-          toast.info('Lịch trình đang được xử lý. Đang mở chi tiết chuyến đi...', 'Đang hoàn tất');
-          navigateToDetail();
+          return;
         }
       } catch (err: any) {
         if (!isMounted || hasNavigatedRef.current) return;
@@ -212,14 +240,13 @@ export default function TripLoadingScreen() {
         const errMsg = err?.message || String(err);
         console.warn(`[trip-loading] Polling error (#${consecutiveErrors}):`, errMsg);
 
-        // If trip not found or forbidden, stop immediately
+        // Terminal errors: 404 or 403
         if (
           err?.status === 404 ||
           err?.status === 403 ||
           errMsg.includes('404') ||
           errMsg.includes('403')
         ) {
-          if (pollTimer) clearInterval(pollTimer);
           hasNavigatedRef.current = true;
           toast.warning(
             errMsg.includes('403')
@@ -232,22 +259,39 @@ export default function TripLoadingScreen() {
 
         // If 6 consecutive errors (lost network)
         if (consecutiveErrors >= 6) {
-          if (pollTimer) clearInterval(pollTimer);
           setShowConnectionModal(true);
         }
       }
+
+      // Recursive scheduling: chỉ lập lịch cho lượt poll tiếp theo sau khi lượt hiện tại kết thúc
+      if (isMounted && !hasNavigatedRef.current) {
+        const nextDelay = getPollInterval(Date.now() - startTime);
+        pollTimerRef.current = setTimeout(checkStatus, nextDelay);
+      }
     };
 
-    // First check after 800ms, then poll every 2s
-    const initialDelay = setTimeout(() => {
-      checkStatus();
-      pollTimer = setInterval(checkStatus, 2000);
-    }, 800);
+    // First check after 800ms
+    pollTimerRef.current = setTimeout(checkStatus, 800);
+
+    // AppState listener: Pause khi background, check ngay khi active
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (
+        appStateRef.current.match(/inactive|background/) &&
+        nextState === 'active' &&
+        isMounted &&
+        !hasNavigatedRef.current
+      ) {
+        // App quay lại active: Hủy timer cũ và check ngay lập tức
+        if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+        checkStatus();
+      }
+      appStateRef.current = nextState;
+    });
 
     return () => {
       isMounted = false;
-      clearTimeout(initialDelay);
-      if (pollTimer) clearInterval(pollTimer);
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+      appStateSub.remove();
     };
   }, [tripId, destination, progressAnim]);
 
@@ -263,6 +307,24 @@ export default function TripLoadingScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+      {/* Top Header Bar: Khám phá tiếp */}
+      <View style={styles.topBar}>
+        <Pressable
+          style={styles.backButton}
+          onPress={() => {
+            if (pollTimerRef.current) {
+              clearTimeout(pollTimerRef.current);
+              pollTimerRef.current = null;
+            }
+            router.replace('/(main)/trip' as any);
+          }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <Ionicons name="chevron-back" size={18} color="#0060A9" />
+          <Text style={styles.backButtonText}>Khám phá tiếp</Text>
+        </Pressable>
+      </View>
+
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Glowing Center AI Hub */}
         <View style={styles.hubContainer}>
@@ -373,6 +435,19 @@ export default function TripLoadingScreen() {
               </View>
             );
           })}
+        </View>
+
+        {/* Thông báo trấn an tự do rời màn hình */}
+        <View style={styles.reassuranceBanner}>
+          <Ionicons name="sparkles" size={18} color="#0060A9" style={{ marginTop: 2 }} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.reassuranceTitle}>
+              Bạn có thể tự do rời màn hình này
+            </Text>
+            <Text style={styles.reassuranceDesc}>
+              AI vẫn tiếp tục tạo lịch trình trong nền. Bạn có thể theo dõi tiến độ bất kỳ lúc nào tại mục <Text style={{ fontWeight: '700' }}>Chuyến đi</Text>.
+            </Text>
+          </View>
         </View>
 
         {/* Bottom Tip Badge */}
@@ -579,5 +654,52 @@ const baseStyles = StyleSheet.create({
     color: '#0369A1',
     fontWeight: '500',
     flex: 1,
+  },
+  topBar: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+  },
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: BorderRadius.full,
+    backgroundColor: '#F0F9FF',
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+  },
+  backButtonText: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+    color: '#0060A9',
+  },
+  reassuranceBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#F0F9FF',
+    borderRadius: BorderRadius.md,
+    paddingVertical: 12,
+    paddingHorizontal: Spacing.md,
+    borderWidth: 1,
+    borderColor: '#BAE6FD',
+    marginBottom: Spacing.lg,
+    width: '100%',
+  },
+  reassuranceTitle: {
+    fontSize: FontSize.xs + 1,
+    fontWeight: '700',
+    color: '#0369A1',
+  },
+  reassuranceDesc: {
+    fontSize: FontSize.xs,
+    color: '#0284C7',
+    lineHeight: 18,
   },
 });

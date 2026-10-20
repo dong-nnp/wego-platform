@@ -3,6 +3,7 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -764,7 +765,24 @@ export class TripsService {
       throw new ForbiddenException('Chỉ chủ chuyến đi mới có quyền xóa chuyến đi');
     }
 
+    if (trip.status === 'GENERATING') {
+      throw new ConflictException(
+        'Chuyến đi đang trong quá trình tạo bởi AI. Vui lòng đợi quá trình hoàn tất trước khi thao tác.',
+      );
+    }
+
     return this.prisma.$transaction(async (tx) => {
+      // Tái kiểm tra trạng thái bên trong transaction để chống race condition
+      const currentTrip = await tx.trip.findUnique({
+        where: { id: tripId },
+        select: { id: true, status: true },
+      });
+      if (!currentTrip || currentTrip.status === 'GENERATING') {
+        throw new ConflictException(
+          'Chuyến đi đang trong quá trình tạo bởi AI hoặc không thể xóa lúc này.',
+        );
+      }
+
       // 1. Dọn dẹp tin nhắn và hội thoại chat AI gắn với trip này
       await tx.message.deleteMany({
         where: { conversation: { tripId } },

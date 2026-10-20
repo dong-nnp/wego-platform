@@ -26,24 +26,14 @@ export class AiCleanupService {
     });
 
     for (const trip of stuckTrips) {
-      // Atomic transition: chống double-refund
-      const result = await this.prisma.trip.updateMany({
-        where: {
-          id: trip.id,
-          status: 'GENERATING', // re-check status at DB level
-          updatedAt: { lt: threshold }, // re-check freshness
-        },
-        data: { status: 'GENERATION_FAILED' },
-      });
-
-      // Chỉ refund nếu chính request này là người chuyển status thành công
-      if (result.count === 1) {
-        // Refund credit (assuming cost is 1, maybe need to generalize later or depend on action)
-        await this.prisma.user.update({
-          where: { id: trip.userId },
-          data: { remainingTrips: { increment: 1 } }, // refund cost
-        });
-        this.logger.warn(`Auto-cleaned stuck trip ${trip.id}`);
+      const refunded = await this.aiTripPlannerService.failAndRefundTrip(
+        trip.id,
+        'Auto-cleaned stuck trip by AiCleanupService',
+        undefined,
+        threshold,
+      );
+      if (refunded) {
+        this.logger.warn(`Auto-cleaned stuck trip ${trip.id} and refunded 1 credit`);
       }
     }
   }

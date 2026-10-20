@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+  ConflictException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TripsService } from './trips.service';
@@ -553,6 +558,12 @@ describe('TripsService', () => {
       prisma.trip.findUnique.mockResolvedValue({ id: 10, userId: 1 });
 
       await expect(service.deleteTrip(10, 2)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('throws ConflictException when trip is currently GENERATING', async () => {
+      prisma.trip.findUnique.mockResolvedValue({ id: 10, userId: 1, status: 'GENERATING' });
+
+      await expect(service.deleteTrip(10, 1)).rejects.toThrow(ConflictException);
     });
 
     it('deletes trip and completely cleans up conversation, messages, places, days, and collaborator relations', async () => {

@@ -82,7 +82,7 @@ export default function CommunityPlanDetailScreen() {
         if (raw) {
           try {
             const list = JSON.parse(raw);
-            if (Array.isArray(list) && list.includes(postId)) {
+            if (Array.isArray(list) && list.some((id: any) => String(id) === String(postId))) {
               setIsSaved(true);
             }
           } catch {}
@@ -241,16 +241,16 @@ export default function CommunityPlanDetailScreen() {
     setIsSaved(nextSaved);
     try {
       const raw = await AsyncStorage.getItem(SAVED_POSTS_STORAGE_KEY);
-      let list: number[] = raw ? JSON.parse(raw) : [];
+      let list: (number | string)[] = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(list)) list = [];
       if (nextSaved) {
-        if (!list.includes(postId)) list.push(postId);
+        if (!list.some((id) => String(id) === String(postId))) list.push(postId);
         toast.success(
           `Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`,
           'Đã lưu bài viết',
         );
       } else {
-        list = list.filter((id) => id !== postId);
+        list = list.filter((id) => String(id) !== String(postId));
         toast.info(`Đã bỏ lưu bài viết "${tourTitle}".`, 'Đã bỏ lưu');
       }
       await AsyncStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify(list));

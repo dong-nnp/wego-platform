@@ -410,7 +410,7 @@ export class PlacesService {
 
   // ─── GET DETAIL ─────────────────────────────────────────────────────────────
 
-  async getByGooglePlaceId(googlePlaceId: string) {
+  async getByGooglePlaceId(googlePlaceId: string, userId?: number) {
     const includeClause = {
       photos: { orderBy: [{ isPrimary: 'desc' as const }, { createdAt: 'desc' as const }] },
       reviews: {
@@ -438,7 +438,37 @@ export class PlacesService {
 
     // DB miss → fetch từ Google (có dedup + timeout để chống thundering herd)
     if (!place) {
-      return this.fetchPlaceWithDedup(googlePlaceId, includeClause);
+      const fetched = await this.fetchPlaceWithDedup(googlePlaceId, includeClause);
+      if (userId && fetched?.id) {
+        const fav = await this.prisma.favorite.findUnique({
+          where: {
+            userId_placeCacheId: {
+              userId,
+              placeCacheId: fetched.id,
+            },
+          },
+          select: { id: true },
+        });
+        return {
+          ...fetched,
+          isFavorited: Boolean(fav),
+        };
+      }
+      return fetched;
+    }
+
+    let isFavorited = false;
+    if (userId) {
+      const fav = await this.prisma.favorite.findUnique({
+        where: {
+          userId_placeCacheId: {
+            userId,
+            placeCacheId: place.id,
+          },
+        },
+        select: { id: true },
+      });
+      isFavorited = Boolean(fav);
     }
 
     // Lazy refresh (stale-while-revalidate): nếu data cũ hơn TTL → refresh
@@ -455,7 +485,7 @@ export class PlacesService {
       this.refreshPlaceFromGoogle(googlePlaceId);
     }
 
-    return this.formatPlaceDetailResponse(place);
+    return this.formatPlaceDetailResponse(place, isFavorited);
   }
 
   // ─── PHOTOS ─────────────────────────────────────────────────────────────────
@@ -844,6 +874,7 @@ export class PlacesService {
         reviews: { select: { rating: true } };
       };
     }>,
+    isFavorited = false,
   ) {
     const ratings = place.reviews.map((r: { rating: Prisma.Decimal }) => Number(r.rating));
     const userRating =
@@ -878,6 +909,7 @@ export class PlacesService {
       businessStatus: place.businessStatus,
       googleMapsUri: place.googleMapsUri,
       types: place.types ? place.types.split(',').map((t: string) => t.trim()) : [],
+      isFavorited,
       photos: place.photos.map((p) => ({
         id: p.id,
         url: p.url,
