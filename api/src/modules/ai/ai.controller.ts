@@ -24,7 +24,11 @@ import type { Request, Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiTripPlannerService } from './ai-trip-planner.service';
 import { AiConversationService } from './ai-conversation.service';
-import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-suggestion.dto';
+import {
+  CreateTripSuggestionDto,
+  UpdateSuggestionStatusDto,
+  UpdateTripSuggestionDto,
+} from './dto/trip-suggestion.dto';
 import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { SendMessageDto } from './dto/send-message.dto';
@@ -437,8 +441,8 @@ export class AiTripsController {
     const userId = user.id;
     const trip = await this.verifyTripMembership(tripId, userId);
 
-    if ((trip as any).status !== 'PLANNING') {
-      throw new BadRequestException('Chỉ góp ý được khi trip ở trạng thái PLANNING');
+    if ((trip as any).status !== 'PLANNING' && (trip as any).status !== 'DRAFT') {
+      throw new BadRequestException('Chỉ góp ý được khi trip ở trạng thái DRAFT hoặc PLANNING');
     }
 
     // Mutual exclusion: không được vừa có tripPlaceId vừa có placeCacheId
@@ -531,6 +535,33 @@ export class AiTripsController {
     }
 
     return this.prisma.tripSuggestion.delete({ where: { id } });
+  }
+
+  /** Author chỉnh sửa nội dung góp ý (chỉ khi còn PENDING). */
+  @Patch(':tripId/suggestions/:id')
+  async updateSuggestion(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTripSuggestionDto,
+  ) {
+    const userId = user.id;
+
+    const suggestion = await this.prisma.tripSuggestion.findUniqueOrThrow({ where: { id } });
+    if (suggestion.tripId !== tripId) {
+      throw new NotFoundException('Không tìm thấy góp ý trong chuyến đi này');
+    }
+    if (suggestion.userId !== userId) {
+      throw new ForbiddenException('Chỉ được sửa góp ý của chính mình');
+    }
+    if (suggestion.status !== 'PENDING') {
+      throw new BadRequestException('Chỉ chỉnh sửa được góp ý chưa xử lý (PENDING)');
+    }
+
+    return this.prisma.tripSuggestion.update({
+      where: { id },
+      data: { content: dto.content },
+    });
   }
 
   /** Owner đánh dấu góp ý đã xử lý (APPLIED / DISMISSED). */

@@ -545,8 +545,8 @@ export class AiConversationService {
     }
     let tripContext = tripContextLines.join('\n');
 
-    // Nếu PLANNING → đọc suggestion PENDING vào context (Prompt C)
-    if (trip.status === 'PLANNING') {
+    // Nếu DRAFT hoặc PLANNING → đọc suggestion PENDING vào context (Prompt C)
+    if (trip.status === 'PLANNING' || trip.status === 'DRAFT') {
       const suggestions = await this.prisma.tripSuggestion.findMany({
         where: { tripId, status: 'PENDING' },
         include: {
@@ -1448,7 +1448,7 @@ export class AiConversationService {
     }
     let tripContext = tripContextLines.join('\n');
 
-    if (trip.status === 'PLANNING') {
+    if (trip.status === 'PLANNING' || trip.status === 'DRAFT') {
       const suggestions = await this.prisma.tripSuggestion.findMany({
         where: { tripId, status: 'PENDING' },
         include: {
