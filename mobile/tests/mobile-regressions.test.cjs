@@ -1445,3 +1445,29 @@ test('notification store manages active polling lifecycle based on app state and
   }
 });
 
+test('placesApi.getExperiences gracefully falls back to limit 50 if limit 100 fails on backend', async () => {
+  const fetchCalls = [];
+  const fakeApiFetch = async (url) => {
+    fetchCalls.push(url);
+    if (url.includes('limit=100')) {
+      throw new Error('limit must not be greater than 50');
+    }
+    return { data: [{ id: 1, activityTitle: 'Test' }] };
+  };
+
+  const { placesApi } = loadModule(
+    'src/features/places/api/places.api.ts',
+    {
+      '@/lib/api-client': { apiFetch: fakeApiFetch },
+    },
+    { URLSearchParams },
+  );
+
+  const result = await placesApi.getExperiences({ limit: 100 });
+  assert.equal(fetchCalls.length, 2);
+  assert.ok(fetchCalls[0].includes('limit=100'));
+  assert.ok(fetchCalls[1].includes('limit=50'));
+  assert.equal(result.data.length, 1);
+});
+
+
