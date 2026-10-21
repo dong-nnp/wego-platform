@@ -67,10 +67,14 @@ export const uploadApi = {
   ): Promise<UploadImageResponse> {
     const formData = await buildFormData(file);
 
-    return apiFetch<UploadImageResponse>(`/api/v1/upload?purpose=${purpose}`, {
-      method: 'POST',
-      body: formData,
-    });
+    return apiFetch<UploadImageResponse>(
+      `/api/v1/upload?purpose=${purpose}`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+      { timeoutMs: 120_000 },
+    );
   },
 
   async uploadMedia(
@@ -89,9 +93,13 @@ export const uploadApi = {
       publicId?: string;
       mediaType?: 'IMAGE' | 'VIDEO';
       thumbnailUrl?: string;
-    }>(`/api/v1/upload/media?purpose=${purpose}`, {
-      method: 'POST',
-      body: formData,
-    });
+    }>(
+      `/api/v1/upload/media?purpose=${purpose}`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+      { timeoutMs: 120_000 },
+    );
   },
 };

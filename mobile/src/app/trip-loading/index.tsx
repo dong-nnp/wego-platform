@@ -18,26 +18,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { BorderRadius, FontSize, Spacing } from '@/lib/theme';
 import { tripsApi } from '@/features/trips/api/trips.api';
+import { useAuth } from '@/lib/auth-store';
 import { toast } from '@/components/ui/Toast';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { AI_LOADING_STEPS } from './data';
+import {
+  getTripRetryParams,
+  type TripLoadingParams,
+} from '@/features/trips/lib/trip-form-navigation';
 
 export default function TripLoadingScreen() {
+  const { refreshProfile } = useAuth();
   const styles = useAppStyles(baseStyles);
   const themeColor = useThemeColor();
 
-  const params = useLocalSearchParams<{
-    tripId?: string;
-    destination?: string;
-    peopleCount?: string;
-    days?: string;
-    budget?: string;
-    transport?: string;
-    companion?: string;
-    interests?: string;
-    startDate?: string;
-    selectedPlaceIds?: string;
-  }>();
+  const params = useLocalSearchParams<TripLoadingParams>();
 
   const destination = params.destination || 'Điểm đến của bạn';
   const tripId = params.tripId ? Number(params.tripId) : undefined;
@@ -116,7 +111,6 @@ export default function TripLoadingScreen() {
     };
   }, []);
 
-
   // 4. Polling backend for trip generation status (Recursive setTimeout + AppState)
   useEffect(() => {
     if (!tripId || isNaN(tripId)) {
@@ -131,6 +125,7 @@ export default function TripLoadingScreen() {
     }
 
     let isMounted = true;
+    let pollInFlight = false;
     let consecutiveErrors = 0;
     const startTime = Date.now();
     const maxElapsedMs = 180_000; // 180s = 3 minutes
@@ -176,8 +171,12 @@ export default function TripLoadingScreen() {
       });
     };
 
+    const isAppInBackground = () =>
+      appStateRef.current === 'background' || appStateRef.current === 'inactive';
+
     const checkStatus = async () => {
-      if (!isMounted || hasNavigatedRef.current) return;
+      if (!isMounted || hasNavigatedRef.current || pollInFlight) return;
+      if (isAppInBackground()) return;
 
       const elapsedMs = Date.now() - startTime;
       if (elapsedMs >= maxElapsedMs) {
@@ -192,6 +191,7 @@ export default function TripLoadingScreen() {
         return;
       }
 
+      pollInFlight = true;
       try {
         const res = await tripsApi.getGenerateTripStatus(tripId);
         if (!isMounted || hasNavigatedRef.current) return;
@@ -205,9 +205,11 @@ export default function TripLoadingScreen() {
           status === 'PLANNING' ||
           status === 'COMPLETED'
         ) {
+          void refreshProfile();
           navigateToDetail();
           return;
         } else if (status === 'GENERATION_FAILED') {
+          void refreshProfile();
           hasNavigatedRef.current = true;
           // Backend đã hoàn lại credit trong transaction nguyên tử
           toast.error(
@@ -217,20 +219,7 @@ export default function TripLoadingScreen() {
           const p = paramsRef.current;
           router.replace({
             pathname: '/(main)/trip' as any,
-            params: {
-              view: 'create',
-              failed: '1',
-              failReason:
-                'Hệ thống AI gặp sự cố kết nối hoặc quá tải tạm thời. WEGO đã tự động hoàn lại 1 lượt tạo vào tài khoản của bạn.',
-              destination: p.destination || destination,
-              days: p.days || '',
-              budget: p.budget || '',
-              numberOfPeople: p.peopleCount || '',
-              travelCompanion: p.companion || '',
-              interests: p.interests || '',
-              startDate: p.startDate || '',
-              selectedPlaceIds: p.selectedPlaceIds || '',
-            },
+            params: getTripRetryParams(p),
           });
           return;
         }
@@ -261,10 +250,12 @@ export default function TripLoadingScreen() {
         if (consecutiveErrors >= 6) {
           setShowConnectionModal(true);
         }
+      } finally {
+        pollInFlight = false;
       }
 
       // Recursive scheduling: chỉ lập lịch cho lượt poll tiếp theo sau khi lượt hiện tại kết thúc
-      if (isMounted && !hasNavigatedRef.current) {
+      if (isMounted && !hasNavigatedRef.current && !isAppInBackground()) {
         const nextDelay = getPollInterval(Date.now() - startTime);
         pollTimerRef.current = setTimeout(checkStatus, nextDelay);
       }
@@ -275,8 +266,14 @@ export default function TripLoadingScreen() {
 
     // AppState listener: Pause khi background, check ngay khi active
     const appStateSub = AppState.addEventListener('change', (nextState) => {
+      const previousState = appStateRef.current;
+      appStateRef.current = nextState;
+      if (nextState === 'background' || nextState === 'inactive') {
+        if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+        pollTimerRef.current = null;
+      }
       if (
-        appStateRef.current.match(/inactive|background/) &&
+        (previousState === 'inactive' || previousState === 'background') &&
         nextState === 'active' &&
         isMounted &&
         !hasNavigatedRef.current
@@ -285,7 +282,6 @@ export default function TripLoadingScreen() {
         if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
         checkStatus();
       }
-      appStateRef.current = nextState;
     });
 
     return () => {
@@ -293,7 +289,7 @@ export default function TripLoadingScreen() {
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
       appStateSub.remove();
     };
-  }, [tripId, destination, progressAnim]);
+  }, [tripId, destination, progressAnim, refreshProfile]);
 
   const spin = rotateAnim.interpolate({
     inputRange: [0, 1],
@@ -441,11 +437,10 @@ export default function TripLoadingScreen() {
         <View style={styles.reassuranceBanner}>
           <Ionicons name="sparkles" size={18} color="#0060A9" style={{ marginTop: 2 }} />
           <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.reassuranceTitle}>
-              Bạn có thể tự do rời màn hình này
-            </Text>
+            <Text style={styles.reassuranceTitle}>Bạn có thể tự do rời màn hình này</Text>
             <Text style={styles.reassuranceDesc}>
-              AI vẫn tiếp tục tạo lịch trình trong nền. Bạn có thể theo dõi tiến độ bất kỳ lúc nào tại mục <Text style={{ fontWeight: '700' }}>Chuyến đi</Text>.
+              AI vẫn tiếp tục tạo lịch trình trong nền. Bạn có thể theo dõi tiến độ bất kỳ lúc nào
+              tại mục <Text style={{ fontWeight: '700' }}>Chuyến đi</Text>.
             </Text>
           </View>
         </View>

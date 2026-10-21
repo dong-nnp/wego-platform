@@ -98,14 +98,22 @@ export const tripsApi = {
   },
 
   generateTrip(payload: GenerateTripPayload): Promise<GenerateTripResponse> {
-    return apiFetch<GenerateTripResponse>('/api/v1/ai/trips/generate-trip', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return apiFetch<GenerateTripResponse>(
+      '/api/v1/ai/trips/generate-trip',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      { timeoutMs: 30_000 },
+    );
   },
 
   getGenerateTripStatus(tripId: number): Promise<GenerateTripStatusResponse> {
-    return apiFetch<GenerateTripStatusResponse>(`/api/v1/ai/trips/generate-trip/${tripId}/status`);
+    return apiFetch<GenerateTripStatusResponse>(
+      `/api/v1/ai/trips/generate-trip/${tripId}/status`,
+      undefined,
+      { timeoutMs: 15_000 },
+    );
   },
 
   confirmPlan(tripId: number): Promise<TripDetailResponse> {

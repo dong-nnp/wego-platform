@@ -9,7 +9,11 @@ const ts = require('typescript');
 function loadModule(relativePath, mocks = {}, globals = {}) {
   const filename = path.join(__dirname, '..', relativePath);
   const source = ts.transpileModule(readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+      jsx: ts.JsxEmit.React,
+    },
   }).outputText;
   const exports = {};
   vm.runInNewContext(
@@ -18,8 +22,12 @@ function loadModule(relativePath, mocks = {}, globals = {}) {
       exports,
       require: (name) => {
         if (name in mocks) return mocks[name];
+        if (name === './request-timeout') return loadModule('src/lib/request-timeout.ts');
         throw new Error(`Unexpected dependency: ${name}`);
       },
+      AbortController,
+      setTimeout,
+      clearTimeout,
       ...globals,
     },
     { filename },
@@ -28,6 +36,193 @@ function loadModule(relativePath, mocks = {}, globals = {}) {
 }
 
 const navigation = loadModule('src/lib/place-navigation.ts');
+
+function createProfileRefreshHarness() {
+  const actions = [];
+  const saved = [];
+  const requests = [];
+  const user = { id: 1, remainingTrips: 3 };
+  const react = {
+    createContext: () => ({ Provider: 'provider' }),
+    createElement: (_type, props) => props.value,
+    useReducer: () => [{ status: 'authenticated', user }, (action) => actions.push(action)],
+    useRef: (value) => ({ current: value }),
+    useEffect: () => {},
+    useCallback: (callback) => callback,
+    useMemo: (factory) => factory(),
+  };
+  const { AuthProvider } = loadModule('src/lib/auth-store.tsx', {
+    react: { __esModule: true, default: react, ...react },
+    'react-native': {},
+    '@/features/profile/api/users.api': {
+      usersApi: {
+        getMyProfile: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
+      },
+    },
+    './api-client': {},
+    './storage': {
+      saveStoredUser: async (profile) => saved.push(profile),
+      clearAuth: async () => {},
+    },
+  });
+  return { auth: AuthProvider({ children: null }), requests, actions, saved };
+}
+
+test('credit refresh persists the latest response and ignores older in-flight profiles', async () => {
+  const { auth, requests, actions, saved } = createProfileRefreshHarness();
+  const older = auth.refreshProfile();
+  const newer = auth.refreshProfile();
+  requests[1].resolve({ id: 1, remainingTrips: 2 });
+  await newer;
+  requests[0].resolve({ id: 1, remainingTrips: 3 });
+  await older;
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].payload.remainingTrips, 2);
+  assert.equal(saved.at(-1).remainingTrips, 2);
+});
+
+test('accepted-trip deduction survives an old profile and a later refund refresh restores credit', async () => {
+  const { auth, requests, actions, saved } = createProfileRefreshHarness();
+  const older = auth.refreshProfile();
+  auth.updateUser({ remainingTrips: 2 });
+  requests[0].resolve({ id: 1, remainingTrips: 3 });
+  await older;
+  assert.equal(actions.filter((action) => action.type === 'REFRESH_PROFILE').length, 0);
+  const refund = auth.refreshProfile();
+  requests[1].resolve({ id: 1, remainingTrips: 3 });
+  await refund;
+  assert.equal(actions.at(-1).payload.remainingTrips, 3);
+  assert.equal(saved.at(-1).remainingTrips, 3);
+});
+
+test('a late profile response cannot restore credits or a session after logout', async () => {
+  const { auth, requests, actions, saved } = createProfileRefreshHarness();
+  const pending = auth.refreshProfile();
+  await auth.logout();
+  requests[0].resolve({ id: 1, remainingTrips: 3 });
+  await pending;
+  assert.deepEqual(actions.map((action) => action.type), ['LOGOUT']);
+  assert.equal(saved.length, 0);
+});
+
+test('failed AI generation preserves the exact trip form, transport IDs and advanced times', () => {
+  const { getTripRetryParams } = loadModule('src/features/trips/lib/trip-form-navigation.ts');
+  const restored = getTripRetryParams({
+    tripName: 'Đà Nẵng',
+    destination: 'Đà Nẵng',
+    days: '4',
+    budget: '12',
+    peopleCount: '3',
+    travelCompanion: 'FAMILY_WITH_ELDERLY',
+    companion: 'Gia đình có người cao tuổi',
+    transportations: 'CAR,MOTORBIKE',
+    arrivalTime: '10:30',
+    returnDepartureTime: '16:00',
+    interests: 'Ẩm thực, Văn hóa',
+    startDate: '2026-11-01',
+    selectedPlaceIds: 'google-a,42',
+  });
+  assert.equal(restored.tripName, 'Đà Nẵng');
+  assert.equal(restored.travelCompanion, 'FAMILY_WITH_ELDERLY');
+  assert.equal(restored.transportations, 'CAR,MOTORBIKE');
+  assert.equal(restored.arrivalTime, '10:30');
+  assert.equal(restored.returnDepartureTime, '16:00');
+  assert.equal(restored.selectedPlaceIds, 'google-a,42');
+  assert.equal(restored.budget, '12');
+  assert.equal(restored.numberOfPeople, '3');
+  assert.equal(restored.days, '4');
+  assert.equal(restored.startDate, '2026-11-01');
+});
+
+test('legacy trip-loading links still restore their destination and companion', () => {
+  const { getTripRetryParams } = loadModule('src/features/trips/lib/trip-form-navigation.ts');
+  const restored = getTripRetryParams({ destination: 'Đà Lạt', companion: 'Cặp đôi' });
+  assert.equal(restored.tripName, 'Đà Lạt');
+  assert.equal(restored.travelCompanion, 'Cặp đôi');
+  assert.equal(restored.arrivalTime, '');
+});
+
+test('completed requests clear the deadline instead of being aborted later', async () => {
+  const { withRequestTimeout } = loadModule('src/lib/request-timeout.ts');
+  let signal;
+  const result = await withRequestTimeout(async (requestSignal) => {
+    signal = requestSignal;
+    return 42;
+  }, 5);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(result, 42);
+  assert.equal(signal.aborted, false);
+});
+
+test('a hung request is aborted and released at the deadline', async () => {
+  const { withRequestTimeout } = loadModule('src/lib/request-timeout.ts');
+  let signal;
+  await assert.rejects(
+    withRequestTimeout((requestSignal) => {
+      signal = requestSignal;
+      return new Promise(() => {});
+    }, 5),
+    { name: 'RequestTimeoutError' },
+  );
+  assert.equal(signal.aborted, true);
+});
+
+test('an already canceled caller cannot start a new network operation', async () => {
+  const { withRequestTimeout } = loadModule('src/lib/request-timeout.ts');
+  const controller = new AbortController();
+  controller.abort();
+  let calls = 0;
+  await assert.rejects(
+    withRequestTimeout(
+      async () => {
+        calls++;
+      },
+      20,
+      controller.signal,
+    ),
+    {
+      name: 'AbortError',
+    },
+  );
+  assert.equal(calls, 0);
+});
+
+test('trip creation and polling use separate bounded deadlines without application retries', async () => {
+  const requests = [];
+  const { tripsApi } = loadModule('src/features/trips/api/trips.api.ts', {
+    '@/lib/api-client': {
+      apiFetch: async (path, init, options) => {
+        requests.push({ path, init, options });
+        return { tripId: 42, status: 'GENERATING' };
+      },
+    },
+  });
+  await tripsApi.generateTrip({ destination: 'Đà Lạt' });
+  await tripsApi.getGenerateTripStatus(42);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].options.timeoutMs, 30000);
+  assert.equal(requests[1].options.timeoutMs, 15000);
+  assert.equal(requests[0].init.method, 'POST');
+  assert.match(requests[1].path, /42\/status$/);
+});
+
+test('synchronous AI chat and draft extraction retain a longer deadline than ordinary reads', async () => {
+  const requests = [];
+  const { aiApi } = loadModule('src/features/ai/api/ai.api.ts', {
+    '@/lib/api-client': {
+      apiFetch: async (path, init, options) => {
+        requests.push({ path, options });
+        return { id: 1, role: 'assistant' };
+      },
+    },
+    '@/lib/env': { env: {} },
+    '@/lib/storage': {},
+  });
+  await aiApi.sendMessage(1, 'Gợi ý Đà Lạt');
+  await aiApi.buildTripDraft(1);
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every((request) => request.options.timeoutMs === 180000));
+});
 
 function recommendationClient({ discovery, search, profile }) {
   return loadModule('src/features/places/api/home-recommendations.ts', {
@@ -673,6 +868,17 @@ function passwordClientHarness(responses) {
         requests.push({ url, ...JSON.parse(JSON.stringify(init)) });
         const response = responses.shift();
         assert.ok(response, 'unexpected request');
+        if (response.waitForAbort) {
+          return new Promise((_, reject) => {
+            const abort = () => {
+              const error = new Error('Request canceled');
+              error.name = 'AbortError';
+              reject(error);
+            };
+            if (init.signal.aborted) abort();
+            else init.signal.addEventListener('abort', abort, { once: true });
+          });
+        }
         let consumed = false;
         return {
           status: response.status,
@@ -680,6 +886,7 @@ function passwordClientHarness(responses) {
           json: async () => {
             assert.equal(consumed, false, 'response body can only be read once');
             consumed = true;
+            if (response.bodyNeverEnds) return new Promise(() => {});
             return response.body;
           },
         };
@@ -689,6 +896,87 @@ function passwordClientHarness(responses) {
   client.setOnUnauthorizedCallback(() => state.unauthorized++);
   return { ...client, requests, state };
 }
+
+test('a timed-out trip creation sends only one POST and keeps the authenticated session', async () => {
+  const client = passwordClientHarness([{ waitForAbort: true }]);
+  await assert.rejects(
+    client.apiFetch(
+      '/api/v1/ai/trips/generate-trip',
+      {
+        method: 'POST',
+        body: JSON.stringify({ destination: 'Đà Lạt' }),
+      },
+      { timeoutMs: 5 },
+    ),
+    { name: 'RequestTimeoutError' },
+  );
+  assert.equal(client.requests.length, 1);
+  assert.equal(client.state.cleared, 0);
+  assert.equal(client.state.unauthorized, 0);
+});
+
+test('the API deadline includes a hung JSON response body', async () => {
+  const client = passwordClientHarness([{ status: 200, bodyNeverEnds: true }]);
+  await assert.rejects(
+    client.apiFetch('/api/v1/ai/trips/generate-trip/1/status', undefined, {
+      timeoutMs: 5,
+    }),
+    { name: 'RequestTimeoutError' },
+  );
+  assert.equal(client.requests.length, 1);
+});
+
+test('a refresh timeout releases the refresh lock without logging the user out', async () => {
+  const client = passwordClientHarness([
+    { status: 401, body: { message: 'Unauthorized' } },
+    { waitForAbort: true },
+    { status: 401, body: { message: 'Unauthorized' } },
+    { status: 200, body: { accessToken: 'new-token', refreshToken: 'new-refresh' } },
+    { status: 200, body: { id: 1 } },
+  ]);
+  await assert.rejects(client.apiFetch('/api/v1/users/me', undefined, { timeoutMs: 5 }), {
+    name: 'RequestTimeoutError',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const result = await client.apiFetch('/api/v1/users/me');
+  assert.equal(result.id, 1);
+  assert.equal(client.state.cleared, 0);
+  assert.equal(client.state.unauthorized, 0);
+});
+
+test('a hung refresh JSON body cannot keep future authenticated requests waiting forever', async () => {
+  const client = passwordClientHarness([
+    { status: 401, body: { message: 'Unauthorized' } },
+    { status: 200, bodyNeverEnds: true },
+    { status: 401, body: { message: 'Unauthorized' } },
+    { status: 200, body: { accessToken: 'new-token', refreshToken: 'new-refresh' } },
+    { status: 200, body: { id: 1 } },
+  ]);
+  await assert.rejects(client.apiFetch('/api/v1/users/me', undefined, { timeoutMs: 5 }), {
+    name: 'RequestTimeoutError',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const result = await client.apiFetch('/api/v1/users/me', undefined, { timeoutMs: 100 });
+  assert.equal(result.id, 1);
+  assert.equal(client.state.cleared, 0);
+});
+
+test('a timed-out token refresh releases queued requests without logout or late retries', async () => {
+  const client = passwordClientHarness([
+    { status: 401, body: { message: 'Unauthorized' } },
+    { status: 401, body: { message: 'Unauthorized' } },
+    { waitForAbort: true },
+  ]);
+  const results = await Promise.allSettled([
+    client.apiFetch('/api/v1/users/me', undefined, { timeoutMs: 10 }),
+    client.apiFetch('/api/v1/users/me', undefined, { timeoutMs: 100 }),
+  ]);
+  assert.ok(results.every((result) => result.status === 'rejected'));
+  assert.equal(results[0].reason.name, 'RequestTimeoutError');
+  assert.equal(client.requests.length, 3);
+  assert.equal(client.state.cleared, 0);
+  assert.equal(client.state.unauthorized, 0);
+});
 
 test('BE validation errors retain their message and keep the current session', async () => {
   const client = passwordClientHarness([

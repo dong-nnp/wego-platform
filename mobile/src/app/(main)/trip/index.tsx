@@ -1,6 +1,6 @@
 import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { router } from '@/lib/navigation';
 import { parseTripInviteToken } from '@/lib/trip-invite';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -30,14 +30,35 @@ import { useAuth } from '@/lib/auth-store';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { toast } from '@/components/ui/Toast';
 import { placesApi } from '@/features/places/api/places.api';
-import { usersApi } from '@/features/profile/api/users.api';
 import { SmartImage } from '@/components/SmartImage';
 import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { RequestTimeoutError } from '@/lib/request-timeout';
 import { TRAVEL_NEEDS, TRAVEL_COMPANIONS, TRANSPORTATION_OPTIONS } from './data';
 import { TripListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { InviteQrScanner } from '@/features/trips/components/InviteQrScanner';
+import type { TripLoadingParams } from '@/features/trips/lib/trip-form-navigation';
+
+const TRIP_FORM_PARAMS = [
+  'destination',
+  'tripName',
+  'googlePlaceId',
+  'placeCacheId',
+  'days',
+  'budget',
+  'numberOfPeople',
+  'travelCompanion',
+  'transportations',
+  'arrivalTime',
+  'returnDepartureTime',
+  'interests',
+  'startDate',
+  'selectedPlaceIds',
+  'suggestedPlaceNames',
+  'failed',
+  'failReason',
+] as const;
 
 function formatDisplayDate(dateStr: string): string {
   try {
@@ -115,10 +136,17 @@ export default function TripScreen() {
   const themeColor = useThemeColor();
   const { height: windowHeight } = useWindowDimensions();
 
-  const { user, updateUser } = useAuth();
+  const { user, updateUser, refreshProfile } = useAuth();
+  const userId = user?.id;
+  const navigation = useNavigation<{
+    setParams(params: Record<string, string | undefined>): void;
+  }>();
   const params = useLocalSearchParams<{
     destination?: string;
     tripName?: string;
+    transportations?: string;
+    arrivalTime?: string;
+    returnDepartureTime?: string;
     googlePlaceId?: string;
     placeCacheId?: string;
     days?: string;
@@ -257,6 +285,7 @@ export default function TripScreen() {
   const [showAdvancedTimes, setShowAdvancedTimes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingPlanRef = useRef(false);
+  const [submittedTripParams, setSubmittedTripParams] = useState<TripLoadingParams | null>(null);
 
   // Search Places Modal state
   const [searchModalVisible, setSearchModalVisible] = useState(false);
@@ -266,8 +295,50 @@ export default function TripScreen() {
   const searchDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchReqSeqRef = useRef<number>(0);
 
+  const resetSubmittedForm = () => {
+    searchReqSeqRef.current++;
+    if (searchDebounceTimerRef.current) clearTimeout(searchDebounceTimerRef.current);
+    searchDebounceTimerRef.current = null;
+    setTripName('');
+    setNumberOfDays(3);
+    setStartDateStr(getTodayStr());
+    setShowDatePicker(false);
+    setCalendarMonthOffset(0);
+    setPeopleCount(2);
+    setBudget(10);
+    setSelectedPlaces([]);
+    setSelectedNeeds([]);
+    setSelectedCompanion('COUPLE');
+    setSelectedTransports(['PLANE']);
+    setArrivalTime('');
+    setReturnDepartureTime('');
+    setShowAdvancedTimes(false);
+    setSearchModalVisible(false);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchLoading(false);
+    setFailedTripNotice(null);
+    setViewMode('my-trips');
+    // Clear old AI/retry params as well, so returning to this route cannot refill the form.
+    const clearedParams: Record<string, string | undefined> = { view: 'my-trips' };
+    for (const key of TRIP_FORM_PARAMS) clearedParams[key] = undefined;
+    navigation.setParams(clearedParams);
+  };
+
+  const hasPrefillParams = TRIP_FORM_PARAMS.some((key) => Boolean(params[key]));
+  useEffect(() => {
+    if (!submittedTripParams || params.view !== 'my-trips' || hasPrefillParams) return;
+    // Let the cleared route commit to navigation history before opening the loading screen.
+    const timer = setTimeout(() => {
+      setSubmittedTripParams(null);
+      router.push({ pathname: '/trip-loading', params: submittedTripParams });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [submittedTripParams, params.view, hasPrefillParams]);
+
   useEffect(() => {
     return () => {
+      searchReqSeqRef.current++;
       if (searchDebounceTimerRef.current) {
         clearTimeout(searchDebounceTimerRef.current);
       }
@@ -306,6 +377,16 @@ export default function TripScreen() {
       if (params.startDate) {
         setStartDateStr(params.startDate);
       }
+      if (params.transportations) {
+        const available = new Set(TRANSPORTATION_OPTIONS.map((item) => item.id));
+        const transports = params.transportations
+          .split(',')
+          .filter((value) => available.has(value));
+        if (transports.length > 0) setSelectedTransports(transports);
+      }
+      if (params.arrivalTime !== undefined) setArrivalTime(params.arrivalTime);
+      if (params.returnDepartureTime !== undefined)
+        setReturnDepartureTime(params.returnDepartureTime);
       if (params.travelCompanion) {
         const comp = params.travelCompanion.toLowerCase();
         if (
@@ -414,6 +495,10 @@ export default function TripScreen() {
     }
   }, [
     params.destination,
+    params.tripName,
+    params.transportations,
+    params.arrivalTime,
+    params.returnDepartureTime,
     params.days,
     params.budget,
     params.view,
@@ -562,15 +647,8 @@ export default function TripScreen() {
                 reason:
                   'Hệ thống AI gặp sự cố kết nối hoặc quá tải tạm thời. WEGO đã tự động hoàn lại 1 lượt tạo vào tài khoản của bạn.',
               });
-              if (user) {
-                usersApi
-                  .getMyProfile()
-                  .then((p) => {
-                    if (p && typeof p.remainingTrips === 'number') {
-                      updateUser({ remainingTrips: p.remainingTrips });
-                    }
-                  })
-                  .catch(() => {});
+              if (userId) {
+                void refreshProfile();
               }
               break;
             }
@@ -585,7 +663,7 @@ export default function TripScreen() {
     } catch (err) {
       setTripsError(getFriendlyErrorMessage(err));
     }
-  }, [roleFilter, user, updateUser]);
+  }, [roleFilter, userId, refreshProfile]);
 
   // Bắt thông báo lỗi chuyển hướng từ màn hình trip-loading
   useEffect(() => {
@@ -596,41 +674,30 @@ export default function TripScreen() {
           params.failReason ||
           'Hệ thống AI gặp sự cố kết nối hoặc quá tải tạm thời. WEGO đã tự động hoàn lại 1 lượt tạo vào tài khoản của bạn.',
       });
-      if (user) {
-        usersApi
-          .getMyProfile()
-          .then((p) => {
-            if (p && typeof p.remainingTrips === 'number') {
-              updateUser({ remainingTrips: p.remainingTrips });
-            }
-          })
-          .catch(() => {});
+      if (userId) {
+        void refreshProfile();
       }
     }
-  }, [params.failed, params.destination, params.failReason, user, updateUser]);
+  }, [params.failed, params.destination, params.failReason, userId, refreshProfile]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (userId) void refreshProfile();
+    }, [userId, refreshProfile]),
+  );
 
   useEffect(() => {
-    if (user) {
-      usersApi
-        .getMyProfile()
-        .then((p) => {
-          if (p && typeof p.remainingTrips === 'number') {
-            updateUser({ remainingTrips: p.remainingTrips });
-          }
-        })
-        .catch(() => {});
-    }
     if (viewMode === 'my-trips') {
       setLoadingTrips(true);
       fetchTrips().finally(() => setLoadingTrips(false));
     }
-  }, [viewMode, fetchTrips, user?.id]);
+  }, [viewMode, fetchTrips]);
 
   const onRefreshTrips = useCallback(async () => {
     setRefreshingTrips(true);
-    await fetchTrips();
+    await Promise.all([fetchTrips(), refreshProfile()]);
     setRefreshingTrips(false);
-  }, [fetchTrips]);
+  }, [fetchTrips, refreshProfile]);
 
   // Tự động làm mới khi app active trở lại
   useEffect(() => {
@@ -745,7 +812,7 @@ export default function TripScreen() {
     );
   };
 
-  const executeSearchPlaces = async (text: string) => {
+  const executeSearchPlaces = async (text: string, seq = ++searchReqSeqRef.current) => {
     const trimmed = text.trim();
     if (trimmed.length < 2) {
       setSearchResults([]);
@@ -753,7 +820,6 @@ export default function TripScreen() {
       return;
     }
 
-    const seq = ++searchReqSeqRef.current;
     setSearchLoading(true);
     try {
       const results = await placesApi.searchPlaces(trimmed, 15);
@@ -774,6 +840,7 @@ export default function TripScreen() {
 
   const handleSearchPlaces = (queryText: string) => {
     setSearchQuery(queryText);
+    const seq = ++searchReqSeqRef.current;
 
     // Hủy timer debounce trước đó
     if (searchDebounceTimerRef.current) {
@@ -791,7 +858,7 @@ export default function TripScreen() {
     // Đặt lịch tìm kiếm sau 400ms không gõ thêm
     setSearchLoading(true);
     searchDebounceTimerRef.current = setTimeout(() => {
-      void executeSearchPlaces(trimmed);
+      void executeSearchPlaces(trimmed, seq);
     }, 400);
   };
 
@@ -915,23 +982,41 @@ export default function TripScreen() {
         selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds : undefined,
       });
 
-      router.push({
-        pathname: '/trip-loading' as any,
-        params: {
-          tripId: String(res.tripId),
-          destination,
-          peopleCount: peopleCount.toString(),
-          days: numberOfDays.toString(),
-          budget: safeBudget.toString(),
-          companion,
-          interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : '',
-          startDate: startDateStr,
-          selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds.join(',') : '',
-        },
-      });
+      // The accepted request has already consumed one credit on BE.
+      updateUser({ remainingTrips: Math.max(0, (user.remainingTrips ?? 0) - 1) });
+      void refreshProfile();
+
+      // Snapshot before resetting: the loading route can restore this form if generation fails.
+      const loadingParams = {
+        tripId: String(res.tripId),
+        destination,
+        tripName: tripName.trim() || destination,
+        peopleCount: peopleCount.toString(),
+        days: numberOfDays.toString(),
+        budget: safeBudget.toString(),
+        companion,
+        travelCompanion: selectedCompanion,
+        transportations: selectedTransports.join(','),
+        arrivalTime,
+        returnDepartureTime,
+        interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : '',
+        startDate: startDateStr,
+        selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds.join(',') : '',
+      };
+      resetSubmittedForm();
+      setSubmittedTripParams(loadingParams);
     } catch (err) {
       const msg = getFriendlyErrorMessage(err);
+      if (err instanceof RequestTimeoutError) {
+        void refreshProfile();
+        toast.warning(
+          'Chưa xác định được yêu cầu đã được tiếp nhận hay chưa. Vui lòng kiểm tra mục Chuyến đi trước khi tạo lại.',
+          'Máy chủ phản hồi quá lâu',
+        );
+        return;
+      }
       if (msg.includes('Không đủ lượt tạo trip') || msg.includes('credit')) {
+        void refreshProfile();
         setConfirmModal({
           visible: true,
           title: 'Hết lượt tạo chuyến đi AI',
@@ -1290,7 +1375,8 @@ export default function TripScreen() {
                             lineHeight: 18,
                           }}
                         >
-                          AI đang lên kế hoạch cho chuyến đi. Bấm vào đây để tiếp tục theo dõi tiến trình.
+                          AI đang lên kế hoạch cho chuyến đi. Bấm vào đây để tiếp tục theo dõi tiến
+                          trình.
                         </Text>
 
                         <View

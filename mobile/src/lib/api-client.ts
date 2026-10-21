@@ -1,6 +1,7 @@
 import { env } from './env';
 import { clearAuth, getAuthToken, getRefreshToken, setAuthToken, setRefreshToken } from './storage';
 import type { TokenPairResponse } from './types/api.types';
+import { withRequestTimeout } from './request-timeout';
 
 /** Hình dạng JSON lỗi mà `AllExceptionsFilter` bên api luôn trả về. */
 export interface ApiErrorBody {
@@ -72,17 +73,18 @@ export function getFriendlyErrorMessage(err: unknown): string {
 
 export interface ApiFetchOptions {
   skipAuth?: boolean;
+  timeoutMs?: number;
 }
 
 let isRefreshing = false;
-let refreshSubscribers: ((token: string | null) => void)[] = [];
+let refreshSubscribers: ((token: string | null, error?: unknown) => void)[] = [];
 
-function subscribeTokenRefresh(cb: (token: string | null) => void) {
+function subscribeTokenRefresh(cb: (token: string | null, error?: unknown) => void) {
   refreshSubscribers.push(cb);
 }
 
-function onRefreshed(token: string | null) {
-  refreshSubscribers.forEach((cb) => cb(token));
+function onRefreshed(token: string | null, error?: unknown) {
+  refreshSubscribers.forEach((cb) => cb(token, error));
   refreshSubscribers = [];
 }
 
@@ -98,6 +100,18 @@ export function setOnUnauthorizedCallback(cb: () => void) {
  * Tự động gắn token, format Content-Type, và tự động refresh token khi gặp 401.
  */
 export async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  options?: ApiFetchOptions,
+): Promise<T> {
+  return withRequestTimeout(
+    (signal) => performApiFetch<T>(path, { ...init, signal }, options),
+    options?.timeoutMs,
+    init?.signal,
+  );
+}
+
+async function performApiFetch<T>(
   path: string,
   init?: RequestInit,
   options?: ApiFetchOptions,
@@ -120,6 +134,7 @@ export async function apiFetch<T>(
     }
   }
 
+  if (init?.signal?.aborted) throw new Error('Yêu cầu đã được hủy.');
   const response = await fetch(`${env.apiUrl}${path}`, {
     ...init,
     headers,
@@ -154,22 +169,29 @@ export async function apiFetch<T>(
       isRefreshing = true;
       let tokenPair: TokenPairResponse;
       try {
-        const refreshResponse = await fetch(`${env.apiUrl}/api/v1/auth/refresh`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-
-        if (!refreshResponse.ok) {
-          throw new Error('Refresh token invalid or expired');
-        }
-
-        tokenPair = (await refreshResponse.json()) as TokenPairResponse;
-        await setAuthToken(tokenPair.accessToken);
-        await setRefreshToken(tokenPair.refreshToken);
-      } catch {
+        tokenPair = await withRequestTimeout(
+          async (signal) => {
+            const refreshResponse = await fetch(`${env.apiUrl}/api/v1/auth/refresh`, {
+              method: 'POST',
+              signal,
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ refreshToken }),
+            });
+            if (!refreshResponse.ok) throw new Error('Refresh token invalid or expired');
+            const tokens = (await refreshResponse.json()) as TokenPairResponse;
+            if (signal.aborted) throw new Error('Yêu cầu đã được hủy.');
+            await setAuthToken(tokens.accessToken);
+            await setRefreshToken(tokens.refreshToken);
+            return tokens;
+          },
+          options?.timeoutMs,
+          init?.signal,
+        );
+      } catch (error) {
         isRefreshing = false;
-        onRefreshed(null);
+        onRefreshed(null, init?.signal?.aborted ? error : undefined);
+        // A timeout/cancel cannot establish that the refresh token is invalid.
+        if (init?.signal?.aborted) throw error;
         await clearAuth();
         if (onUnauthorizedCallback) onUnauthorizedCallback();
         throw new ApiError(response.status, unauthorizedBody);
@@ -190,10 +212,11 @@ export async function apiFetch<T>(
     } else {
       // Already refreshing, queue this request
       return new Promise<T>((resolve, reject) => {
-        subscribeTokenRefresh(async (newToken) => {
+        subscribeTokenRefresh(async (newToken, error) => {
           if (!newToken) {
-            return reject(new ApiError(response.status, unauthorizedBody));
+            return reject(error ?? new ApiError(response.status, unauthorizedBody));
           }
+          if (init?.signal?.aborted) return reject(new Error('Yêu cầu đã được hủy.'));
           try {
             headers['Authorization'] = `Bearer ${newToken}`;
             const retryRes = await fetch(`${env.apiUrl}${path}`, {

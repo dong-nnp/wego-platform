@@ -74,6 +74,7 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
 interface AuthContextValue extends AuthState {
   login: (response: AuthResponse) => Promise<void>;
   updateUser: (partialUser: Partial<AuthUser>) => void;
+  refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -85,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   userRef.current = state.user;
   const profileRevision = useRef(0);
   const persistenceQueue = useRef(Promise.resolve());
+  const profileRequestId = useRef(0);
 
   useEffect(() => {
     async function initAuth() {
@@ -135,33 +137,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   }, []);
 
-  // Every avatar reads the same BE profile, including restored email sessions.
+  const refreshProfile = React.useCallback(async () => {
+    if (!userRef.current) return;
+    const requestId = ++profileRequestId.current;
+    const revision = profileRevision.current;
+    try {
+      const profile = await usersApi.getMyProfile();
+      if (
+        requestId !== profileRequestId.current ||
+        revision !== profileRevision.current ||
+        profile.id !== userRef.current?.id
+      ) {
+        return;
+      }
+      userRef.current = profile;
+      dispatch({ type: 'REFRESH_PROFILE', payload: profile });
+      persistenceQueue.current = persistenceQueue.current
+        .then(() => saveStoredUser(profile))
+        .catch(() => {});
+    } catch {
+      // Offline sessions retain the last profile fetched from the server.
+    }
+  }, []);
+
+  // Every screen reads the same profile; explicit refreshes also update persisted credits.
   useEffect(() => {
     if (state.status !== 'authenticated') return;
-    let active = true;
-    const refreshProfile = async () => {
-      const revision = profileRevision.current;
-      try {
-        const profile = await usersApi.getMyProfile();
-        if (!active || revision !== profileRevision.current) return;
-        userRef.current = profile;
-        dispatch({ type: 'REFRESH_PROFILE', payload: profile });
-        persistenceQueue.current = persistenceQueue.current
-          .then(() => saveStoredUser(profile))
-          .catch(() => {});
-      } catch {
-        // Offline sessions retain the last profile fetched from the server.
-      }
-    };
     void refreshProfile();
     const subscription = AppState.addEventListener('change', (next) => {
       if (next === 'active') void refreshProfile();
     });
     return () => {
-      active = false;
+      profileRequestId.current += 1;
       subscription.remove();
     };
-  }, [state.status, state.user?.id]);
+  }, [state.status, state.user?.id, refreshProfile]);
 
   const logout = React.useCallback(async () => {
     userRef.current = null;
@@ -172,8 +182,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const contextValue = React.useMemo<AuthContextValue>(
-    () => ({ ...state, login, updateUser, logout }),
-    [state, login, updateUser, logout],
+    () => ({ ...state, login, updateUser, refreshProfile, logout }),
+    [state, login, updateUser, refreshProfile, logout],
   );
 
   return <AuthContext.Provider value={contextValue}>{children}</AuthContext.Provider>;

@@ -68,9 +68,11 @@ export function ProfileOverview() {
       ]);
       if (data) {
         setProfileData(data);
-        if (data.avatarUrl !== undefined || data.fullName) {
-          updateUser({ fullName: data.fullName, avatarUrl: data.avatarUrl });
-        }
+        updateUser({
+          fullName: data.fullName,
+          avatarUrl: data.avatarUrl,
+          remainingTrips: data.remainingTrips,
+        });
       }
       if (actsRes?.data) setActivities(actsRes.data);
       if (topDest) setTopDestination(topDest);
@@ -167,8 +169,8 @@ export function ProfileOverview() {
                 <Image source={primaryPlan.icon} style={styles.planIcon} resizeMode="contain" />
                 <Text style={styles.planTitle}>{primaryPlan.title}</Text>
                 <Text style={styles.planSubtitle}>
-                  {profileData?.remainingTrips !== undefined
-                    ? `Còn ${profileData.remainingTrips} lượt tạo lịch trình AI`
+                  {(user?.remainingTrips ?? profileData?.remainingTrips) !== undefined
+                    ? `Còn ${user?.remainingTrips ?? profileData?.remainingTrips} lượt tạo lịch trình AI`
                     : primaryPlan.subtitle}
                 </Text>
               </View>
