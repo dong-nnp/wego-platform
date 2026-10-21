@@ -4,13 +4,22 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PaymentMethod, PaymentStatus, PaymentType, Prisma, QuotaAction } from '@prisma/client';
+import {
+  NotificationType,
+  PaymentMethod,
+  PaymentStatus,
+  PaymentType,
+  Prisma,
+  QuotaAction,
+} from '@prisma/client';
 import { randomInt } from 'crypto';
 
 import { AppConfig } from '../../config/configuration';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import {
   CreatePaymentResponseDto,
@@ -38,6 +47,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly payos: PayosGateway,
     configService: ConfigService,
+    @Optional() private readonly notificationDispatcher?: NotificationDispatcherService,
   ) {
     this.payosConfig = configService.getOrThrow<AppConfig['payos']>('payos');
   }
@@ -252,7 +262,7 @@ export class PaymentsService {
     return this.prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUnique({
         where: { transactionCode },
-        include: { tripPackage: { select: { tripCount: true } } },
+        include: { tripPackage: { select: { name: true, tripCount: true } } },
       });
       if (!payment) return false;
       if (payment.amount.toNumber() !== amount) {
@@ -296,6 +306,29 @@ export class PaymentsService {
           description: `payOS payment ${transactionCode}`,
         },
       });
+
+      if (this.notificationDispatcher) {
+        const packageName = payment.tripPackage?.name || 'Gói chuyến đi';
+        const tripCount = payment.tripPackage.tripCount;
+        await this.notificationDispatcher.enqueueOutbox(
+          {
+            eventKey: `PAYMENT:${payment.id}:SUCCESS`,
+            eventType: 'PAYMENT_SUCCESS',
+            payload: {
+              userId: payment.userId,
+              senderId: null,
+              type: NotificationType.SYSTEM,
+              referenceType: null,
+              referenceId: payment.id,
+              title: 'Thanh toán thành công 🎉',
+              content: `Bạn đã nạp thành công ${packageName} (+${tripCount} lượt tạo chuyến). Số dư hiện tại: ${user.remainingTrips} lượt.`,
+              eventKey: `PAYMENT:${payment.id}:SUCCESS`,
+            },
+          },
+          tx,
+        );
+      }
+
       return true;
     });
   }

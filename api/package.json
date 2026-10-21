@@ -97,7 +97,8 @@
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
     "moduleNameMapper": {
-      "^src/(.*)$": "<rootDir>/$1"
+      "^src/(.*)$": "<rootDir>/$1",
+      "^@nestjs/schedule$": "<rootDir>/test-mocks/schedule.mock.js"
     }
   }
 }

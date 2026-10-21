@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useReducer, useRef } from 'react';
 import { AppState } from 'react-native';
 import { usersApi } from '@/features/profile/api/users.api';
+import { notificationStore } from '@/features/notifications/notification-store';
 import { setOnUnauthorizedCallback } from './api-client';
 import {
   clearAuth,
@@ -96,14 +97,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const storedUser = await getStoredUser();
 
         if (token && refresh) {
+          notificationStore.handleUserChange(storedUser?.id ?? null);
           dispatch({
             type: 'RESTORE_SESSION',
             payload: { user: storedUser, accessToken: token, refreshToken: refresh },
           });
         } else {
+          notificationStore.reset();
           dispatch({ type: 'LOGOUT' });
         }
       } catch {
+        notificationStore.reset();
         dispatch({ type: 'LOGOUT' });
       }
     }
@@ -113,6 +117,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setOnUnauthorizedCallback(() => {
       userRef.current = null;
       profileRevision.current += 1;
+      notificationStore.reset();
       dispatch({ type: 'LOGOUT' });
     });
   }, []);
@@ -121,6 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await persistenceQueue.current;
     userRef.current = response.user;
     profileRevision.current += 1;
+    notificationStore.handleUserChange(response.user.id);
     await saveAuthSession(response.accessToken, response.refreshToken, response.user);
     dispatch({ type: 'LOGIN_SUCCESS', payload: response });
   }, []);
@@ -176,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = React.useCallback(async () => {
     userRef.current = null;
     profileRevision.current += 1;
+    notificationStore.reset();
     await persistenceQueue.current;
     await clearAuth();
     dispatch({ type: 'LOGOUT' });

@@ -7,7 +7,12 @@ const ts = require('typescript');
 
 // Load the real TS modules with native/network boundaries mocked, without Metro.
 function loadModule(relativePath, mocks = {}, globals = {}) {
-  const filename = path.join(__dirname, '..', relativePath);
+  const { existsSync } = require('node:fs');
+  let filename = path.join(__dirname, '..', relativePath);
+  if (!existsSync(filename)) {
+    const hoisted = path.join(__dirname, '../..', relativePath);
+    if (existsSync(hoisted)) filename = hoisted;
+  }
   const source = ts.transpileModule(readFileSync(filename, 'utf8'), {
     compilerOptions: {
       module: ts.ModuleKind.CommonJS,
@@ -23,11 +28,16 @@ function loadModule(relativePath, mocks = {}, globals = {}) {
       require: (name) => {
         if (name in mocks) return mocks[name];
         if (name === './request-timeout') return loadModule('src/lib/request-timeout.ts');
+        if (name === '@/features/notifications/notification-store') {
+          return { notificationStore: { handleUserChange: () => {}, reset: () => {} } };
+        }
         throw new Error(`Unexpected dependency: ${name}`);
       },
       AbortController,
       setTimeout,
       clearTimeout,
+      setInterval,
+      clearInterval,
       ...globals,
     },
     { filename },
@@ -395,6 +405,31 @@ test('category fallback searches the requested subject and excludes unrelated re
   assert.equal(requests, 2);
   assert.equal(result.data.length, 1);
   assert.equal(result.data[0].name, 'Thác Datanla');
+});
+
+test('category with fewer than 6 discovery places supplements via searchPlaces to achieve at least 6 recommendations', async () => {
+  const existingPlace = {
+    googlePlaceId: 'existing-city-1',
+    name: 'Café Giảng',
+    category: 'city',
+  };
+  const supplementaryPlaces = Array.from({ length: 6 }, (_, i) =>
+    recommendationPlace(i + 10, ['shopping_mall']),
+  );
+  const client = recommendationClient({
+    discovery: async (params) => {
+      assert.equal(params.category, 'city');
+      return { data: [existingPlace] };
+    },
+    search: async (params) => {
+      assert.ok(params.category.includes('shopping_mall'));
+      return supplementaryPlaces;
+    },
+  });
+  const result = await client.getHomeRecommendations(false, 'city');
+  assert.equal(result.data.length, 7);
+  assert.equal(result.data[0].googlePlaceId, 'existing-city-1');
+  assert.equal(result.data[1].category, 'city');
 });
 
 const tripInvites = loadModule('src/lib/trip-invite.ts', {}, { URL });
@@ -1142,3 +1177,271 @@ test('web multipart retains Blob upload with original filename', async () => {
   assert.equal(request.body.part.value, blob);
   assert.equal(request.body.part.name, 'avatar.png');
 });
+
+test('notification store throttles unread count requests to 60s and dedupes concurrent calls', async () => {
+  let apiCallCount = 0;
+  const mockApi = {
+    notificationsApi: {
+      getUnreadCount: async () => {
+        apiCallCount++;
+        return { unreadCount: 5 };
+      },
+    },
+  };
+
+  const appStateListeners = [];
+  const mockReactNative = {
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_event, handler) => {
+        appStateListeners.push(handler);
+        return { remove: () => {} };
+      },
+    },
+  };
+
+  const { notificationStore } = loadModule(
+    'src/features/notifications/notification-store.ts',
+    {
+      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+      'react-native': mockReactNative,
+      './api/notifications.api': mockApi,
+    },
+  );
+
+  notificationStore.handleUserChange(1);
+
+  // 1. Concurrent calls coalesce into 1 API request
+  const [c1, c2, c3] = await Promise.all([
+    notificationStore.refresh(),
+    notificationStore.refresh(),
+    notificationStore.refresh(),
+  ]);
+  assert.equal(c1, 5);
+  assert.equal(c2, 5);
+  assert.equal(c3, 5);
+  assert.equal(apiCallCount, 1);
+
+  // 2. Throttle within 60s: Calling refresh again immediately does NOT hit the network
+  const c4 = await notificationStore.refresh(false);
+  assert.equal(c4, 5);
+  assert.equal(apiCallCount, 1);
+
+  // 3. Optimistic decrement and setAllRead
+  notificationStore.decrementUnread(1);
+  assert.equal(notificationStore.getUnreadCount(), 4);
+
+  notificationStore.setAllRead();
+  assert.equal(notificationStore.getUnreadCount(), 0);
+  notificationStore.reset();
+});
+
+test('notification store isolates unread count across user sessions (Logout A -> Login B)', async () => {
+  let currentUserInApi = 1;
+  const mockApi = {
+    notificationsApi: {
+      getUnreadCount: async () => {
+        return { unreadCount: currentUserInApi === 1 ? 8 : 2 };
+      },
+    },
+  };
+
+  const mockReactNative = {
+    AppState: {
+      currentState: 'active',
+      addEventListener: () => ({ remove: () => {} }),
+    },
+  };
+
+  const { notificationStore } = loadModule(
+    'src/features/notifications/notification-store.ts',
+    {
+      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+      'react-native': mockReactNative,
+      './api/notifications.api': mockApi,
+    },
+  );
+
+  // User A logs in
+  notificationStore.handleUserChange(1);
+  await notificationStore.refresh(true);
+  assert.equal(notificationStore.getUnreadCount(), 8);
+
+  // User A logs out
+  notificationStore.reset();
+  assert.equal(notificationStore.getUnreadCount(), 0);
+
+  // User B logs in
+  currentUserInApi = 2;
+  notificationStore.handleUserChange(2);
+  await notificationStore.refresh(true);
+  assert.equal(notificationStore.getUnreadCount(), 2);
+  notificationStore.reset();
+});
+
+test('notification store discards late in-flight responses if user logs out or switches account before response arrives', async () => {
+  let resolveUserAFetch;
+  const mockApi = {
+    notificationsApi: {
+      getUnreadCount: () => {
+        return new Promise((resolve) => {
+          resolveUserAFetch = resolve;
+        });
+      },
+    },
+  };
+
+  const mockReactNative = {
+    AppState: {
+      currentState: 'active',
+      addEventListener: () => ({ remove: () => {} }),
+    },
+  };
+
+  const { notificationStore } = loadModule(
+    'src/features/notifications/notification-store.ts',
+    {
+      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+      'react-native': mockReactNative,
+      './api/notifications.api': mockApi,
+    },
+  );
+
+  // User A logs in and starts fetch
+  notificationStore.handleUserChange(1);
+  const fetchPromise = notificationStore.refresh(true);
+
+  // Before fetch resolves, User A logs out!
+  notificationStore.reset();
+  assert.equal(notificationStore.getUnreadCount(), 0);
+
+  // Now the slow network response for User A finally arrives
+  resolveUserAFetch({ unreadCount: 15 });
+  await fetchPromise;
+
+  // Store must still be 0, NOT 15!
+  assert.equal(notificationStore.getUnreadCount(), 0);
+  notificationStore.reset();
+});
+
+test('notification store preserves User B fetchPromise reference when User A late response finally completes', async () => {
+  let resolveUserA;
+  let resolveUserB;
+
+  const mockApi = {
+    notificationsApi: {
+      getUnreadCount: () => {
+        return new Promise((resolve) => {
+          if (!resolveUserA) {
+            resolveUserA = resolve;
+          } else {
+            resolveUserB = resolve;
+          }
+        });
+      },
+    },
+  };
+
+  const mockReactNative = {
+    AppState: {
+      currentState: 'active',
+      addEventListener: () => ({ remove: () => {} }),
+    },
+  };
+
+  const { notificationStore } = loadModule(
+    'src/features/notifications/notification-store.ts',
+    {
+      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+      'react-native': mockReactNative,
+      './api/notifications.api': mockApi,
+    },
+  );
+
+  // 1. User A starts request
+  notificationStore.handleUserChange(1);
+  const promiseA = notificationStore.refresh(true);
+
+  // 2. User logs out and switches to User B, starting a new request for B
+  notificationStore.handleUserChange(2);
+  const promiseB = notificationStore.refresh(true);
+
+  // At this moment, store.fetchPromise points to promiseB
+  // 3. Late response for A completes!
+  resolveUserA({ unreadCount: 10 });
+  await promiseA;
+
+  // 4. Calling refresh() immediately while promiseB is still pending MUST return promiseB (deduped),
+  // proving that promiseA's finally block did NOT nullify store.fetchPromise!
+  const promiseB2 = notificationStore.refresh(false);
+  assert.equal(promiseB2, promiseB);
+
+  // 5. Finally User B completes
+  resolveUserB({ unreadCount: 3 });
+  const countB = await promiseB;
+  assert.equal(countB, 3);
+  assert.equal(notificationStore.getUnreadCount(), 3);
+  notificationStore.reset();
+});
+
+test('notification store manages active polling lifecycle based on app state and auth', async () => {
+  let appStateListener;
+  const mockReactNative = {
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_event, handler) => {
+        appStateListener = handler;
+        return { remove: () => {} };
+      },
+    },
+  };
+
+  let intervalsCreated = 0;
+  let intervalsCleared = 0;
+  const originalSetInterval = setInterval;
+  const originalClearInterval = clearInterval;
+
+  global.setInterval = (fn, ms) => {
+    intervalsCreated++;
+    return originalSetInterval(fn, ms);
+  };
+  global.clearInterval = (id) => {
+    intervalsCleared++;
+    originalClearInterval(id);
+  };
+
+  try {
+    const { notificationStore } = loadModule(
+      'src/features/notifications/notification-store.ts',
+      {
+        react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+        'react-native': mockReactNative,
+        './api/notifications.api': { notificationsApi: { getUnreadCount: async () => ({ unreadCount: 1 }) } },
+      },
+      {
+        setInterval: global.setInterval,
+        clearInterval: global.clearInterval,
+      },
+    );
+
+    // Logging in while active starts polling interval
+    notificationStore.handleUserChange(1);
+    assert.ok(intervalsCreated >= 1);
+
+    // App goes to background -> interval cleared
+    appStateListener('background');
+    assert.ok(intervalsCleared >= 1);
+
+    // App returns to active -> interval restarted
+    appStateListener('active');
+    assert.ok(intervalsCreated >= 2);
+
+    // Logout -> interval cleared
+    notificationStore.reset();
+    assert.ok(intervalsCleared >= 2);
+  } finally {
+    global.setInterval = originalSetInterval;
+    global.clearInterval = originalClearInterval;
+  }
+});
+

@@ -26,6 +26,7 @@ describe('UsersService', () => {
     uploadAsset: { findFirst: jest.Mock; update: jest.Mock; updateMany: jest.Mock };
     favorite: { count: jest.Mock; findMany: jest.Mock };
     placeReview: { count: jest.Mock; findMany: jest.Mock };
+    trip: { findMany: jest.Mock };
     $transaction: jest.Mock;
   };
 
@@ -43,6 +44,9 @@ describe('UsersService', () => {
       },
       placeReview: {
         count: jest.fn(),
+        findMany: jest.fn(),
+      },
+      trip: {
         findMany: jest.fn(),
       },
       $transaction: jest.fn(async (callback: (tx: typeof prisma) => unknown) => callback(prisma)),
@@ -191,5 +195,28 @@ describe('UsersService', () => {
     expect(result.data[0].rating).toBe(5);
     expect(result.data[0].place.name).toBe('Quán Cafe Đẹp');
     expect(result.data[0].photos[0].url).toBe('https://res.cloudinary.com/review1.jpg');
+  });
+
+  it('cleans postal codes (e.g. 100000) and administrative prefixes from top destination', async () => {
+    prisma.trip.findMany.mockResolvedValue([
+      {
+        id: 1,
+        title: 'Chuyến đi Hà Nội 100000',
+        places: [
+          {
+            placeCache: {
+              name: 'La Poste Cafe',
+              formattedAddress: '123 Phố Huế, Hàng Bài, Hoàn Kiếm, Hà Nội 100000, Việt Nam',
+              photos: [{ url: 'https://res.cloudinary.com/laposte.jpg' }],
+            },
+          },
+        ],
+      },
+    ]);
+
+    const result = await service.getTopDestination(1);
+    expect(result.destination).toBe('Hà Nội');
+    expect(result.completedTripsCount).toBe(1);
+    expect(result.coverPhoto).toBe('https://res.cloudinary.com/laposte.jpg');
   });
 });

@@ -14,6 +14,13 @@ export interface ListNotificationsQuery {
 
 export const notificationsApi = {
   /**
+   * Lấy số lượng thông báo chưa đọc (tối ưu hóa - không query full danh sách)
+   */
+  async getUnreadCount(): Promise<{ unreadCount: number }> {
+    return apiFetch<{ unreadCount: number }>('/api/v1/notifications/unread-count');
+  },
+
+  /**
    * Lấy danh sách thông báo của người dùng
    */
   async getNotifications(params?: ListNotificationsQuery): Promise<NotificationListResponse> {

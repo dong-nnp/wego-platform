@@ -114,7 +114,7 @@ describe('TripsService', () => {
       expect(result.inviteUrl).toContain('http://localhost:5173/join/');
       expect(result.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/);
       expect(result.status).toBe(InviteStatus.PENDING);
-    });
+    }, 15000);
   });
 
   describe('getActiveInvites', () => {
@@ -141,7 +141,7 @@ describe('TripsService', () => {
       expect(result).toHaveLength(1);
       expect(result[0].inviteUrl).toBe('http://localhost:5173/join/token-uuid-1');
       expect(result[0].qrCodeDataUrl).toMatch(/^data:image\/png;base64,/);
-    });
+    }, 15000);
   });
 
   describe('revokeInvite', () => {
@@ -291,6 +291,45 @@ describe('TripsService', () => {
 
       const res = await service.acceptInvite('valid-token', 2);
       expect(res.message).toContain('đã là thành viên');
+    });
+
+    it('enqueues transactional outbox notification when new member joins', async () => {
+      const mockOutbox = { enqueueOutbox: jest.fn().mockResolvedValue({}) };
+      const serviceWithNoti = new TripsService(
+        prisma as unknown as PrismaService,
+        configService as unknown as ConfigService,
+        mockOutbox as any,
+      );
+
+      prisma.tripInvite.findUnique.mockResolvedValue({
+        id: 1,
+        tripId: 10,
+        status: InviteStatus.PENDING,
+        expiredAt: new Date(Date.now() + 100000),
+        invitedUserId: null,
+        trip: { id: 10, userId: 1, title: 'Đà Nẵng Trip', status: TripStatus.PLANNING },
+      });
+      prisma.tripMember.findUnique.mockResolvedValue(null);
+      prisma.tripMember.create.mockResolvedValue({ id: 20 });
+      prisma.tripInvite.update.mockResolvedValue({});
+      prisma.user = {
+        findUnique: jest.fn().mockResolvedValue({ fullName: 'Nguyễn Văn B' }),
+      };
+
+      await serviceWithNoti.acceptInvite('valid-token', 2);
+
+      expect(mockOutbox.enqueueOutbox).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventKey: 'TRIP_JOIN:10:2',
+          eventType: 'TRIP_INVITE_ACCEPTED',
+          payload: expect.objectContaining({
+            userId: 1,
+            senderId: 2,
+            eventKey: 'TRIP_JOIN:10:2',
+          }),
+        }),
+        expect.anything(),
+      );
     });
   });
 

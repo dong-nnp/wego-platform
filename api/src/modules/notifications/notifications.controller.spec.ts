@@ -99,4 +99,15 @@ describe('NotificationsController HTTP contract', () => {
     expect(service.markAllRead).toHaveBeenCalledWith(1);
     expect(service.markRead).not.toHaveBeenCalled();
   });
+
+  it('GET /api/v1/notifications/unread-count returns only the unread count', async () => {
+    service.getUnreadCount = jest.fn().mockResolvedValue({ unreadCount: 7 });
+
+    await request(app.getHttpServer())
+      .get('/api/v1/notifications/unread-count')
+      .expect(200)
+      .expect({ unreadCount: 7 });
+    expect(service.getUnreadCount).toHaveBeenCalledWith(1);
+  });
 });
+

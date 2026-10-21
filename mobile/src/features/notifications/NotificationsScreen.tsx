@@ -1,7 +1,7 @@
 import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -18,6 +18,7 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { notificationsApi } from './api/notifications.api';
+import { notificationStore } from './notification-store';
 import type { NotificationItemResponse } from '@/lib/types/api.types';
 import { notificationFilters, NotificationCategory } from './data';
 import { NotificationListSkeleton } from '@/components/ui/SkeletonPlaceholder';
@@ -92,12 +93,16 @@ export function NotificationsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const lastRefreshTime = useRef<number>(0);
+
   const fetchNotifications = useCallback(async () => {
     try {
       setError(null);
       const res = await notificationsApi.getNotifications({ limit: 50 });
       if (res?.data) {
         setNotifications(res.data.map(mapToDisplay));
+        const unreadTotal = res.data.filter((n) => !n.isRead).length;
+        notificationStore.setUnreadCount(unreadTotal);
       }
     } catch (err: any) {
       setError(getFriendlyErrorMessage(err));
@@ -115,9 +120,18 @@ export function NotificationsScreen() {
   }, [fetchNotifications]);
 
   const onRefresh = useCallback(async () => {
+    const now = Date.now();
+    if (now - lastRefreshTime.current < 2000) {
+      return; // Chống spam vuốt refresh liên tục dưới 2 giây
+    }
+    lastRefreshTime.current = now;
     setRefreshing(true);
-    await fetchNotifications();
-    setRefreshing(false);
+    try {
+      await fetchNotifications();
+      await notificationStore.refresh(true);
+    } finally {
+      setRefreshing(false);
+    }
   }, [fetchNotifications]);
 
   const visibleNotifications = useMemo(
@@ -134,32 +148,56 @@ export function NotificationsScreen() {
 
   const handleNotificationPress = async (item: DisplayNotification) => {
     if (item.unread) {
+      // 1. Optimistic update: Đổi UI ngay lập tức & trừ badge
       setNotifications((current) =>
         current.map((n) => (n.id === item.id ? { ...n, unread: false } : n)),
       );
-      notificationsApi.markRead(item.id).catch(() => null);
+      notificationStore.decrementUnread(1);
+
+      // 2. Gửi API chạy nền, rollback nếu thất bại
+      notificationsApi.markRead(item.id).catch(() => {
+        setNotifications((current) =>
+          current.map((n) => (n.id === item.id ? { ...n, unread: true } : n)),
+        );
+        notificationStore.refresh(true).catch(() => null);
+      });
     }
 
+    // 3. Điều hướng đúng màn hình nghiệp vụ
     if (item.referenceType === 'TRIP' && item.referenceId) {
       router.push({
         pathname: '/trip-plan-detail',
-        params: { tripId: String(item.referenceId) },
+        params: { id: String(item.referenceId), tripId: String(item.referenceId) },
       } as never);
     } else if (item.referenceType === 'POST' && item.referenceId) {
       router.push({
         pathname: '/community-plan-detail',
         params: { id: String(item.referenceId) },
       } as never);
+    } else if (item.referenceType === 'COMMENT' && item.referenceId) {
+      router.push('/(main)/community' as never);
+    } else if (
+      item.title?.toLowerCase().includes('thanh toán') ||
+      item.description?.toLowerCase().includes('nạp thành công')
+    ) {
+      router.push('/(main)/profile' as never);
     }
   };
 
   const markAllAsRead = async () => {
     if (unreadCount === 0) return;
+    const previous = [...notifications];
+
+    // Optimistic update
     setNotifications((current) => current.map((n) => ({ ...n, unread: false })));
+    notificationStore.setAllRead();
+
     try {
       await notificationsApi.markAllRead();
     } catch {
-      // silent
+      // Rollback nếu API lỗi
+      setNotifications(previous);
+      notificationStore.refresh(true).catch(() => null);
     }
   };
 

@@ -126,4 +126,14 @@ describe('NotificationsService', () => {
       data: { isRead: true, readAt: expect.any(Date) },
     });
   });
+
+  it('queries only the unread count with isRead=false', async () => {
+    prisma.notification.count.mockResolvedValue(4);
+
+    await expect(service.getUnreadCount(1)).resolves.toEqual({ unreadCount: 4 });
+    expect(prisma.notification.count).toHaveBeenCalledWith({
+      where: { userId: 1, isRead: false },
+    });
+  });
 });
+

@@ -5,7 +5,7 @@ import { CREDIT_COSTS, CreditAction } from './constants/credit-costs';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { GenerateTripDto } from './dto/generate-trip.dto';
 import { PlacesService } from '../places/places.service';
-import { stripDiacritics } from '../places/utils/text.util';
+import { stripDiacritics, getDestinationSearchTerms } from '../places/utils/text.util';
 import { estimateCostForType } from './constants/place-cost.config';
 import { mapConcurrent, PipelineTimer } from './utils/concurrency.util';
 import { resolveAiPlaceCandidate, PlaceCandidate } from './utils/place-matcher.util';
@@ -465,9 +465,11 @@ Mỗi mục trong lịch trình bao gồm:
    - "activityTitle": Mô tả việc làm (ví dụ: "Dạo phố cổ ngắm đèn lồng", "Tắm biển và chụp ảnh").
    - "aiPlaceName": Ghi đúng tên địa điểm tương ứng trong danh sách ứng viên.
 
-3. NGHỈ TẠI ĐỊA ĐIỂM NGAY TRƯỚC ĐÓ (Nghỉ ngơi, tiếp tục thư giãn tại cùng chỗ):
+3. NGHỈ TẠI ĐỊA ĐIỂM NGAY TRƯỚC ĐÓ (Tiếp tục vui chơi/thư giãn tại cùng chỗ):
    - "itemType": "ACTIVITY", "locationMode": "STAY_AT_PREVIOUS", "placeCacheId": null.
-   - "activityTitle": "Nghỉ ngơi tại chỗ" (hoặc mô tả việc làm).
+   - CHỈ ĐƯỢC PHÉP DÙNG khi ở tại khách sạn/resort lưu trú hoặc tiếp tục vui chơi tại các khu vui chơi phức hợp/công viên lớn (VinWonders, Đầm Sen, Suối Tiên, Bà Nà Hills).
+   - TUYỆT ĐỐI CẤM tạo "Nghỉ ngơi tại chỗ" tại nhà hàng, quán ăn, quán lẩu, quán cafe sau bữa ăn trưa! Du khách KHÔNG BAO GIỜ ngồi 3–5 tiếng nghỉ ngơi tại quán ăn.
+   - BẮT BUỘC BUỔI CHIỀU (13:30 – 17:30): Phải sắp xếp 1–2 địa điểm tham quan / giải trí / check-in / cafe thực tế từ danh sách ứng viên (Bảo tàng, di tích, chợ, trung tâm thương mại, khu vui chơi, cafe view đẹp). TUYỆT ĐỐI KHÔNG để trống cả buổi chiều bằng một thẻ "Nghỉ ngơi tại chỗ".
 
 TUYỆT ĐỐI CẤM TẠO THẺ "THỜI GIAN TỰ DO" HOẶC "CHƯA CHỐT ĐỊA ĐIỂM":
 - Mọi hoạt động phải có nơi đến xác định hoặc nghỉ tại chỗ. Người dùng cần biết rõ đi đâu, làm gì.
@@ -522,9 +524,11 @@ Mỗi mục trong lịch trình bao gồm:
    - BẮT BUỘC chọn ID nơi diễn ra từ danh sách [ID: ...], điền vào "placeCacheId".
    - "activityTitle": Mô tả việc làm (ví dụ: "Dạo phố cổ ngắm đèn lồng", "Tắm biển và chụp ảnh").
    - "aiPlaceName": Ghi đúng tên địa điểm tương ứng trong danh sách ứng viên.
-3. NGHỈ TẠI ĐỊA ĐIỂM NGAY TRƯỚC ĐÓ (Nghỉ ngơi, tiếp tục thư giãn tại cùng chỗ):
+3. NGHỈ TẠI ĐỊA ĐIỂM NGAY TRƯỚC ĐÓ (Tiếp tục vui chơi/thư giãn tại cùng chỗ):
    - "itemType": "ACTIVITY", "locationMode": "STAY_AT_PREVIOUS", "placeCacheId": null.
-   - "activityTitle": "Nghỉ ngơi tại chỗ" (hoặc mô tả việc làm).
+   - CHỈ ĐƯỢC PHÉP DÙNG khi ở tại khách sạn/resort lưu trú hoặc tiếp tục vui chơi tại các khu vui chơi phức hợp/công viên lớn (VinWonders, Đầm Sen, Suối Tiên, Bà Nà Hills).
+   - TUYỆT ĐỐI CẤM tạo "Nghỉ ngơi tại chỗ" tại nhà hàng, quán ăn, quán lẩu, quán cafe sau bữa ăn trưa! Du khách KHÔNG BAO GIỜ ngồi 3–5 tiếng nghỉ ngơi tại quán ăn.
+   - BẮT BUỘC BUỔI CHIỀU (13:30 – 17:30): Phải sắp xếp 1–2 địa điểm tham quan / giải trí / check-in / cafe thực tế từ danh sách ứng viên (Bảo tàng, di tích, chợ, trung tâm thương mại, khu vui chơi, cafe view đẹp). TUYỆT ĐỐI KHÔNG để trống cả buổi chiều bằng một thẻ "Nghỉ ngơi tại chỗ".
 
 TUYỆT ĐỐI CẤM TẠO THẺ "THỜI GIAN TỰ DO" HOẶC "CHƯA CHỐT ĐỊA ĐIỂM":
 - Mọi hoạt động phải có nơi đến xác định hoặc nghỉ tại chỗ. Người dùng cần biết rõ đi đâu, làm gì.
@@ -535,7 +539,7 @@ QUY TẮC BẮT BUỘC VỀ THỜI GIAN & LỊCH TRÌNH:
    - Bữa sáng: 07:00 – 08:30 (ăn sáng PHẢI bắt đầu trong khoảng này)
    - Tham quan sáng: 09:00 – 11:30
    - Bữa trưa: 11:30 – 13:30 (linh hoạt cho khách đến muộn lúc 12:30–13:00 vẫn có thể ăn trưa lúc 13:00–14:00)
-   - Tham quan chiều: 13:30 – 17:30
+   - Tham quan chiều: 13:30 – 17:30 (BẮT BUỘC PHẢI CÓ ít nhất 1 địa điểm tham quan/vui chơi/cafe thực tế trong khung giờ này, TUYỆT ĐỐI KHÔNG để trống hoặc thay bằng nghỉ ngơi kéo dài)
    - Bữa tối: 18:00 – 19:30 (ăn tối PHẢI bắt đầu trong khoảng này)
    - Hoạt động tối (tùy chọn): 20:00 – 22:00
    - TUYỆT ĐỐI KHÔNG sắp bữa ăn ngoài khung giờ sinh học (ví dụ: ăn trưa lúc 15:30 hoặc ăn tối lúc 01:00 là SAI).
@@ -907,6 +911,111 @@ export class AiTripPlannerService {
           return candidate;
         }
       }
+
+      // Fallback: Tìm kiếm trực tiếp trong CSDL PlaceCache theo danh sách từ khóa chuẩn hóa của điểm đến
+      const destTerms = getDestinationSearchTerms(dest);
+      if (destTerms.length > 0) {
+        const orConditions: Prisma.PlaceCacheWhereInput[] = [];
+        for (const term of destTerms) {
+          const termNorm = stripDiacritics(term).toLowerCase();
+          orConditions.push({ searchText: { contains: termNorm } });
+          orConditions.push({ formattedAddress: { contains: term, mode: 'insensitive' } });
+        }
+
+        const localFallbacks = await this.prisma.placeCache.findMany({
+          where: {
+            businessStatus: { not: 'CLOSED_PERMANENTLY' },
+            cacheStatus: 'VALID',
+            id: { notIn: Array.from(ctx.usedPlaceCacheIds) },
+            OR: orConditions,
+          },
+          take: 30,
+          orderBy: [{ googleRating: 'desc' }, { googleReviewCount: 'desc' }],
+        });
+
+        for (const p of localFallbacks) {
+          const lat = p.latitude != null ? parseFloat(String(p.latitude)) : null;
+          const lng = p.longitude != null ? parseFloat(String(p.longitude)) : null;
+          const hasValidCoords =
+            lat != null &&
+            lng != null &&
+            !isNaN(lat) &&
+            !isNaN(lng) &&
+            isFinite(lat) &&
+            isFinite(lng) &&
+            lat >= -90 &&
+            lat <= 90 &&
+            lng >= -180 &&
+            lng <= 180;
+
+          if (!p.id || !p.name || !hasValidCoords) continue;
+
+          const typesStr = (p.types || '').toLowerCase();
+          const nameLower = p.name.toLowerCase();
+
+          if (isVeg) {
+            const hasVeg =
+              nameLower.includes('chay') ||
+              typesStr.includes('vegetarian') ||
+              typesStr.includes('vegan');
+            if (!hasVeg) continue;
+          }
+
+          let matchesCat = true;
+          if (ctx.category === 'MEAL') {
+            const isExcluded =
+              typesStr.includes('lodging') ||
+              typesStr.includes('hotel') ||
+              typesStr.includes('museum') ||
+              typesStr.includes('gym');
+            if (isExcluded) continue;
+            matchesCat =
+              typesStr.includes('restaurant') ||
+              typesStr.includes('food') ||
+              nameLower.includes('quán') ||
+              nameLower.includes('nhà hàng') ||
+              nameLower.includes('cơm') ||
+              nameLower.includes('bún') ||
+              nameLower.includes('phở') ||
+              nameLower.includes('bánh mì');
+          } else if (ctx.category === 'CAFE') {
+            matchesCat =
+              typesStr.includes('cafe') ||
+              typesStr.includes('coffee') ||
+              nameLower.includes('cà phê') ||
+              nameLower.includes('cafe');
+          } else if (ctx.category === 'ATTRACTION') {
+            matchesCat =
+              typesStr.includes('tourist_attraction') ||
+              typesStr.includes('point_of_interest') ||
+              typesStr.includes('museum') ||
+              typesStr.includes('park') ||
+              typesStr.includes('place_of_worship') ||
+              typesStr.includes('amusement_park') ||
+              nameLower.includes('chùa') ||
+              nameLower.includes('nhà thờ') ||
+              nameLower.includes('bảo tàng') ||
+              nameLower.includes('chợ');
+          }
+
+          if (matchesCat) {
+            const candidate = {
+              id: p.id,
+              googlePlaceId: p.googlePlaceId,
+              name: p.name,
+              formattedAddress: p.formattedAddress,
+              latitude: lat,
+              longitude: lng,
+              types: Array.isArray(p.types) ? (p.types as any).join(', ') : p.types,
+            };
+            ctx.allKnownPlaces.push(candidate);
+            this.logger.log(
+              `[supplemental] Lấy thành công ứng viên dự phòng từ PlaceCache: "${candidate.name}" (ID ${candidate.id})`,
+            );
+            return candidate;
+          }
+        }
+      }
     } catch (err: any) {
       this.logger.warn(`[supplemental] Lỗi khi tìm bổ sung: ${err.message}`);
     }
@@ -988,26 +1097,71 @@ export class AiTripPlannerService {
       if (dest) {
         timer.start('t_grounding');
         try {
-          const destNorm = stripDiacritics(dest).toLowerCase();
+          const searchTerms = getDestinationSearchTerms(dest);
           const targetCount = Math.max(20, (dto.numberOfDays ?? 3) * 8);
           const groundedMap = new Map<number, (typeof groundedPlaces)[0]>();
+
+          const orConditions: Prisma.PlaceCacheWhereInput[] = [];
+          for (const term of searchTerms) {
+            const termNorm = stripDiacritics(term).toLowerCase();
+            orConditions.push({ searchText: { contains: termNorm } });
+            orConditions.push({ formattedAddress: { contains: term, mode: 'insensitive' } });
+            orConditions.push({ name: { contains: term, mode: 'insensitive' } });
+          }
 
           // 1. Ưu tiên lấy trực tiếp từ CSDL PlaceCache các địa điểm thực tế tại điểm đến
           const dbPlaces = await this.prisma.placeCache.findMany({
             where: {
               businessStatus: { not: 'CLOSED_PERMANENTLY' },
               cacheStatus: 'VALID',
-              OR: [
-                { searchText: { contains: destNorm } },
-                { formattedAddress: { contains: dest, mode: 'insensitive' } },
-                { name: { contains: dest, mode: 'insensitive' } },
-              ],
+              OR: orConditions,
             },
-            take: targetCount * 2,
-            orderBy: { googleRating: 'desc' },
+            take: Math.max(targetCount * 2, 80),
+            orderBy: [{ googleRating: 'desc' }, { googleReviewCount: 'desc' }],
           });
 
+          // Sắp xếp ưu tiên: có rating cao và nhiều review lên trước, tránh null lên đầu
+          dbPlaces.sort((a, b) => {
+            const rA = a.googleRating != null ? Number(a.googleRating) : 0;
+            const rB = b.googleRating != null ? Number(b.googleRating) : 0;
+            if (rB !== rA) return rB - rA;
+            const cA = a.googleReviewCount ?? 0;
+            const cB = b.googleReviewCount ?? 0;
+            return cB - cA;
+          });
+
+          const excludedTypes = [
+            'hospital', 'doctor', 'health', 'pharmacy',
+            'general_contractor', 'real_estate_agency', 'corporate_office',
+            'finance', 'bank', 'lawyer', 'accounting', 'insurance_agency',
+            'roofing_contractor', 'plumber', 'electrician', 'laundry',
+            'car_repair', 'car_dealer', 'gas_station', 'school', 'university',
+          ];
+
           for (const p of dbPlaces) {
+            const typesStr = (p.types || '').toLowerCase();
+            const hasExcluded = excludedTypes.some((et) => typesStr.includes(et));
+            const hasTourism =
+              typesStr.includes('tourist_attraction') ||
+              typesStr.includes('point_of_interest') ||
+              typesStr.includes('museum') ||
+              typesStr.includes('park') ||
+              typesStr.includes('place_of_worship') ||
+              typesStr.includes('restaurant') ||
+              typesStr.includes('food') ||
+              typesStr.includes('cafe') ||
+              typesStr.includes('lodging') ||
+              typesStr.includes('hotel') ||
+              typesStr.includes('amusement_park');
+
+            if (hasExcluded && !hasTourism) continue;
+
+            const isCorporate =
+              /\b(công ty|tnhh|cổ phần|co\.?,\s*ltd|doanh nghiệp|văn phòng|trụ sở|tư vấn|xây dựng|kỹ thuật in|in ấn)\b/i.test(
+                p.name,
+              );
+            if (isCorporate) continue;
+
             const lat = p.latitude != null ? parseFloat(String(p.latitude)) : null;
             const lng = p.longitude != null ? parseFloat(String(p.longitude)) : null;
             const hasValidCoords =
@@ -1061,8 +1215,19 @@ export class AiTripPlannerService {
                   lng >= -180 &&
                   lng <= 180;
                 const isNotClosed = p.businessStatus !== 'CLOSED_PERMANENTLY';
+                const isCorporate =
+                  /\b(công ty|tnhh|cổ phần|co\.?,\s*ltd|doanh nghiệp|văn phòng|trụ sở|tư vấn|xây dựng|kỹ thuật in|in ấn)\b/i.test(
+                    p.name,
+                  );
 
-                if (p.id && p.name && hasValidCoords && isNotClosed && !groundedMap.has(p.id)) {
+                if (
+                  p.id &&
+                  p.name &&
+                  hasValidCoords &&
+                  isNotClosed &&
+                  !isCorporate &&
+                  !groundedMap.has(p.id)
+                ) {
                   groundedMap.set(p.id, {
                     id: p.id,
                     googlePlaceId: p.googlePlaceId,
@@ -1312,6 +1477,24 @@ export class AiTripPlannerService {
 
                 // 2. Xử lý theo từng locationMode
                 if (locationMode === 'STAY_AT_PREVIOUS') {
+                  // Guard: Không chấp nhận nghỉ ngơi tại chỗ sau bữa ăn hoặc nghỉ ngơi kéo dài > 90 phút
+                  const prevTypes = (previousPlaceInDay?.matchedTypes || '').toLowerCase();
+                  const isAfterDining =
+                    prevTypes.includes('restaurant') ||
+                    prevTypes.includes('food') ||
+                    prevTypes.includes('cafe');
+                  const durationVal = Number(place.duration) || 0;
+                  const isRestActivity = /nghỉ ngơi|nghỉ tại|relax|rest/i.test(
+                    activityTitle || aiRawName || '',
+                  );
+
+                  if (isAfterDining && (durationVal > 90 || isRestActivity)) {
+                    this.logger.warn(
+                      `[generate] Bỏ qua thẻ nghỉ ngơi không hợp lý "${activityTitle || aiRawName}" (${durationVal} phút) tại quán ăn "${previousPlaceInDay?.aiPlaceName}" trong Ngày ${day.dayNumber}`,
+                    );
+                    continue;
+                  }
+
                   // Nghỉ tại địa điểm ngay trước đó
                   if (previousPlaceInDay && previousPlaceInDay.placeCacheId) {
                     placeCacheId = previousPlaceInDay.placeCacheId;
@@ -1475,11 +1658,59 @@ export class AiTripPlannerService {
                   const dedupKey = `id:${placeCacheId}`;
                   if (!isLodging && seenPlaceKeys.has(dedupKey)) {
                     this.logger.warn(
-                      `[generate] Bỏ qua địa điểm trùng lặp "${finalPlaceName}" trong Ngày ${day.dayNumber}`,
+                      `[generate] Bỏ qua địa điểm trùng lặp "${finalPlaceName}" trong Ngày ${day.dayNumber}. Tìm địa điểm thay thế...`,
                     );
-                    continue;
+                    const arrivalHour = place.arrivalTime
+                      ? parseInt(String(place.arrivalTime).split(':')[0], 10)
+                      : 12;
+                    const isMealSlot =
+                      (arrivalHour >= 7 && arrivalHour <= 8) ||
+                      (arrivalHour >= 11 && arrivalHour <= 13) ||
+                      (arrivalHour >= 18 && arrivalHour <= 20);
+
+                    const replacement = await this.findSupplementalPlaces(
+                      {
+                        destination: dest || 'Điểm đến',
+                        category: isMealSlot ? 'MEAL' : 'ATTRACTION',
+                        mealType:
+                          arrivalHour <= 9
+                            ? 'BREAKFAST'
+                            : arrivalHour <= 14
+                              ? 'LUNCH'
+                              : 'DINNER',
+                        targetDate: dto.startDate,
+                        timezone: '+07:00',
+                        anchorCoords: previousPlaceInDay?.coords ?? null,
+                        userHardConstraints: hardConstraints,
+                        budgetTier,
+                        remainingBudgetPerPerson: dailyBudget,
+                        usedPlaceCacheIds: seenPlaceIds,
+                        allKnownPlaces,
+                      },
+                      supplementalTracker,
+                    );
+
+                    if (replacement && !seenPlaceKeys.has(`id:${replacement.id}`)) {
+                      candidateToUse = replacement;
+                      placeCacheId = replacement.id;
+                      finalPlaceName = replacement.name;
+                      matchedTypes = replacement.types ?? null;
+                      isVerified = true;
+                      currentCoords =
+                        replacement.latitude != null && replacement.longitude != null
+                          ? { lat: replacement.latitude, lng: replacement.longitude }
+                          : null;
+                      seenPlaceIds.add(replacement.id);
+                      seenPlaceKeys.add(`id:${replacement.id}`);
+                      this.logger.log(
+                        `[generate] Đã thay thế địa điểm trùng lặp bằng "${replacement.name}" (ID ${replacement.id}) trong Ngày ${day.dayNumber}`,
+                      );
+                    } else {
+                      continue;
+                    }
+                  } else {
+                    seenPlaceKeys.add(dedupKey);
                   }
-                  seenPlaceKeys.add(dedupKey);
                 }
 
                 // 4. Override chi phí thực tế theo loại hình địa điểm (Type-based cost config)

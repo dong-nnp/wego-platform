@@ -1,4 +1,4 @@
-import { stripDiacritics } from '../../places/utils/text.util';
+import { stripDiacritics, getDestinationSearchTerms } from '../../places/utils/text.util';
 
 export interface PlaceCandidate {
   id: number;
@@ -208,17 +208,22 @@ export function resolveAiPlaceCandidate(
 
     // 2. Tra cứu từ batch PlaceCache đã preload sẵn
     if (!matchedPlace && preloadedPlaceCaches.length > 0) {
-      const destNorm = dest ? stripDiacritics(dest).toLowerCase() : '';
+      const destTerms = dest
+        ? getDestinationSearchTerms(dest).map((t) => stripDiacritics(t).toLowerCase())
+        : [];
       const dbMatches = preloadedPlaceCaches.filter((cached) => {
         const cNorm = stripDiacritics(cached.name ?? '').trim();
         if (!cNorm || cNorm.length < 3) return false;
         const isNameMatched = cNorm === aiNorm || cNorm.includes(aiNorm) || aiNorm.includes(cNorm);
         if (!isNameMatched) return false;
 
-        if (destNorm) {
+        if (destTerms.length > 0) {
           const searchNorm = (cached.searchText ?? '').toLowerCase();
           const addrNorm = stripDiacritics(cached.formattedAddress ?? '').toLowerCase();
-          if (!searchNorm.includes(destNorm) && !addrNorm.includes(destNorm)) {
+          const matchedDest = destTerms.some(
+            (t) => searchNorm.includes(t) || addrNorm.includes(t),
+          );
+          if (!matchedDest) {
             return false;
           }
         }

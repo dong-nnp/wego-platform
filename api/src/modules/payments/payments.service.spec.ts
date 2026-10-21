@@ -108,6 +108,46 @@ describe('PaymentsService webhook processing', () => {
     expect(prisma.tripQuotaLog.create).not.toHaveBeenCalled();
   });
 
+  it('enqueues transactional outbox notification with PAYMENT:id:SUCCESS key', async () => {
+    const mockDispatcher = { enqueueOutbox: jest.fn().mockResolvedValue({}) };
+    const serviceWithDispatcher = new PaymentsService(
+      prisma as unknown as PrismaService,
+      payos as unknown as PayosGateway,
+      {
+        getOrThrow: jest.fn().mockReturnValue({
+          returnUrl: 'http://localhost/success',
+          cancelUrl: 'http://localhost/cancel',
+          paymentTtlMinutes: 15,
+        }),
+      } as unknown as ConfigService,
+      mockDispatcher as any,
+    );
+
+    prisma.payment.findUnique
+      .mockResolvedValueOnce({ providerPaymentId: 'payos-link-id' })
+      .mockResolvedValueOnce({
+        ...pendingPayment,
+        tripPackage: { name: 'Gói 5 chuyến đi', tripCount: 5 },
+      });
+
+    await expect(serviceWithDispatcher.handleWebhook(webhook)).resolves.toEqual({
+      success: true,
+      processed: true,
+    });
+
+    expect(mockDispatcher.enqueueOutbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventKey: 'PAYMENT:7:SUCCESS',
+        eventType: 'PAYMENT_SUCCESS',
+        payload: expect.objectContaining({
+          userId: 2,
+          eventKey: 'PAYMENT:7:SUCCESS',
+        }),
+      }),
+      expect.anything(),
+    );
+  });
+
   it('rejects a signed webhook whose amount differs from the database order', async () => {
     prisma.payment.findUnique
       .mockResolvedValueOnce({ providerPaymentId: 'payos-link-id' })

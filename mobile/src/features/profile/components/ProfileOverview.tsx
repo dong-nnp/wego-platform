@@ -276,7 +276,12 @@ export function ProfileOverview() {
                         {topDestination.completedTripsCount} chuyến hoàn thành
                       </Text>
                     </View>
-                    <Text style={styles.destTitle}>{topDestination.destination}</Text>
+                    <Text style={styles.destTitle}>
+                      {topDestination.destination
+                        ?.replace(/\s*\d{4,6}$/, '')
+                        .replace(/^(tỉnh|thành phố|tp\.)\s*/i, '')
+                        .trim()}
+                    </Text>
                   </View>
                 </ImageBackground>
               </View>

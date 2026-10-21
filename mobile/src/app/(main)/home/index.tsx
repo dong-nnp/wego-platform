@@ -108,7 +108,7 @@ export default function HomeScreen() {
       try {
         const [discoveryRes, expRes] = await Promise.allSettled([
           fetchDiscovery(activeCategoryRef.current),
-          placesApi.getExperiences({ limit: 30 }),
+          placesApi.getExperiences({ limit: 100 }),
         ]);
 
         if (seq !== fetchReqSeqRef.current) return;
@@ -199,22 +199,105 @@ export default function HomeScreen() {
       ? discoveryPlaces
       : discoveryPlaces.filter((p) => p.category === activeCategory);
 
-  const filteredExperiences = experiences.filter((exp) => {
+  const cityTabExperiences = experiences.filter((exp) => {
     const matchCity =
       activeExpCity === 'all' || exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
     const isFood = ['food', 'drink', 'dessert'].includes(exp.category?.toLowerCase());
     const matchTab = activeExpTab === 'food' ? isFood : !isFood;
-    if (!matchCity || !matchTab) return false;
+    return matchCity && matchTab;
+  });
 
+  const filteredExperiences = cityTabExperiences.filter((exp) => {
     if (activeExpTab === 'play') {
       if (activeExpPlayCategory !== 'all') {
+        const cat = (exp.category || '').toLowerCase();
+        const title = (exp.activityTitle || '').toLowerCase();
+        const reason = (exp.reason || '').toLowerCase();
+        const badge = (exp.badge || '').toLowerCase();
+
         if (activeExpPlayCategory === 'workshop') {
+          return cat === 'workshop' || title.includes('workshop') || badge.includes('workshop');
+        }
+        if (activeExpPlayCategory === 'cooking') {
           return (
-            exp.category?.toLowerCase() === 'workshop' ||
-            exp.activityTitle?.toLowerCase().includes('workshop')
+            cat === 'cooking' ||
+            title.includes('nấu') ||
+            title.includes('làm bánh') ||
+            title.includes('pha chế') ||
+            title.includes('ẩm thực') ||
+            reason.includes('nấu') ||
+            reason.includes('làm bánh')
           );
         }
-        return exp.category?.toLowerCase() === activeExpPlayCategory.toLowerCase();
+        if (activeExpPlayCategory === 'craft') {
+          return (
+            cat === 'craft' ||
+            title.includes('gốm') ||
+            title.includes('nến') ||
+            title.includes('thủ công') ||
+            title.includes('len') ||
+            title.includes('da') ||
+            title.includes('móc khóa') ||
+            title.includes('handmade') ||
+            reason.includes('thủ công')
+          );
+        }
+        if (activeExpPlayCategory === 'art') {
+          return (
+            cat === 'art' ||
+            title.includes('vẽ') ||
+            title.includes('tranh') ||
+            title.includes('tô tượng') ||
+            title.includes('cổ phục') ||
+            title.includes('nghệ thuật') ||
+            reason.includes('vẽ') ||
+            reason.includes('tranh')
+          );
+        }
+        if (activeExpPlayCategory === 'sport') {
+          return (
+            cat === 'sport' ||
+            title.includes('bắn cung') ||
+            title.includes('bida') ||
+            title.includes('board game') ||
+            title.includes('leo núi') ||
+            title.includes('vận động') ||
+            title.includes('thể thao') ||
+            badge.includes('vận động') ||
+            badge.includes('thể thao')
+          );
+        }
+        if (activeExpPlayCategory === 'outdoor') {
+          return (
+            cat === 'outdoor' ||
+            title.includes('dã ngoại') ||
+            title.includes('picnic') ||
+            title.includes('dâu') ||
+            title.includes('cắm trại') ||
+            title.includes('ngoài trời') ||
+            title.includes('hái dâu') ||
+            title.includes('sông') ||
+            title.includes('biển') ||
+            title.includes('sup') ||
+            title.includes('đạp xe') ||
+            title.includes('rừng') ||
+            reason.includes('dã ngoại') ||
+            reason.includes('picnic') ||
+            reason.includes('cắm trại')
+          );
+        }
+        if (activeExpPlayCategory === 'photobooth') {
+          return (
+            cat === 'photobooth' ||
+            title.includes('photobooth') ||
+            title.includes('chụp ảnh') ||
+            title.includes('studio') ||
+            title.includes('film') ||
+            reason.includes('photobooth') ||
+            reason.includes('chụp ảnh')
+          );
+        }
+        return cat === activeExpPlayCategory.toLowerCase();
       }
     } else {
       if (activeExpFoodCategory !== 'all') {
@@ -224,26 +307,27 @@ export default function HomeScreen() {
         const cat = (exp.category || '').toLowerCase();
 
         if (activeExpFoodCategory === 'trending') {
-          // Món mới & Xu hướng: Chỉ chọn món thực sự có xu hướng/viral (Đang được quan tâm, Hot trend, Sốt, Mới nổi)
-          // Không dùng từ 'mới' chung chung để tránh bắt trúng các món ăn hằng ngày có badge 'Món mới đáng thử'
           return (
             badge.includes('quan tâm') ||
             badge.includes('trend') ||
             badge.includes('mới nổi') ||
             badge.includes('hot') ||
+            badge.includes('mới') ||
             reason.includes('trend') ||
             reason.includes('mới nổi') ||
             reason.includes('sốt') ||
             reason.includes('xếp hàng') ||
             reason.includes('hot') ||
-            reason.includes('“hot”')
+            reason.includes('“hot”') ||
+            reason.includes('bùng nổ') ||
+            reason.includes('thu hút')
           );
         }
 
         if (activeExpFoodCategory === 'specialty') {
-          // Đặc sản & Ăn vặt: Món đặc sản vùng miền, ăn vặt đường phố, cà phê/trà đặc sắc, tráng miệng
           return (
             badge.includes('đặc sản') ||
+            badge.includes('vặt') ||
             title.includes('đặc sản') ||
             reason.includes('đặc sản') ||
             cat === 'dessert' ||
@@ -253,21 +337,22 @@ export default function HomeScreen() {
             title.includes('chè') ||
             title.includes('bánh tráng') ||
             badge.includes('ăn vặt') ||
+            title.includes('kem') ||
+            reason.includes('kem') ||
             reason.includes('đà lạt') ||
             reason.includes('xứ quảng') ||
-            reason.includes('miền trung')
+            reason.includes('miền trung') ||
+            reason.includes('sài gòn') ||
+            reason.includes('hà nội') ||
+            reason.includes('cổ truyền') ||
+            reason.includes('truyền thống') ||
+            badge.includes('truyền thống')
           );
         }
 
         if (activeExpFoodCategory === 'daily') {
-          // Bữa ăn hằng ngày: Món chính ăn no (phở, bún, mì, cơm, lẩu... phục vụ bữa chính)
-          const isSnack =
-            cat === 'dessert' ||
-            cat === 'drink' ||
-            title.includes('chè') ||
-            title.includes('ăn vặt') ||
-            title.includes('bánh tráng');
-          return cat === 'food' && !isSnack;
+          const isSweetOrDrink = cat === 'dessert' || cat === 'drink';
+          return cat === 'food' && !isSweetOrDrink;
         }
 
         return true;
@@ -276,7 +361,11 @@ export default function HomeScreen() {
     return true;
   });
 
-  const displayedExperiences = showAllExp ? filteredExperiences : filteredExperiences.slice(0, 4);
+  // Tự động dùng fallback danh sách trải nghiệm của thành phố/tab nếu bộ lọc chi tiết không có kết quả
+  const activeExperiences =
+    filteredExperiences.length > 0 ? filteredExperiences : cityTabExperiences;
+
+  const displayedExperiences = showAllExp ? activeExperiences : activeExperiences.slice(0, 6);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -621,7 +710,7 @@ export default function HomeScreen() {
                     <ExperienceCardSkeleton key={k} />
                   ))}
                 </View>
-              ) : filteredExperiences.length === 0 ? (
+              ) : activeExperiences.length === 0 ? (
                 <View style={styles.emptyCategoryWrap}>
                   <Text style={styles.emptyText}>
                     {experiencesFailed && experiences.length === 0
@@ -795,7 +884,7 @@ export default function HomeScreen() {
                   })}
 
                   {/* Nút Xem tất cả / Thu gọn */}
-                  {filteredExperiences.length > 4 && (
+                  {activeExperiences.length > 6 && (
                     <Pressable
                       style={styles.seeMoreExpBtn}
                       onPress={() => setShowAllExp(!showAllExp)}
@@ -803,7 +892,7 @@ export default function HomeScreen() {
                       <Text style={styles.seeMoreExpText}>
                         {showAllExp
                           ? 'Thu gọn bớt'
-                          : `Xem tất cả ${filteredExperiences.length} ${activeExpTab === 'food' ? 'món ngon' : 'trải nghiệm'}`}
+                          : `Xem tất cả ${activeExperiences.length} ${activeExpTab === 'food' ? 'món ngon' : 'trải nghiệm'}`}
                       </Text>
                       <Ionicons
                         name={showAllExp ? 'chevron-up' : 'chevron-down'}

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Platform, Role, UserStatus } from '@prisma/client';
+import { NotificationType, Platform, Role, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import type { OAuth2Client } from 'google-auth-library';
 
@@ -150,6 +150,34 @@ describe('AuthService', () => {
         },
       });
       expect(Object.keys(result).sort()).toEqual(['accessToken', 'refreshToken', 'user']);
+    });
+
+    it('dispatches welcome notification with WELCOME:id key on registration', async () => {
+      const mockDispatcher = { dispatch: jest.fn().mockResolvedValue({}) };
+      const serviceWithDispatcher = new AuthService(
+        prisma as unknown as PrismaService,
+        jwtService as unknown as JwtService,
+        configService as unknown as ConfigService,
+        googleClient as unknown as OAuth2Client,
+        mockDispatcher as any,
+      );
+
+      const created = baseUser({ id: 99 });
+      prisma.user.create.mockResolvedValue(created);
+
+      await serviceWithDispatcher.register({
+        email: created.email,
+        password: 'P@ssw0rd123',
+        fullName: created.fullName,
+      });
+
+      expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 99,
+          eventKey: 'WELCOME:99',
+          type: NotificationType.SYSTEM,
+        }),
+      );
     });
 
     it('logs in and returns only the documented user fields', async () => {

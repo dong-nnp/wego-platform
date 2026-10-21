@@ -5,15 +5,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  NotificationType,
   PostStatus,
   PostVisibility,
   Prisma,
+  ReferenceType,
   TripStatus,
   UploadAssetStatus,
   UploadPurpose,
 } from '@prisma/client';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import {
   CommentListResponseDto,
   CommentResponseDto,
@@ -90,7 +93,10 @@ type CommentRecord = Prisma.CommentGetPayload<{ select: typeof commentSelect }>;
 
 @Injectable()
 export class CommunityService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notificationDispatcher: NotificationDispatcherService,
+  ) {}
 
   async listPosts(query: ListCommunityPostsQueryDto): Promise<CommunityPostListResponseDto> {
     const where: Prisma.CommunityPostWhereInput = {
@@ -379,6 +385,33 @@ export class CommunityService {
           create: { postId, userId },
           update: {},
         });
+
+        // Trigger thông báo an toàn: Chỉ gửi khi user like bài của người khác (self-guard xử lý tự động)
+        const post = await tx.communityPost.findUnique({
+          where: { id: postId },
+          select: { userId: true, title: true },
+        });
+        if (post && post.userId !== userId) {
+          const actor = await tx.user.findUnique({
+            where: { id: userId },
+            select: { fullName: true },
+          });
+          const actorName = actor?.fullName || 'Một người dùng';
+          const postTitle = post.title ? `"${post.title.slice(0, 40)}..."` : 'bài viết của bạn';
+          await this.notificationDispatcher.dispatch(
+            {
+              userId: post.userId,
+              senderId: userId,
+              type: NotificationType.LIKE,
+              referenceType: ReferenceType.POST,
+              referenceId: postId,
+              title: 'Lượt thích mới',
+              content: `${actorName} đã thích ${postTitle}`,
+              eventKey: `LIKE:${postId}:${userId}`,
+            },
+            tx,
+          );
+        }
       } else {
         await tx.like.deleteMany({ where: { postId, userId } });
       }
@@ -442,6 +475,54 @@ export class CommunityService {
       });
       const commentCount = await tx.comment.count({ where: { postId } });
       await tx.communityPost.update({ where: { id: postId }, data: { commentCount } });
+
+      // Trigger thông báo an toàn cho bình luận
+      const post = await tx.communityPost.findUnique({
+        where: { id: postId },
+        select: { userId: true, title: true },
+      });
+      const actor = await tx.user.findUnique({
+        where: { id: userId },
+        select: { fullName: true },
+      });
+      const actorName = actor?.fullName || 'Một người dùng';
+      const postTitle = post?.title ? `"${post.title.slice(0, 40)}..."` : 'bài viết';
+
+      if (dto.parentCommentId) {
+        const parent = await tx.comment.findUnique({
+          where: { id: dto.parentCommentId },
+          select: { userId: true },
+        });
+        if (parent && parent.userId !== userId) {
+          await this.notificationDispatcher.dispatch(
+            {
+              userId: parent.userId,
+              senderId: userId,
+              type: NotificationType.COMMENT,
+              referenceType: ReferenceType.COMMENT,
+              referenceId: comment.id,
+              title: 'Phản hồi bình luận mới',
+              content: `${actorName} đã trả lời bình luận của bạn trong ${postTitle}`,
+              eventKey: `COMMENT:${comment.id}`,
+            },
+            tx,
+          );
+        }
+      } else if (post && post.userId !== userId) {
+        await this.notificationDispatcher.dispatch(
+          {
+            userId: post.userId,
+            senderId: userId,
+            type: NotificationType.COMMENT,
+            referenceType: ReferenceType.POST,
+            referenceId: postId,
+            title: 'Bình luận mới',
+            content: `${actorName} đã bình luận về ${postTitle}`,
+            eventKey: `COMMENT:${comment.id}`,
+          },
+          tx,
+        );
+      }
 
       return this.toCommentResponse(comment);
     });

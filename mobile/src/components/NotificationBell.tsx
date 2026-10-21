@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth-store';
-import { notificationsApi } from '@/features/notifications/api/notifications.api';
+import { useNotificationUnreadCount } from '@/features/notifications/notification-store';
 
 interface NotificationBellProps {
   size?: number;
@@ -15,26 +15,10 @@ interface NotificationBellProps {
 export function NotificationBell({ size = 18, color = '#1E293B', style }: NotificationBellProps) {
   const styles = useAppStyles(baseStyles);
   const themeColor = useThemeColor();
-
   const { user } = useAuth();
-  const [unreadCount, setUnreadCount] = useState<number>(0);
+  const storeUnreadCount = useNotificationUnreadCount(user?.id ?? null);
 
-  const fetchUnread = useCallback(async () => {
-    if (!user) {
-      setUnreadCount(0);
-      return;
-    }
-    try {
-      const res = await notificationsApi.getNotifications({ limit: 1 });
-      setUnreadCount(res?.unreadCount || 0);
-    } catch {
-      // silently ignore
-    }
-  }, [user]);
-
-  useEffect(() => {
-    fetchUnread();
-  }, [fetchUnread]);
+  const unreadCount = user ? storeUnreadCount : 0;
 
   const handlePress = () => {
     router.push('/(main)/notifications' as never);

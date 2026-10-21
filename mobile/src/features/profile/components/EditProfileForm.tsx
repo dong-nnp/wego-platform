@@ -296,7 +296,12 @@ export function EditProfileForm({
           >
             <View style={styles.destinationOverlay} />
             <View style={styles.destinationCopy}>
-              <Text style={styles.destinationTitle}>{topDestination.destination}</Text>
+              <Text style={styles.destinationTitle}>
+                {topDestination.destination
+                  ?.replace(/\s*\d{4,6}$/, '')
+                  .replace(/^(tỉnh|thành phố|tp\.)\s*/i, '')
+                  .trim()}
+              </Text>
               <Text style={styles.destinationSubtitle}>
                 Đã hoàn thành {topDestination.completedTripsCount} chuyến đi
               </Text>

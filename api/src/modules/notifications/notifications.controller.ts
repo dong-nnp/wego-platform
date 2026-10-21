@@ -26,6 +26,7 @@ import {
   MarkAllNotificationsReadResponseDto,
   MarkNotificationReadResponseDto,
   NotificationListResponseDto,
+  UnreadCountResponseDto,
 } from './dto/notification-response.dto';
 import { NotificationsService } from './notifications.service';
 
@@ -35,6 +36,16 @@ import { NotificationsService } from './notifications.service';
 @Controller('notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
+
+  @Get('unread-count')
+  @ApiOperation({ summary: 'Get unread notification count for the authenticated user' })
+  @ApiOkResponse({ type: UnreadCountResponseDto })
+  @ApiUnauthorizedResponse({ description: 'Missing, invalid or expired access token' })
+  getUnreadCount(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<UnreadCountResponseDto> {
+    return this.notificationsService.getUnreadCount(user.id);
+  }
 
   @Get()
   @ApiOperation({ summary: 'List notifications of the authenticated user' })

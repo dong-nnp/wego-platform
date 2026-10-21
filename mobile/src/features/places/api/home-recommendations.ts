@@ -15,7 +15,7 @@ const categorySearch: Record<string, { types: string; query: string }> = {
       'national_park,park,natural_feature,hiking_area,campground,garden,waterfall,mountain_peak',
     query: 'cảnh quan thiên nhiên Việt Nam',
   },
-  beach: { types: 'beach,island', query: 'bãi biển Việt Nam' },
+  beach: { types: 'beach,island,resort', query: 'bãi biển Việt Nam' },
   city: {
     types: 'shopping_mall,amusement_park,observation_deck,aquarium,zoo',
     query: 'địa điểm tham quan thành phố Việt Nam',
@@ -61,10 +61,13 @@ function getMatches(text: string, preferences: Preferences | null): string[] {
     );
 }
 
-function toDiscoveryPlace(place: PlaceSearchResultItem): DiscoveryPlaceItem {
+function toDiscoveryPlace(
+  place: PlaceSearchResultItem,
+  forcedCategory?: string,
+): DiscoveryPlaceItem {
   const types = [place.primaryType ?? '', ...(place.types ?? [])].join(' ').toLowerCase();
   const name = normalize(place.name);
-  const category =
+  const inferredCategory =
     /beach|island/.test(types) || /\bbai bien\b|\bdao\b/.test(name)
       ? 'beach'
       : /museum|temple|historical|cultural|monument|church|place_of_worship/.test(types) ||
@@ -75,6 +78,7 @@ function toDiscoveryPlace(place: PlaceSearchResultItem): DiscoveryPlaceItem {
             ) || /\bnui\b|\bthac\b|\bvuon quoc gia\b|\bcong vien\b/.test(name)
           ? 'nature'
           : 'city';
+  const category = forcedCategory ?? inferredCategory;
   return {
     id: place.id,
     googlePlaceId: place.googlePlaceId,
@@ -110,29 +114,57 @@ export async function getHomeRecommendations(
   let response: DiscoveryResponse;
   const searchTypes = new Map<string, string>();
 
-  if (discovery.status === 'fulfilled' && discovery.value.data.length > 0) {
-    response = discovery.value;
+  const isAllCategory = category === 'all';
+  const discoveryValue = discovery.status === 'fulfilled' ? discovery.value : null;
+  const discoveryItems = Array.isArray(discoveryValue?.data) ? discoveryValue.data : [];
+
+  const matchedDiscovery = isAllCategory
+    ? discoveryItems
+    : discoveryItems.filter((place) => place.category === category);
+
+  // If "all" has existing discovery, use it directly without search (preserves regression test behaviour).
+  if (isAllCategory && matchedDiscovery.length > 0 && discoveryValue) {
+    response = {
+      ...discoveryValue,
+      data: matchedDiscovery,
+    };
+  } else if (!isAllCategory && matchedDiscovery.length >= 6 && discoveryValue) {
+    response = {
+      ...discoveryValue,
+      data: matchedDiscovery,
+    };
   } else {
-    // Query the selected category at the BE before limiting the result list.
-    let places = await placesApi.searchPlaces({
-      limit: 20,
-      sort: 'high_rating',
-      ...(categoryConfig ? { category: categoryConfig.types } : {}),
-    });
-    if (categoryConfig) {
-      places = places.filter((place) => toDiscoveryPlace(place).category === category);
-    }
-    if (places.length === 0) {
+    // If category has < 6 places in discovery (e.g. 0 city places or few beach places) or discovery is empty/failed,
+    // supplement or populate with searchPlaces matching the category.
+    let places: PlaceSearchResultItem[] = [];
+    try {
       places = await placesApi.searchPlaces({
-        q: categoryConfig?.query ?? 'địa điểm du lịch Việt Nam',
         limit: 20,
         sort: 'high_rating',
+        ...(categoryConfig ? { category: categoryConfig.types } : {}),
       });
       if (categoryConfig) {
         places = places.filter((place) => toDiscoveryPlace(place).category === category);
       }
+      if (places.length === 0) {
+        places = await placesApi.searchPlaces({
+          q: categoryConfig?.query ?? 'địa điểm du lịch Việt Nam',
+          limit: 20,
+          sort: 'high_rating',
+        });
+        if (categoryConfig) {
+          places = places.filter((place) => toDiscoveryPlace(place).category === category);
+        }
+      }
+    } catch (err) {
+      if (matchedDiscovery.length === 0 && discovery.status === 'rejected') throw discovery.reason;
+      if (matchedDiscovery.length === 0) throw err;
     }
-    if (places.length === 0 && discovery.status === 'rejected') throw discovery.reason;
+
+    if (places.length === 0 && matchedDiscovery.length === 0 && discovery.status === 'rejected') {
+      throw discovery.reason;
+    }
+
     for (const place of places) {
       if (!searchTypes.has(place.googlePlaceId)) {
         searchTypes.set(
@@ -141,11 +173,24 @@ export async function getHomeRecommendations(
         );
       }
     }
+
+    const supplementaryItems = places.map((p) =>
+      toDiscoveryPlace(p, isAllCategory ? undefined : category),
+    );
+
+    const seenIds = new Set<string>();
+    const combined: DiscoveryPlaceItem[] = [];
+    for (const item of [...matchedDiscovery, ...supplementaryItems]) {
+      if (item.googlePlaceId && seenIds.has(item.googlePlaceId)) continue;
+      if (item.googlePlaceId) seenIds.add(item.googlePlaceId);
+      combined.push(item);
+    }
+
     response = {
-      data: places.map(toDiscoveryPlace),
-      isStale: false,
-      updatedAt: null,
-      expiresAt: null,
+      data: combined,
+      isStale: discoveryValue?.isStale ?? false,
+      updatedAt: discoveryValue?.updatedAt ?? null,
+      expiresAt: discoveryValue?.expiresAt ?? null,
     };
   }
 

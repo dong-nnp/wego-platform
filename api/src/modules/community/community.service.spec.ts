@@ -59,10 +59,17 @@ describe('CommunityService', () => {
       create: jest.Mock;
       delete: jest.Mock;
     };
+    user: { findUnique: jest.Mock };
     $transaction: jest.Mock;
+  };
+  let notificationDispatcher: {
+    dispatch: jest.Mock;
   };
 
   beforeEach(() => {
+    notificationDispatcher = {
+      dispatch: jest.fn().mockResolvedValue(null),
+    };
     prisma = {
       communityPost: {
         findMany: jest.fn(),
@@ -82,9 +89,13 @@ describe('CommunityService', () => {
       comment: {
         findMany: jest.fn(),
         findFirst: jest.fn(),
+        findUnique: jest.fn(),
         count: jest.fn(),
         create: jest.fn(),
         delete: jest.fn(),
+      },
+      user: {
+        findUnique: jest.fn().mockResolvedValue({ fullName: 'Test User' }),
       },
       $transaction: jest.fn(async (input: unknown) => {
         if (Array.isArray(input)) {
@@ -93,7 +104,10 @@ describe('CommunityService', () => {
         return (input as (tx: typeof prisma) => unknown)(prisma);
       }),
     };
-    service = new CommunityService(prisma as unknown as PrismaService);
+    service = new CommunityService(
+      prisma as unknown as PrismaService,
+      notificationDispatcher as unknown as any,
+    );
   });
 
   it('lists only active public posts using documented filters and popular sorting', async () => {
