@@ -37,6 +37,8 @@ export interface GroqCompletionOptions {
   temperature?: number;
   maxTokens?: number;
   jsonMode?: boolean;
+  /** Mức độ suy luận cho reasoning models (ví dụ openai/gpt-oss-120b): 'low' | 'medium' | 'high' */
+  reasoningEffort?: 'low' | 'medium' | 'high';
   /** Thời gian lưu in-memory cache (ms). Mặc định không lưu (0) */
   cacheTtlMs?: number;
 }
@@ -86,9 +88,9 @@ export class GroqService {
    */
   private computeCacheKey(
     messages: ChatMessage[],
-    opts: { model: string; temperature: number; jsonMode: boolean },
+    opts: { model: string; temperature: number; jsonMode: boolean; reasoningEffort?: string },
   ): string {
-    const raw = `${opts.model}:${opts.temperature}:${opts.jsonMode}:${JSON.stringify(messages)}`;
+    const raw = `${opts.model}:${opts.temperature}:${opts.jsonMode}:${opts.reasoningEffort ?? ''}:${JSON.stringify(messages)}`;
     return createHash('sha256').update(raw).digest('hex');
   }
 
@@ -135,12 +137,13 @@ export class GroqService {
     const temperature = options?.temperature ?? 0.7;
     const maxTokens = options?.maxTokens ?? 4096;
     const jsonMode = options?.jsonMode ?? false;
+    const reasoningEffort = options?.reasoningEffort;
     const cacheTtlMs = options?.cacheTtlMs ?? 0;
 
     // 1. Kiểm tra Response Cache nội bộ
     let cacheKey: string | null = null;
     if (cacheTtlMs > 0) {
-      cacheKey = this.computeCacheKey(messages, { model, temperature, jsonMode });
+      cacheKey = this.computeCacheKey(messages, { model, temperature, jsonMode, reasoningEffort });
       const cached = this.responseCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
         this.logger.debug(
@@ -153,7 +156,13 @@ export class GroqService {
       }
     }
 
-    const result = await this.callWithRetry(messages, { model, temperature, maxTokens, jsonMode });
+    const result = await this.callWithRetry(messages, {
+      model,
+      temperature,
+      maxTokens,
+      jsonMode,
+      reasoningEffort,
+    });
 
     // 2. Lưu vào Response Cache nếu được kích hoạt
     if (cacheTtlMs > 0 && cacheKey) {
@@ -248,7 +257,11 @@ export class GroqService {
     messages: ChatMessage[],
     temperature = 0.4,
     maxTokens = 8192,
-    options?: { cacheTtlMs?: number; model?: string },
+    options?: {
+      cacheTtlMs?: number;
+      model?: string;
+      reasoningEffort?: 'low' | 'medium' | 'high';
+    },
   ): Promise<Record<string, unknown>> {
     const response = await this.chatCompletion(messages, {
       temperature,
@@ -256,6 +269,7 @@ export class GroqService {
       maxTokens,
       model: options?.model,
       cacheTtlMs: options?.cacheTtlMs,
+      reasoningEffort: options?.reasoningEffort,
     });
 
     return this.parseJsonResponse(response.content);
@@ -268,6 +282,7 @@ export class GroqService {
       temperature: number;
       maxTokens: number;
       jsonMode: boolean;
+      reasoningEffort?: 'low' | 'medium' | 'high';
     },
     attempt = 1,
   ): Promise<GroqResponse> {
@@ -280,6 +295,10 @@ export class GroqService {
         temperature: opts.temperature,
         max_tokens: opts.maxTokens,
       };
+
+      if (opts.reasoningEffort) {
+        body['reasoning_effort'] = opts.reasoningEffort;
+      }
 
       if (opts.jsonMode) {
         body['response_format'] = { type: 'json_object' };
@@ -313,8 +332,8 @@ export class GroqService {
       // Phát hiện output bị cắt: finish_reason='length' nghĩa là model
       // dừng vì hết maxTokens, không phải vì viết xong
       if (choice.finish_reason === 'length' && opts.jsonMode) {
-        if (attempt <= this.MAX_RETRIES) {
-          const increasedTokens = Math.min(Math.round(opts.maxTokens * 1.5), 32768);
+        if (attempt <= this.MAX_RETRIES && opts.maxTokens < 16384) {
+          const increasedTokens = Math.min(Math.round(opts.maxTokens * 1.5), 16384);
           this.logger.warn(
             `Groq output bị cắt (finish_reason=length, completion_tokens=${res.data.usage?.completion_tokens}, maxTokens=${opts.maxTokens}). Retry lần ${attempt}/${this.MAX_RETRIES} với maxTokens=${increasedTokens}...`,
           );
@@ -325,9 +344,9 @@ export class GroqService {
             attempt + 1,
           );
         }
-        // Hết lượt retry: TUYỆT ĐỐI KHÔNG trả về choice.message.content bị cắt cụt
+        // Hết lượt retry hoặc đã chạm trần 16384 tokens (giới hạn cứng của Groq)
         this.logger.error(
-          `Groq output bị cắt (finish_reason=length) và đã hết ${this.MAX_RETRIES} lần retry (maxTokens=${opts.maxTokens}).`,
+          `Groq output bị cắt (finish_reason=length) và không thể tăng thêm token (maxTokens=${opts.maxTokens}, attempt=${attempt}).`,
         );
         throw new ServiceUnavailableException(
           `AI không thể hoàn thành toàn bộ nội dung do vượt giới hạn độ dài (${opts.maxTokens} tokens). Vui lòng thử lại hoặc giảm bớt yêu cầu.`,
@@ -443,7 +462,7 @@ export class GroqService {
             errMsg.includes('unexpected end of JSON')));
 
       const retryMaxTokens = looksLikeTruncation
-        ? Math.min(Math.round(opts.maxTokens * 1.5), 32768)
+        ? Math.min(Math.round(opts.maxTokens * 1.5), 16384)
         : opts.maxTokens;
 
       this.logger.warn(

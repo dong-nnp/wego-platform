@@ -326,6 +326,28 @@ export function parsePriorities(interests?: string[]): ParsedPriorities {
   };
 }
 
+function simplifyPlaceType(rawTypes?: string | null): string {
+  if (!rawTypes) return 'Tham quan';
+  const t = rawTypes.toLowerCase();
+  if (t.includes('restaurant') || t.includes('food') || t.includes('meal')) return 'Ẩm thực';
+  if (t.includes('cafe') || t.includes('coffee')) return 'Cafe';
+  if (t.includes('museum')) return 'Bảo tàng';
+  if (t.includes('park') || t.includes('amusement')) return 'Vui chơi';
+  if (t.includes('place_of_worship') || t.includes('church') || t.includes('pagoda')) return 'Tâm linh';
+  if (t.includes('lodging') || t.includes('hotel')) return 'Khách sạn';
+  return 'Tham quan';
+}
+
+function simplifyAddress(addr?: string | null): string {
+  if (!addr) return '';
+  let clean = addr.replace(/,?\s*(Việt Nam|Vietnam)$/i, '').trim();
+  const parts = clean.split(',').map((p) => p.trim()).filter(Boolean);
+  if (parts.length > 2) {
+    clean = parts.slice(-2).join(', ');
+  }
+  return clean.length > 35 ? clean.slice(0, 35) : clean;
+}
+
 // ─── Prompt B — Generate Trip Itinerary ──────────────────────────────────────
 
 export function buildGenerateTripPrompt(
@@ -416,7 +438,9 @@ export function buildGenerateTripPrompt(
   if (selectedPlaces && selectedPlaces.length > 0) {
     const list = selectedPlaces
       .map((p) => {
-        const details = [p.types, p.formattedAddress].filter(Boolean).join(' | ');
+        const typeLabel = simplifyPlaceType(p.types);
+        const shortAddr = simplifyAddress(p.formattedAddress);
+        const details = [typeLabel, shortAddr].filter(Boolean).join(' | ');
         const idPrefix = p.id != null ? `[ID: ${p.id}] ` : '';
         return `- ${idPrefix}Tên: "${p.name}" (${details})`;
       })
@@ -436,7 +460,9 @@ QUY TẮC CHO ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH:
   if (groundedPlaces && groundedPlaces.length > 0) {
     const list = groundedPlaces
       .map((p) => {
-        const details = [p.types, p.formattedAddress].filter(Boolean).join(' | ');
+        const typeLabel = simplifyPlaceType(p.types);
+        const shortAddr = simplifyAddress(p.formattedAddress);
+        const details = [typeLabel, shortAddr].filter(Boolean).join(' | ');
         const idPrefix = p.id != null ? `[ID: ${p.id}] ` : '';
         return `- ${idPrefix}Tên: "${p.name}" (${details})`;
       })
@@ -444,37 +470,6 @@ QUY TẮC CHO ĐỊA ĐIỂM NGƯỜI DÙNG CHỈ ĐỊNH:
     groundedPlacesSection = `
 DANH SÁCH ĐỊA ĐIỂM THỰC TẾ ĐÃ XÁC MINH CÓ TOẠ ĐỘ GPS TẠI ${dto.destination ?? 'ĐIỂM ĐẾN'}:
 ${list}
-
-QUY TẮC BẮT BUỘC VỀ ĐỊA ĐIỂM VÀ HOẠT ĐỘNG (XÁC ĐỊNH VỊ TRÍ CHUẨN XÁC):
-Mỗi mục trong lịch trình bao gồm:
-- "itemType": "PLACE" | "ACTIVITY"
-- "locationMode": "LINKED" | "STAY_AT_PREVIOUS"
-- "placeCacheId": ID số nguyên từ danh sách ứng viên (hoặc null nếu STAY_AT_PREVIOUS)
-- "activityTitle": Tiêu đề hoạt động (nếu là ACTIVITY) hoặc null (nếu là PLACE)
-- "aiPlaceName": Tên địa điểm chính thức tương ứng từ danh sách ứng viên
-
-3 TRƯỜNG HỢP CHO PHÉP (TUYỆT ĐỐI KHÔNG TẠO MỤC TỰ DO / CHƯA CHỐT ĐỊA ĐIỂM):
-1. ĐỊA ĐIỂM CỤ THỂ (Nhà hàng, quán ăn, quán cafe, bảo tàng, danh thắng, khu vui chơi, chợ):
-   - "itemType": "PLACE", "locationMode": "LINKED"
-   - BẮT BUỘC chọn ID từ danh sách [ID: ...] ở trên, điền vào "placeCacheId" (ví dụ: "placeCacheId": 101).
-   - "aiPlaceName" ghi đúng tên địa điểm trong danh sách ứng viên.
-   - TUYỆT ĐỐI KHÔNG tự bịa ra tên quán ăn, nhà hàng, cafe ngoài danh sách ứng viên.
-
-2. HOẠT ĐỘNG TẠI NƠI CỤ THỂ (Dạo phố cổ ngắm đèn lồng, ngắm hoàng hôn sông Hoài, tắm biển...):
-   - "itemType": "ACTIVITY", "locationMode": "LINKED"
-   - BẮT BUỘC chọn ID nơi diễn ra từ danh sách [ID: ...], điền vào "placeCacheId".
-   - "activityTitle": Mô tả việc làm (ví dụ: "Dạo phố cổ ngắm đèn lồng", "Tắm biển và chụp ảnh").
-   - "aiPlaceName": Ghi đúng tên địa điểm tương ứng trong danh sách ứng viên.
-
-3. NGHỈ TẠI ĐỊA ĐIỂM NGAY TRƯỚC ĐÓ (Tiếp tục vui chơi/thư giãn tại cùng chỗ):
-   - "itemType": "ACTIVITY", "locationMode": "STAY_AT_PREVIOUS", "placeCacheId": null.
-   - CHỈ ĐƯỢC PHÉP DÙNG khi ở tại khách sạn/resort lưu trú hoặc tiếp tục vui chơi tại các khu vui chơi phức hợp/công viên lớn (VinWonders, Đầm Sen, Suối Tiên, Bà Nà Hills).
-   - TUYỆT ĐỐI CẤM tạo "Nghỉ ngơi tại chỗ" tại nhà hàng, quán ăn, quán lẩu, quán cafe sau bữa ăn trưa! Du khách KHÔNG BAO GIỜ ngồi 3–5 tiếng nghỉ ngơi tại quán ăn.
-   - BẮT BUỘC BUỔI CHIỀU (13:30 – 17:30): Phải sắp xếp 1–2 địa điểm tham quan / giải trí / check-in / cafe thực tế từ danh sách ứng viên (Bảo tàng, di tích, chợ, trung tâm thương mại, khu vui chơi, cafe view đẹp). TUYỆT ĐỐI KHÔNG để trống cả buổi chiều bằng một thẻ "Nghỉ ngơi tại chỗ".
-
-TUYỆT ĐỐI CẤM TẠO THẺ "THỜI GIAN TỰ DO" HOẶC "CHƯA CHỐT ĐỊA ĐIỂM":
-- Mọi hoạt động phải có nơi đến xác định hoặc nghỉ tại chỗ. Người dùng cần biết rõ đi đâu, làm gì.
-- Giữa các điểm tự nhiên có khoảng nghỉ và thời gian di chuyển theo khung giờ, KHÔNG ĐƯỢC tạo thêm thẻ "tự do" để lấp chỗ trống.
 `;
   }
 
@@ -646,7 +641,10 @@ export class AiTripPlannerService {
     // 1. Gọi Groq trích xuất context mới nhất từ lịch sử chat
     this.logger.debug(`[build-trip-draft] Trích xuất context cho conversation #${conversationId}`);
     const prompt = buildExtractContextPrompt(conversation.messages);
-    const raw = await this.groqService.jsonCompletion(prompt, 0.2, 8192, { cacheTtlMs: 60_000 });
+    const raw = await this.groqService.jsonCompletion(prompt, 0.2, 4096, {
+      cacheTtlMs: 60_000,
+      reasoningEffort: 'low',
+    });
 
     const extracted = {
       destination: (raw['destination'] as string | null) ?? null,
@@ -1099,7 +1097,8 @@ export class AiTripPlannerService {
         timer.start('t_grounding');
         try {
           const searchTerms = getDestinationSearchTerms(dest);
-          const targetCount = Math.max(20, (dto.numberOfDays ?? 3) * 8);
+          const numDays = dto.numberOfDays ?? 3;
+          const targetCount = numDays <= 2 ? 14 : numDays <= 4 ? 20 : numDays <= 6 ? 26 : 32;
           const groundedMap = new Map<number, (typeof groundedPlaces)[0]>();
 
           const orConditions: Prisma.PlaceCacheWhereInput[] = [];
@@ -1267,11 +1266,13 @@ export class AiTripPlannerService {
       // 1. Gọi Groq
       timer.start('t_groq_generation');
       const prompt = buildGenerateTripPrompt(dto, selectedPlaces, groundedPlaces);
-      // maxTokens động theo số ngày: tránh JSON bị cắt (json_validate_failed)
-      // khi form điền nhiều trường, output có thể vượt 8192 ngay cả trip ngắn
+      // maxTokens động theo số ngày: đảm bảo an toàn dưới trần 16384 của Groq và tránh rớt JSON
       const tripDays = dto.numberOfDays ?? 3;
-      const tripMaxTokens = tripDays <= 3 ? 12288 : 16384;
-      const raw = await this.groqService.jsonCompletion(prompt, 0.3, tripMaxTokens);
+      const tripMaxTokens =
+        tripDays <= 2 ? 6144 : tripDays <= 4 ? 8192 : tripDays <= 6 ? 10240 : 12288;
+      const raw = await this.groqService.jsonCompletion(prompt, 0.3, tripMaxTokens, {
+        reasoningEffort: 'low',
+      });
       timer.end('t_groq_generation');
 
       const days = raw['days'] as Array<{
