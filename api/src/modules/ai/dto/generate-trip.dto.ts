@@ -32,6 +32,7 @@ export class GenerateTripDto {
 
   @IsOptional()
   @IsNumber()
+  @Min(0)
   budget?: number;
 
   @IsOptional()
