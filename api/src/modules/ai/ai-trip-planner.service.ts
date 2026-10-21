@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { GroqService, ChatMessage } from './groq.service';
 import { CREDIT_COSTS, CreditAction } from './constants/credit-costs';
@@ -1691,7 +1692,6 @@ export class AiTripPlannerService {
                     );
 
                     if (replacement && !seenPlaceKeys.has(`id:${replacement.id}`)) {
-                      candidateToUse = replacement;
                       placeCacheId = replacement.id;
                       finalPlaceName = replacement.name;
                       matchedTypes = replacement.types ?? null;
