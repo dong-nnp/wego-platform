@@ -716,10 +716,12 @@ export default function CommunityScreen() {
                     </View>
 
                     {/* Nút Sao chép kế hoạch chuẩn WEGO */}
-                    <Pressable style={styles.cloneTripBtn} onPress={() => handleCloneTrip(post)}>
-                      <Ionicons name="copy-outline" size={15} color={themeColor('#FFFFFF')} />
-                      <Text style={styles.cloneTripBtnText}>Sao chép kế hoạch</Text>
-                    </Pressable>
+                    {Boolean(post.tripId) && (
+                      <Pressable style={styles.cloneTripBtn} onPress={() => handleCloneTrip(post)}>
+                        <Ionicons name="copy-outline" size={15} color={themeColor('#FFFFFF')} />
+                        <Text style={styles.cloneTripBtnText}>Sao chép kế hoạch</Text>
+                      </Pressable>
+                    )}
                   </View>
                 </Pressable>
               );

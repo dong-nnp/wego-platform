@@ -30,6 +30,7 @@ import { toast } from '@/components/ui/Toast';
 import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
+import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
 
 const SAVED_POSTS_STORAGE_KEY = '@saved_community_posts';
 
@@ -122,7 +123,11 @@ export default function CommunityPlanDetailScreen() {
 
   const tourTitle = postDetail?.title || params.title || 'Hành trình khám phá';
   const authorName = postDetail?.user?.fullName || params.author || 'Thành viên WEGO';
-  const heroImage = postDetail?.coverImage || params.image || null;
+  const heroImage =
+    postDetail?.coverImage ||
+    postDetail?.media?.find((m) => m.mediaType === 'IMAGE')?.url ||
+    params.image ||
+    null;
   const authorAvatar = postDetail?.user?.avatarUrl || null;
 
   const realPlacePhotos = useMemo(() => {
@@ -459,12 +464,26 @@ export default function CommunityPlanDetailScreen() {
                 </View>
               </View>
 
-              {/* 4. Post Content / Description */}
+              {/* 4. Post Content / Description & Media */}
               <View style={styles.contentSection}>
                 <Text style={styles.contentHeading}>Nội dung chia sẻ</Text>
                 <Text style={styles.contentText}>
                   {postDetail?.content || 'Chưa có nội dung chi tiết cho bài viết này.'}
                 </Text>
+
+                {/* Album ảnh & Video hoặc Đánh giá trải nghiệm */}
+                {((postDetail?.media && postDetail.media.length > 0) ||
+                  (postDetail?.experienceRating != null && postDetail.experienceRating > 0)) && (
+                  <View style={styles.mediaSection}>
+                    {postDetail?.media && postDetail.media.length > 0 && (
+                      <Text style={styles.mediaHeading}>Hình ảnh & Video trải nghiệm</Text>
+                    )}
+                    <PostMediaViewer
+                      media={postDetail?.media}
+                      experienceRating={postDetail?.experienceRating}
+                    />
+                  </View>
+                )}
               </View>
 
               {/* 5. Linked Trip Days (Lịch trình chi tiết của chuyến đi) */}
@@ -809,6 +828,18 @@ const baseStyles = StyleSheet.create({
   },
   contentHeading: { fontSize: 16, fontWeight: '800', color: '#1E293B' },
   contentText: { fontSize: 14, color: '#334155', lineHeight: 24 },
+  mediaSection: {
+    marginTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 12,
+  },
+  mediaHeading: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E293B',
+    marginBottom: 8,
+  },
   tripSection: {
     marginHorizontal: Spacing.lg,
     marginTop: 16,
