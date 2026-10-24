@@ -1,6 +1,5 @@
 import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
-import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth-store';
@@ -26,17 +25,15 @@ export function NotificationBell({ size = 18, color = '#1E293B', style }: Notifi
 
   return (
     <Pressable
-      accessibilityLabel="Thông báo"
+      accessibilityLabel={unreadCount > 0 ? 'Thông báo, có thông báo chưa đọc' : 'Thông báo'}
       accessibilityRole="button"
       onPress={handlePress}
       style={[styles.container, style]}
     >
-      <Ionicons name="notifications-outline" size={size} color={themeColor(color)} />
-      {unreadCount > 0 && (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{unreadCount > 99 ? '99+' : unreadCount}</Text>
-        </View>
-      )}
+      <View style={styles.iconWrap}>
+        <Ionicons name="notifications-outline" size={size} color={themeColor(color)} />
+        {unreadCount > 0 && <View style={styles.badge} />}
+      </View>
     </Pressable>
   );
 }
@@ -47,24 +44,18 @@ const baseStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconWrap: {
+    position: 'relative',
+  },
   badge: {
     position: 'absolute',
-    top: 2,
-    right: 2,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    top: -1,
+    right: -2,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
     backgroundColor: '#EF4444',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 3,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
-  },
-  badgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '800',
-    lineHeight: 11,
   },
 });

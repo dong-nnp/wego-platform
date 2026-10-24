@@ -4,11 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -31,6 +32,7 @@ import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal'
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
 import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
+import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
 
 const SAVED_POSTS_STORAGE_KEY = '@saved_community_posts';
 
@@ -74,6 +76,78 @@ export default function CommunityPlanDetailScreen() {
     onConfirm: () => void;
   } | null>(null);
   const [optionsModalVisible, setOptionsModalVisible] = useState(false);
+  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editContent, setEditContent] = useState('');
+  const [editRating, setEditRating] = useState<number | null>(null);
+  const [savingPost, setSavingPost] = useState(false);
+  const savingPostRef = useRef(false);
+  const [deletingPost, setDeletingPost] = useState(false);
+  const deletingPostRef = useRef(false);
+  const isPostOwner = Boolean(user && postDetail?.userId === user.id);
+
+  const handleOpenEditPost = () => {
+    if (!isPostOwner || !postDetail || deletingPostRef.current || savingPostRef.current) return;
+    setEditTitle(postDetail.title ?? '');
+    setEditContent(postDetail.content);
+    setEditRating(postDetail.experienceRating ?? null);
+    setOptionsModalVisible(false);
+    setEditModalVisible(true);
+  };
+
+  const handleSavePost = async () => {
+    if (!postId || !isPostOwner || savingPostRef.current || deletingPostRef.current) return;
+    if (!editContent.trim()) {
+      toast.warning('Vui lòng nhập nội dung bài viết.');
+      return;
+    }
+    savingPostRef.current = true;
+    setSavingPost(true);
+    try {
+      const updated = await communityApi.updatePost(postId, {
+        title: editTitle.trim(),
+        content: editContent.trim(),
+        experienceRating: editRating,
+      });
+      setPostDetail((current) =>
+        current
+          ? {
+              ...current,
+              title: updated.title,
+              content: updated.content,
+              experienceRating: updated.experienceRating,
+              updatedAt: updated.updatedAt,
+            }
+          : current,
+      );
+      setEditModalVisible(false);
+      toast.success('Đã cập nhật bài viết.');
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err), 'Không thể sửa bài viết');
+    } finally {
+      savingPostRef.current = false;
+      setSavingPost(false);
+    }
+  };
+
+  const handleDeletePost = async () => {
+    if (!postId || !isPostOwner || deletingPostRef.current || savingPostRef.current) return;
+    deletingPostRef.current = true;
+    setDeletingPost(true);
+    try {
+      await communityApi.deletePost(postId);
+      setDeleteConfirmVisible(false);
+      setOptionsModalVisible(false);
+      toast.success('Đã xóa bài viết.');
+      router.back('/(main)/community');
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err), 'Không thể xóa bài viết');
+    } finally {
+      deletingPostRef.current = false;
+      setDeletingPost(false);
+    }
+  };
 
   // Check saved state from AsyncStorage
   useEffect(() => {
@@ -325,13 +399,18 @@ export default function CommunityPlanDetailScreen() {
 
         <Text style={styles.headerBrandTitle}>WEGO</Text>
 
-        <Pressable
-          style={styles.headerBtn}
-          onPress={() => setOptionsModalVisible(true)}
-          hitSlop={10}
-        >
-          <Ionicons name="ellipsis-vertical" size={22} color={themeColor('#0058A8')} />
-        </Pressable>
+        {isPostOwner ? (
+          <Pressable
+            accessibilityLabel="Tùy chọn bài viết"
+            style={styles.headerBtn}
+            onPress={() => setOptionsModalVisible(true)}
+            hitSlop={10}
+          >
+            <Ionicons name="ellipsis-vertical" size={22} color={themeColor('#0058A8')} />
+          </Pressable>
+        ) : (
+          <View style={styles.headerBtn} />
+        )}
       </View>
 
       {/* Main Scroll Content */}
@@ -714,19 +793,115 @@ export default function CommunityPlanDetailScreen() {
       </View>
 
       {/* Options Modal */}
-      <ConfirmModal
-        visible={optionsModalVisible}
-        title="Tùy chọn bài viết"
-        message={tourTitle}
-        confirmText={isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết'}
-        cancelText="Đóng"
-        variant="primary"
-        icon={isSaved ? 'bookmark' : 'bookmark-outline'}
-        onConfirm={() => {
-          setOptionsModalVisible(false);
-          handleSavePlan();
+      <Modal
+        visible={optionsModalVisible && isPostOwner}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOptionsModalVisible(false)}
+      >
+        <View style={styles.editorOverlay}>
+          <View style={styles.editorSheet}>
+            <Text style={styles.editorTitle}>Tùy chọn bài viết</Text>
+            <Pressable style={styles.optionRow} onPress={handleOpenEditPost}>
+              <Ionicons name="create-outline" size={20} color={themeColor('#0058A8')} />
+              <Text style={styles.optionLabel}>Chỉnh sửa bài viết</Text>
+            </Pressable>
+            <Pressable
+              style={styles.optionRow}
+              onPress={() => {
+                setOptionsModalVisible(false);
+                setDeleteConfirmVisible(true);
+              }}
+            >
+              <Ionicons name="trash-outline" size={20} color={themeColor('#DC2626')} />
+              <Text style={[styles.optionLabel, { color: themeColor('#DC2626') }]}>
+                Xóa bài viết
+              </Text>
+            </Pressable>
+            <Pressable style={styles.editorCancelBtn} onPress={() => setOptionsModalVisible(false)}>
+              <Text style={styles.optionLabel}>Đóng</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={editModalVisible && isPostOwner}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!savingPostRef.current) setEditModalVisible(false);
         }}
-        onCancel={() => setOptionsModalVisible(false)}
+      >
+        <KeyboardAvoidingView
+          style={styles.editorOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.editorSheet}>
+            <Text style={styles.editorTitle}>Chỉnh sửa bài viết</Text>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
+              <Text style={styles.editorLabel}>Tiêu đề</Text>
+              <TextInput
+                accessibilityLabel="Tiêu đề bài viết"
+                style={styles.editorInput}
+                value={editTitle}
+                onChangeText={setEditTitle}
+                maxLength={255}
+                editable={!savingPost}
+                placeholder="Tiêu đề bài viết"
+              />
+              <Text style={styles.editorLabel}>Nội dung</Text>
+              <TextInput
+                accessibilityLabel="Nội dung bài viết"
+                style={[styles.editorInput, styles.editorContent]}
+                value={editContent}
+                onChangeText={setEditContent}
+                editable={!savingPost}
+                multiline
+                placeholder="Chia sẻ trải nghiệm của bạn..."
+                textAlignVertical="top"
+              />
+              <View pointerEvents={savingPost ? 'none' : 'auto'}>
+                <PostRatingPicker value={editRating} onChange={setEditRating} />
+              </View>
+            </ScrollView>
+            <View style={styles.editorActions}>
+              <Pressable
+                style={styles.editorCancelBtn}
+                disabled={savingPost}
+                onPress={() => setEditModalVisible(false)}
+              >
+                <Text style={styles.optionLabel}>Hủy</Text>
+              </Pressable>
+              <Pressable
+                style={styles.editorSaveBtn}
+                disabled={savingPost}
+                onPress={() => void handleSavePost()}
+              >
+                {savingPost ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.editorSaveText}>Lưu thay đổi</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <ConfirmModal
+        visible={deleteConfirmVisible && isPostOwner}
+        title="Xóa bài viết?"
+        message={`Bạn có chắc muốn xóa bài viết "${tourTitle}" khỏi cộng đồng?`}
+        confirmText="Xóa bài viết"
+        cancelText="Hủy"
+        variant="danger"
+        icon="trash-outline"
+        loading={deletingPost}
+        onConfirm={() => void handleDeletePost()}
+        onCancel={() => {
+          if (!deletingPostRef.current) setDeleteConfirmVisible(false);
+        }}
       />
 
       {/* Global Confirm Modal */}
@@ -748,6 +923,44 @@ export default function CommunityPlanDetailScreen() {
 }
 
 const baseStyles = StyleSheet.create({
+  editorOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  editorSheet: {
+    backgroundColor: '#FFFFFF',
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xl,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '90%',
+    gap: Spacing.md,
+  },
+  editorTitle: { fontSize: FontSize.lg, fontWeight: '700', color: '#0F172A' },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  optionLabel: { fontSize: FontSize.sm, fontWeight: '600', color: '#0F172A' },
+  editorLabel: { fontSize: FontSize.sm, color: '#475569', marginBottom: 6 },
+  editorInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: Spacing.md,
+    color: '#0F172A',
+    fontSize: FontSize.sm,
+  },
+  editorContent: { minHeight: 140 },
+  editorActions: { flexDirection: 'row', gap: Spacing.md },
+  editorCancelBtn: { flexGrow: 1, padding: 12, alignItems: 'center', borderRadius: 12 },
+  editorSaveBtn: {
+    flex: 1,
+    padding: 12,
+    alignItems: 'center',
+    borderRadius: 12,
+    backgroundColor: '#0058A8',
+  },
+  editorSaveText: { color: '#FFFFFF', fontSize: FontSize.sm, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   header: {
     flexDirection: 'row',

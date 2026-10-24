@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { parsePaymentId } from '@/lib/payment-navigation';
+import { formatPaymentDeadline, parsePaymentId } from '@/lib/payment-navigation';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
 import { useAuth } from '@/lib/auth-store';
@@ -103,7 +103,6 @@ export default function PaymentResultScreen() {
         pollCountRef.current++;
         // Tự động dừng polling nếu quá thời gian tối đa để tránh lãng phí request lên server
         if (pollCountRef.current > MAX_POLL_COUNT) {
-          clearInterval(timer);
           return;
         }
         void checkPayment(false);
@@ -232,6 +231,11 @@ export default function PaymentResultScreen() {
               vui lòng đợi 10–30 giây rồi kiểm tra lại.
             </Text>
 
+            {formatPaymentDeadline(payment?.expiresAt) ? (
+              <Text style={styles.subtitlePending}>
+                Hạn thanh toán: {formatPaymentDeadline(payment?.expiresAt)}
+              </Text>
+            ) : null}
             {payment && (
               <View style={styles.receiptCard}>
                 <View style={styles.receiptRow}>
@@ -280,10 +284,20 @@ export default function PaymentResultScreen() {
               <Ionicons name="close" size={48} color={themeColor('#FFFFFF')} />
             </View>
 
-            <Text style={styles.titleFailed}>Thanh toán chưa hoàn tất</Text>
+            <Text style={styles.titleFailed}>
+              {payment?.status === 'EXPIRED'
+                ? 'Hết hạn thanh toán'
+                : payment?.status === 'CANCELLED'
+                  ? 'Đã hủy thanh toán'
+                  : payment?.status === 'REFUNDED'
+                    ? 'Giao dịch đã hoàn tiền'
+                    : 'Thanh toán chưa hoàn tất'}
+            </Text>
             <Text style={styles.subtitleFailed}>
               {errorMsg ??
-                'Giao dịch chưa được xác nhận thành công, đã bị huỷ hoặc hết hạn. Nếu đã chuyển khoản, hãy kiểm tra lại hoặc liên hệ hỗ trợ.'}
+                (payment?.status === 'EXPIRED'
+                  ? 'Mã thanh toán này đã hết hạn. Bạn có thể chọn gói để tạo mã mới. Nếu đã chuyển khoản, hãy kiểm tra lại giao dịch.'
+                  : 'Giao dịch chưa được xác nhận thành công, đã bị huỷ hoặc hết hạn. Nếu đã chuyển khoản, hãy kiểm tra lại hoặc liên hệ hỗ trợ.')}
             </Text>
 
             <View style={styles.btnCol}>

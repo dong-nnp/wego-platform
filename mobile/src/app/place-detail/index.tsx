@@ -6,7 +6,6 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -122,22 +121,7 @@ export default function PlaceDetailScreen() {
     expBadge?: string;
     expReason?: string;
     expPhotoUrl?: string;
-    expSources?: string;
   }>();
-
-  let expSourcesList: Array<{
-    title?: string;
-    url?: string;
-    isRecent?: boolean;
-    publishedDate?: string;
-  }> = [];
-  if (params.expSources) {
-    try {
-      expSourcesList = JSON.parse(params.expSources);
-    } catch {
-      expSourcesList = [];
-    }
-  }
 
   const placeIdentifier = params.googlePlaceId || params.id || params.placeId || '';
 
@@ -495,7 +479,7 @@ export default function PlaceDetailScreen() {
         <View style={styles.content}>
           {/* Featured Experience Section (Hiển thị trọn vẹn thông tin Workshop/Hoạt động khi đi từ thẻ trải nghiệm) */}
           {params.expActivityTitle ? (
-            <View style={styles.expFeaturedCard}>
+            <View style={styles.expFeaturedCard} testID="featured-experience">
               <View style={styles.expFeaturedHeader}>
                 <View style={styles.expFeaturedBadgeWrap}>
                   <Ionicons name="sparkles" size={13} color={themeColor('#7C3AED')} />
@@ -545,34 +529,6 @@ export default function PlaceDetailScreen() {
                   <Text style={styles.expFeaturedReasonText}>{params.expReason}</Text>
                 </View>
               ) : null}
-
-              {/* Nguồn bài viết xác minh */}
-              {expSourcesList.length > 0 && (
-                <View style={styles.expFeaturedSourcesWrap}>
-                  <Text style={styles.expFeaturedSourcesTitle}>
-                    Nguồn bài viết & thông báo cơ sở:
-                  </Text>
-                  {expSourcesList.map((src, idx) => (
-                    <Pressable
-                      key={idx}
-                      onPress={() => {
-                        if (src.url) Linking.openURL(src.url).catch(() => {});
-                      }}
-                      style={styles.expSourceLinkItem}
-                    >
-                      <Ionicons
-                        name="newspaper-outline"
-                        size={13}
-                        color={themeColor(Colors.blue600)}
-                      />
-                      <Text style={styles.expSourceLinkText} numberOfLines={1}>
-                        {src.title || 'Xem bài viết giới thiệu'}
-                      </Text>
-                      <Ionicons name="open-outline" size={12} color={themeColor(Colors.blue600)} />
-                    </Pressable>
-                  ))}
-                </View>
-              )}
             </View>
           ) : null}
 
@@ -1018,6 +974,9 @@ const baseStyles = StyleSheet.create({
     backgroundColor: Colors.separator,
   },
   content: {
+    width: '100%',
+    maxWidth: 768,
+    alignSelf: 'center',
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.lg,
     gap: Spacing.lg,
@@ -1314,22 +1273,28 @@ const baseStyles = StyleSheet.create({
   },
   expFeaturedHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 6,
   },
   expFeaturedBadgeWrap: {
+    flexShrink: 1,
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
   },
   expFeaturedSubTitle: {
+    flexShrink: 1,
     fontSize: 10,
     fontWeight: '800',
     color: '#7C3AED',
     letterSpacing: 0.8,
   },
   expFeaturedPill: {
+    maxWidth: '100%',
     backgroundColor: '#F3E8FF',
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -1356,6 +1321,7 @@ const baseStyles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   expFeaturedMetaChip: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1367,11 +1333,13 @@ const baseStyles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   expFeaturedMetaText: {
+    flexShrink: 1,
     fontSize: 11,
     fontWeight: '600',
     color: '#475569',
   },
   expFeaturedPriceChip: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1383,6 +1351,7 @@ const baseStyles = StyleSheet.create({
     borderColor: '#A7F3D0',
   },
   expFeaturedPriceText: {
+    flexShrink: 1,
     fontSize: 11,
     fontWeight: '700',
     color: '#065F46',
@@ -1404,30 +1373,5 @@ const baseStyles = StyleSheet.create({
     fontSize: 13,
     color: '#334155',
     lineHeight: 19,
-  },
-  expFeaturedSourcesWrap: {
-    marginTop: Spacing.sm,
-    paddingTop: Spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: '#F3E8FF',
-    gap: 4,
-  },
-  expFeaturedSourcesTitle: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#6B7280',
-    textTransform: 'uppercase',
-  },
-  expSourceLinkItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 3,
-  },
-  expSourceLinkText: {
-    flex: 1,
-    fontSize: 11,
-    color: Colors.blue600,
-    fontWeight: '600',
   },
 });

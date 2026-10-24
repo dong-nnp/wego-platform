@@ -21,6 +21,7 @@ import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { placesApi } from '@/features/places/api/places.api';
 import { getHomeRecommendations } from '@/features/places/api/home-recommendations';
 import { useAuth } from '@/lib/auth-store';
+import { useResponsiveLayout } from '@/lib/responsive-layout';
 import { SmartImage } from '@/components/SmartImage';
 import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
 import {
@@ -39,6 +40,7 @@ import {
 export default function HomeScreen() {
   const styles = useResponsiveStyles(baseStyles, compactStyles);
   const themeColor = useThemeColor();
+  const layout = useResponsiveLayout();
   const { user } = useAuth();
   const userId = user?.id;
 
@@ -183,7 +185,6 @@ export default function HomeScreen() {
         expBadge: exp.badge || undefined,
         expReason: exp.reason || undefined,
         expPhotoUrl: exp.primaryPhoto?.url || undefined,
-        expSources: exp.sources ? JSON.stringify(exp.sources) : undefined,
       },
     });
   };
@@ -984,85 +985,77 @@ export default function HomeScreen() {
         transparent
         onRequestClose={() => setSelectedEvidenceExp(null)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalSubTitle}>XÁC MINH TRẢI NGHIỆM THỰC TẾ</Text>
-                <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
-              </View>
-              <Pressable onPress={() => setSelectedEvidenceExp(null)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={20} color={themeColor(Colors.textPrimary)} />
-              </Pressable>
-            </View>
-
-            <View style={styles.modalVenueBadgeWrap}>
-              <Ionicons name="business" size={13} color={themeColor(Colors.blue600)} />
-              <Text style={styles.modalVenueText}>{selectedEvidenceExp?.venueName}</Text>
-              <Text style={styles.modalVenueCity}>• {selectedEvidenceExp?.city}</Text>
-            </View>
-
-            <Text style={styles.modalReason}>{selectedEvidenceExp?.reason}</Text>
-
-            <Text style={styles.sourcesHeader}>
-              Nguồn bài viết/thông báo chứng minh cơ sở có hoạt động này:
-            </Text>
-
-            <ScrollView style={styles.sourcesList} showsVerticalScrollIndicator={false}>
-              {selectedEvidenceExp?.sources?.map((src, idx) => (
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingLeft: layout.insets.left + layout.gutter,
+              paddingRight: layout.insets.right + layout.gutter,
+              paddingTop: layout.insets.top + 12,
+              paddingBottom: layout.insets.bottom + 12,
+            },
+          ]}
+        >
+          <View
+            testID="experience-dialog"
+            style={[
+              styles.modalContent,
+              {
+                width: layout.modalWidth,
+                maxHeight: layout.modalMaxHeight,
+                padding: 0,
+                overflow: 'hidden',
+              },
+            ]}
+          >
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1, width: '100%' }}
+              contentContainerStyle={{ padding: layout.modalPadding }}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={styles.modalHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalSubTitle}>XÁC MINH TRẢI NGHIỆM THỰC TẾ</Text>
+                  <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
+                </View>
                 <Pressable
-                  key={idx}
-                  onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => {});
-                  }}
-                  style={styles.sourceItem}
+                  onPress={() => setSelectedEvidenceExp(null)}
+                  style={styles.modalCloseBtn}
                 >
-                  <View style={styles.sourceItemTop}>
-                    <Text style={styles.sourceTitle} numberOfLines={2}>
-                      {src.title || 'Thông tin workshop / hoạt động'}
-                    </Text>
-                    {src.isRecent && (
-                      <View style={styles.recentSourceBadge}>
-                        <Text style={styles.recentSourceText}>Mới</Text>
-                      </View>
-                    )}
-                  </View>
-                  <View style={styles.sourceItemBottom}>
-                    <Text style={styles.sourceDate}>
-                      {src.publishedDate
-                        ? new Date(src.publishedDate).toLocaleDateString('vi-VN')
-                        : 'Bài viết/bài đăng cơ sở'}
-                    </Text>
-                    <View style={styles.sourceLinkWrap}>
-                      <Text style={styles.sourceLinkText}>Mở liên kết</Text>
-                      <Ionicons name="open-outline" size={12} color={themeColor(Colors.blue600)} />
-                    </View>
-                  </View>
+                  <Ionicons name="close" size={20} color={themeColor(Colors.textPrimary)} />
                 </Pressable>
-              ))}
-            </ScrollView>
+              </View>
 
-            <View style={styles.modalActionButtonsRow}>
-              <Pressable
-                style={styles.modalGoDetailBtn}
-                onPress={() => {
-                  const targetExp = selectedEvidenceExp;
-                  setSelectedEvidenceExp(null);
-                  if (targetExp) {
-                    handleExperiencePress(targetExp);
-                  }
-                }}
-              >
-                <Text style={styles.modalGoDetailText}>Xem chi tiết địa điểm này</Text>
-                <Ionicons name="arrow-forward" size={14} color={themeColor('#FFFFFF')} />
-              </Pressable>
-              <Pressable
-                style={styles.modalCloseSimpleBtn}
-                onPress={() => setSelectedEvidenceExp(null)}
-              >
-                <Text style={styles.modalCloseSimpleText}>Đóng</Text>
-              </Pressable>
-            </View>
+              <View style={styles.modalVenueBadgeWrap}>
+                <Ionicons name="business" size={13} color={themeColor(Colors.blue600)} />
+                <Text style={styles.modalVenueText}>{selectedEvidenceExp?.venueName}</Text>
+                <Text style={styles.modalVenueCity}>• {selectedEvidenceExp?.city}</Text>
+              </View>
+
+              <Text style={styles.modalReason}>{selectedEvidenceExp?.reason}</Text>
+
+              <View style={styles.modalActionButtonsRow}>
+                <Pressable
+                  style={styles.modalGoDetailBtn}
+                  onPress={() => {
+                    const targetExp = selectedEvidenceExp;
+                    setSelectedEvidenceExp(null);
+                    if (targetExp) {
+                      handleExperiencePress(targetExp);
+                    }
+                  }}
+                >
+                  <Text style={styles.modalGoDetailText}>Xem chi tiết địa điểm này</Text>
+                  <Ionicons name="arrow-forward" size={14} color={themeColor('#FFFFFF')} />
+                </Pressable>
+                <Pressable
+                  style={styles.modalCloseSimpleBtn}
+                  onPress={() => setSelectedEvidenceExp(null)}
+                >
+                  <Text style={styles.modalCloseSimpleText}>Đóng</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -1706,6 +1699,8 @@ const baseStyles = StyleSheet.create({
   },
   modalVenueBadgeWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: '100%',
     alignItems: 'center',
     gap: 4,
     backgroundColor: '#F0F9FF',
@@ -1716,6 +1711,7 @@ const baseStyles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   modalVenueText: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '700',
     color: Colors.blue700,
@@ -1808,6 +1804,7 @@ const baseStyles = StyleSheet.create({
   },
 
   expReasonPressWrap: {
+    minHeight: 48,
     marginTop: 3,
   },
   expReadMoreText: {
@@ -1822,6 +1819,8 @@ const baseStyles = StyleSheet.create({
     marginTop: Spacing.md,
   },
   modalGoDetailBtn: {
+    minHeight: 48,
+    paddingHorizontal: 12,
     backgroundColor: '#0060A9',
     borderRadius: BorderRadius.md,
     paddingVertical: 12,
@@ -1831,11 +1830,14 @@ const baseStyles = StyleSheet.create({
     gap: 6,
   },
   modalGoDetailText: {
+    flexShrink: 1,
+    textAlign: 'center',
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: FontSize.sm,
   },
   modalCloseSimpleBtn: {
+    minHeight: 48,
     paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',

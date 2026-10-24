@@ -366,7 +366,7 @@ export default function TripScreen() {
         setTripName((prev) => (prev.trim() ? prev : `Chuyến đi ${params.destination}`));
       }
       if (params.days && !isNaN(Number(params.days))) {
-        setNumberOfDays(Math.max(1, Math.min(14, Number(params.days))));
+        setNumberOfDays(Math.max(1, Math.min(7, Number(params.days))));
       }
       if (params.budget && !isNaN(Number(params.budget))) {
         setBudget(Math.max(1, Number(params.budget)));
@@ -749,7 +749,7 @@ export default function TripScreen() {
       fetchTrips();
       router.push({
         pathname: '/trip-plan-detail' as any,
-        params: { tripId: String(res.tripId) },
+        params: { id: String(res.tripId) },
       });
     } catch (err: unknown) {
       toast.error(getFriendlyErrorMessage(err), 'Không thể tham gia');
@@ -1043,7 +1043,7 @@ export default function TripScreen() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'DRAFT':
-        return { label: 'Bản thảo', bg: '#FEF3C7', color: themeColor('#92400E') };
+        return { label: 'Bản nháp', bg: '#FEF3C7', color: themeColor('#92400E') };
       case 'PLANNING':
         return { label: 'Đang lên kế hoạch', bg: '#DBEAFE', color: themeColor('#1E40AF') };
       case 'CONFIRMED':
@@ -1121,28 +1121,6 @@ export default function TripScreen() {
               Đã hoàn 1 lượt tạo
             </Text>
           </View>
-
-          <Pressable
-            style={{
-              backgroundColor: '#DC2626',
-              paddingVertical: 6,
-              paddingHorizontal: 14,
-              borderRadius: 8,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 4,
-            }}
-            onPress={() => {
-              if (failedTripNotice.destination) {
-                setTripName(failedTripNotice.destination);
-              }
-              setFailedTripNotice(null);
-              setViewMode('create');
-            }}
-          >
-            <Ionicons name="refresh" size={14} color="#FFFFFF" />
-            <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700' }}>Thử lại</Text>
-          </Pressable>
         </View>
       </View>
     );
@@ -1677,7 +1655,7 @@ export default function TripScreen() {
                     <Text style={styles.stepperValue}>{numberOfDays} ngày</Text>
                   </View>
                   <Pressable
-                    onPress={() => setNumberOfDays((d) => Math.min(10, d + 1))}
+                    onPress={() => setNumberOfDays((d) => Math.min(7, d + 1))}
                     style={styles.stepperBtn}
                     hitSlop={6}
                   >

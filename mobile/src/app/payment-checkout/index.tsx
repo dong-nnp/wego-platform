@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -14,7 +14,11 @@ import { router as expoRouter, useFocusEffect, useLocalSearchParams } from 'expo
 import { WebView } from 'react-native-webview';
 import { paymentsApi } from '@/features/payments/api/payments.api';
 import type { PaymentResponse } from '@/lib/types/api.types';
-import { isPaymentReturnUrl, parsePaymentId } from '@/lib/payment-navigation';
+import {
+  formatPaymentDeadline,
+  isPaymentReturnUrl,
+  parsePaymentId,
+} from '@/lib/payment-navigation';
 import { router } from '@/lib/navigation';
 import { useAppStyles } from '@/lib/theme-provider';
 import { Colors, Spacing } from '@/lib/theme';
@@ -69,7 +73,6 @@ export default function PaymentCheckoutScreen() {
       const timer = setInterval(() => {
         checkCount++;
         if (checkCount > MAX_CHECK_COUNT) {
-          clearInterval(timer);
           return;
         }
         void check();
@@ -88,10 +91,25 @@ export default function PaymentCheckoutScreen() {
     }, [paymentId, showResult]),
   );
 
+  useEffect(() => {
+    if (!payment?.expiresAt || payment.status !== 'PENDING') return;
+    const deadline = Date.parse(payment.expiresAt);
+    if (!Number.isFinite(deadline)) return;
+    const timer = setTimeout(
+      showResult,
+      Math.max(0, Math.min(deadline - Date.now(), 2_147_483_647)),
+    );
+    return () => clearTimeout(timer);
+  }, [payment?.expiresAt, payment?.status, showResult]);
+
   const handleNavigation = (url: string): boolean => {
-    if (payment && isPaymentReturnUrl(url, payment.transactionCode)) {
-      webView.current?.stopLoading();
+    if (returning.current) return false;
+    if (
+      payment &&
+      isPaymentReturnUrl(url, payment.transactionCode, [payment.returnUrl, payment.cancelUrl])
+    ) {
       showResult();
+      webView.current?.stopLoading();
       return false;
     }
     if (!/^https?:\/\//i.test(url) && url !== 'about:blank') {
@@ -131,16 +149,33 @@ export default function PaymentCheckoutScreen() {
             startInLoadingState
             onShouldStartLoadWithRequest={(request) => handleNavigation(request.url)}
             onNavigationStateChange={(state) => {
-              if (payment && isPaymentReturnUrl(state.url, payment.transactionCode)) {
-                webView.current?.stopLoading();
+              if (
+                payment &&
+                isPaymentReturnUrl(state.url, payment.transactionCode, [
+                  payment.returnUrl,
+                  payment.cancelUrl,
+                ])
+              ) {
                 showResult();
+                webView.current?.stopLoading();
               }
             }}
-            onError={() =>
+            onError={(event) => {
+              if (returning.current) return;
+              if (
+                payment &&
+                isPaymentReturnUrl(event.nativeEvent.url, payment.transactionCode, [
+                  payment.returnUrl,
+                  payment.cancelUrl,
+                ])
+              ) {
+                showResult();
+                return;
+              }
               setError(
                 'Trang thanh toán chưa tải được. Bạn có thể mở trong trình duyệt hoặc kiểm tra kết quả.',
-              )
-            }
+              );
+            }}
             onOpenWindow={(event) => {
               handleNavigation(event.nativeEvent.targetUrl) &&
                 void Linking.openURL(event.nativeEvent.targetUrl).catch(() =>
@@ -156,6 +191,12 @@ export default function PaymentCheckoutScreen() {
         ) : null}
       </View>
       <View style={styles.footer}>
+        {formatPaymentDeadline(payment?.expiresAt) ? (
+          <Text style={styles.message}>
+            Hạn thanh toán: {formatPaymentDeadline(payment?.expiresAt)}. Thoát màn hình không hủy
+            đơn.
+          </Text>
+        ) : null}
         {error ? <Text style={styles.message}>{error}</Text> : null}
         <Pressable accessibilityRole="button" style={styles.button} onPress={showResult}>
           <Text style={styles.buttonText}>Tôi đã thanh toán / Kiểm tra kết quả</Text>

@@ -593,7 +593,7 @@ export interface MyReviewListResponse {
 
 // --- PAYMENTS ---
 export type TripPackageCode = 'STARTER' | 'EXPLORER' | 'GROUP';
-export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
+export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
 
 export interface TripPackage {
   id: number;
@@ -605,6 +605,9 @@ export interface TripPackage {
 }
 
 export interface PaymentResponse {
+  expiresAt?: string | null;
+  returnUrl?: string;
+  cancelUrl?: string;
   id: number;
   tripPackageId: number;
   transactionCode: string;

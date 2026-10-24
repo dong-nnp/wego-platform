@@ -47,6 +47,172 @@ function loadModule(relativePath, mocks = {}, globals = {}) {
 
 const navigation = loadModule('src/lib/place-navigation.ts');
 
+test('responsive frames stay within phone/tablet windows and safe areas at large font scales', () => {
+  const { getResponsiveMetrics } = loadModule('src/lib/responsive-layout.ts', {
+    'react-native': {},
+    'react-native-safe-area-context': {},
+  });
+  for (const width of [280, 320, 360, 390, 430, 600, 768, 1024]) {
+    for (const height of [240, 568, 1024]) {
+      for (const fontScale of [1, 1.3, 1.5, 2]) {
+        const insets = { top: 24, bottom: 20, left: 8, right: 8 };
+        const metrics = getResponsiveMetrics(width, height, fontScale, insets);
+        assert.ok(metrics.pageWidth <= width - insets.left - insets.right);
+        assert.ok(metrics.pageWidth <= 768);
+        assert.ok(metrics.modalWidth + 2 * metrics.gutter <= width - 16);
+        assert.ok(metrics.modalMaxHeight <= height - insets.top - insets.bottom);
+        assert.ok(metrics.actionMinWidth >= 48);
+        assert.ok(metrics.actionMinWidth <= metrics.modalWidth - 2 * metrics.modalPadding);
+      }
+    }
+  }
+});
+
+test('larger system text increases action space without exceeding dialog width', () => {
+  const { getResponsiveMetrics } = loadModule('src/lib/responsive-layout.ts', {
+    'react-native': {},
+    'react-native-safe-area-context': {},
+  });
+  const normal = getResponsiveMetrics(390, 844, 1);
+  const large = getResponsiveMetrics(390, 844, 2);
+  assert.ok(large.actionMinWidth > normal.actionMinWidth);
+  assert.equal(large.modalWidth, normal.modalWidth);
+  assert.equal(getResponsiveMetrics(390, 844, NaN).actionMinWidth, normal.actionMinWidth);
+});
+
+test('community deletion uses the owned-post DELETE endpoint and accepts an empty response', async () => {
+  let requestPath;
+  let method;
+  const { communityApi } = loadModule('src/features/community/api/community.api.ts', {
+    '@/lib/api-client': {
+      apiFetch: async (value, options) => {
+        requestPath = value;
+        method = options.method;
+        return undefined;
+      },
+    },
+  });
+  assert.equal(await communityApi.deletePost(88), undefined);
+  assert.equal(requestPath, '/api/v1/community/posts/88');
+  assert.equal(method, 'DELETE');
+});
+
+function loadTripPublication({ listPosts } = {}) {
+  return loadModule('src/features/community/lib/trip-publication.ts', {
+    '../api/community.api': {
+      communityApi: { listPosts: listPosts ?? (async () => ({ data: [], total: 0 })) },
+    },
+  });
+}
+
+test('trip publication finds existing BE posts using both owner and trip filters', async () => {
+  let query;
+  const publication = loadTripPublication({
+    listPosts: async (params) => {
+      query = params;
+      return { data: [{ id: 5 }], total: 1 };
+    },
+  });
+  assert.equal(await publication.hasTripPublication(2, 74), true);
+  assert.equal(query.userId, 2);
+  assert.equal(query.tripId, 74);
+  assert.equal(query.limit, 1);
+});
+
+test('publication checks remain isolated by user and trip after reopening', async () => {
+  const listPosts = async ({ userId, tripId }) => ({
+    data: [],
+    total: userId === 2 && tripId === 74 ? 1 : 0,
+  });
+  await loadTripPublication({ listPosts }).rememberTripPublication(2, 74);
+  const reloaded = loadTripPublication({ listPosts });
+  assert.equal(await reloaded.hasTripPublication(2, 74), true);
+  assert.equal(await reloaded.hasTripPublication(3, 74), false);
+  assert.equal(await reloaded.hasTripPublication(2, 75), false);
+});
+
+test('a failed publication lookup cannot be treated as permission to publish', async () => {
+  const publication = loadTripPublication({
+    listPosts: async () => {
+      throw new Error('Offline');
+    },
+  });
+  publication.rememberTripPublication(2, 74);
+  await assert.rejects(publication.hasTripPublication(2, 74), /Offline/);
+});
+
+test('deleting the last post unlocks publishing, while deleting only one of several does not', async () => {
+  let total = 2;
+  const publication = loadTripPublication({ listPosts: async () => ({ data: [], total }) });
+  publication.rememberTripPublication(2, 74);
+  assert.equal(await publication.hasTripPublication(2, 74), true);
+  total = 1;
+  assert.equal(await publication.hasTripPublication(2, 74), true);
+  total = 0;
+  assert.equal(await publication.hasTripPublication(2, 74), false);
+});
+
+test('community editing sends PATCH fields without replacing media or trip ownership', async () => {
+  let requestPath;
+  let options;
+  const { communityApi } = loadModule('src/features/community/api/community.api.ts', {
+    '@/lib/api-client': {
+      apiFetch: async (path, init) => {
+        requestPath = path;
+        options = init;
+        return { id: 88 };
+      },
+    },
+  });
+  await communityApi.updatePost(88, {
+    title: 'Tiêu đề mới',
+    content: 'Nội dung mới',
+    experienceRating: null,
+  });
+  assert.equal(requestPath, '/api/v1/community/posts/88');
+  assert.equal(options.method, 'PATCH');
+  assert.deepEqual(JSON.parse(options.body), {
+    title: 'Tiêu đề mới',
+    content: 'Nội dung mới',
+    experienceRating: null,
+  });
+});
+
+test('a late empty lookup cannot undo a publication completed while it was in flight', async () => {
+  let resolve;
+  const publication = loadTripPublication({
+    listPosts: () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  });
+  const pending = publication.hasTripPublication(2, 74);
+  while (!resolve) await Promise.resolve();
+  await publication.rememberTripPublication(2, 74);
+  resolve({ data: [], total: 0 });
+  assert.equal(await pending, true);
+});
+
+test('community list serializes BE owner and trip filters in its request URL', async () => {
+  let requestPath;
+  const { communityApi } = loadModule(
+    'src/features/community/api/community.api.ts',
+    {
+      '@/lib/api-client': {
+        apiFetch: async (value) => {
+          requestPath = value;
+          return {};
+        },
+      },
+    },
+    { URLSearchParams },
+  );
+  await communityApi.listPosts({ userId: 2, tripId: 74, limit: 1 });
+  const query = new URL(requestPath, 'http://test.local').searchParams;
+  assert.equal(query.get('userId'), '2');
+  assert.equal(query.get('tripId'), '74');
+});
+
 function createProfileRefreshHarness() {
   const actions = [];
   const saved = [];
@@ -111,7 +277,10 @@ test('a late profile response cannot restore credits or a session after logout',
   await auth.logout();
   requests[0].resolve({ id: 1, remainingTrips: 3 });
   await pending;
-  assert.deepEqual(actions.map((action) => action.type), ['LOGOUT']);
+  assert.deepEqual(
+    actions.map((action) => action.type),
+    ['LOGOUT'],
+  );
   assert.equal(saved.length, 0);
 });
 
@@ -1200,14 +1369,11 @@ test('notification store throttles unread count requests to 60s and dedupes conc
     },
   };
 
-  const { notificationStore } = loadModule(
-    'src/features/notifications/notification-store.ts',
-    {
-      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
-      'react-native': mockReactNative,
-      './api/notifications.api': mockApi,
-    },
-  );
+  const { notificationStore } = loadModule('src/features/notifications/notification-store.ts', {
+    react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+    'react-native': mockReactNative,
+    './api/notifications.api': mockApi,
+  });
 
   notificationStore.handleUserChange(1);
 
@@ -1253,14 +1419,11 @@ test('notification store isolates unread count across user sessions (Logout A ->
     },
   };
 
-  const { notificationStore } = loadModule(
-    'src/features/notifications/notification-store.ts',
-    {
-      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
-      'react-native': mockReactNative,
-      './api/notifications.api': mockApi,
-    },
-  );
+  const { notificationStore } = loadModule('src/features/notifications/notification-store.ts', {
+    react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+    'react-native': mockReactNative,
+    './api/notifications.api': mockApi,
+  });
 
   // User A logs in
   notificationStore.handleUserChange(1);
@@ -1298,14 +1461,11 @@ test('notification store discards late in-flight responses if user logs out or s
     },
   };
 
-  const { notificationStore } = loadModule(
-    'src/features/notifications/notification-store.ts',
-    {
-      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
-      'react-native': mockReactNative,
-      './api/notifications.api': mockApi,
-    },
-  );
+  const { notificationStore } = loadModule('src/features/notifications/notification-store.ts', {
+    react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+    'react-native': mockReactNative,
+    './api/notifications.api': mockApi,
+  });
 
   // User A logs in and starts fetch
   notificationStore.handleUserChange(1);
@@ -1349,14 +1509,11 @@ test('notification store preserves User B fetchPromise reference when User A lat
     },
   };
 
-  const { notificationStore } = loadModule(
-    'src/features/notifications/notification-store.ts',
-    {
-      react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
-      'react-native': mockReactNative,
-      './api/notifications.api': mockApi,
-    },
-  );
+  const { notificationStore } = loadModule('src/features/notifications/notification-store.ts', {
+    react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
+    'react-native': mockReactNative,
+    './api/notifications.api': mockApi,
+  });
 
   // 1. User A starts request
   notificationStore.handleUserChange(1);
@@ -1416,7 +1573,9 @@ test('notification store manages active polling lifecycle based on app state and
       {
         react: { useEffect: () => {}, useState: (v) => [v, () => {}] },
         'react-native': mockReactNative,
-        './api/notifications.api': { notificationsApi: { getUnreadCount: async () => ({ unreadCount: 1 }) } },
+        './api/notifications.api': {
+          notificationsApi: { getUnreadCount: async () => ({ unreadCount: 1 }) },
+        },
       },
       {
         setInterval: global.setInterval,
@@ -1470,4 +1629,44 @@ test('placesApi.getExperiences gracefully falls back to limit 50 if limit 100 fa
   assert.equal(result.data.length, 1);
 });
 
+test('payment callbacks require exact configured targets and the current order, including PROCESSING', () => {
+  const urls = ['https://payments.example.test/return', 'https://payments.example.test/cancel'];
+  assert.equal(
+    paymentNavigation.isPaymentReturnUrl(
+      'https://payments.example.test/return?orderCode=123&status=PROCESSING',
+      '123',
+      urls,
+    ),
+    true,
+  );
+  for (const url of [
+    'https://evil.test/return?orderCode=123&status=PAID',
+    'https://payments.example.test/other?orderCode=123&status=PAID',
+    'https://payments.example.test/return?orderCode=123&orderCode=456&status=PAID',
+    'https://payments.example.test/return?orderCode=123&status=PAID&status=PENDING',
+    'https://user:pass@payments.example.test/return?orderCode=123&status=PAID',
+    'http://localhost:3001/payment/success?orderCode=123&status=PAID',
+  ])
+    assert.equal(paymentNavigation.isPaymentReturnUrl(url, '123', urls), false, url);
+  assert.equal(
+    paymentNavigation.isPaymentReturnUrl(
+      'http://localhost:3001/api?orderCode=123&status=PAID',
+      '123',
+    ),
+    false,
+  );
+  assert.equal(
+    paymentNavigation.isPaymentReturnUrl(
+      'http://localhost.evil.test/payment/success?orderCode=123&status=PAID',
+      '123',
+    ),
+    false,
+  );
+});
 
+test('payment deadline formatting accepts server dates and tolerates legacy missing dates', () => {
+  assert.equal(paymentNavigation.formatPaymentDeadline(undefined), null);
+  assert.equal(paymentNavigation.formatPaymentDeadline(null), null);
+  assert.equal(paymentNavigation.formatPaymentDeadline('not a date'), null);
+  assert.ok(paymentNavigation.formatPaymentDeadline('2026-10-24T10:00:00Z').includes('2026'));
+});

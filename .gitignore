@@ -51,3 +51,6 @@ bun.lockb
 # Data import candidates and dumps
 api/wego-*.json
 scratch/
+
+# Local planning notes
+/docs/admin/UTM_ANALYTICS_PLAN.md

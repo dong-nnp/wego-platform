@@ -1,7 +1,8 @@
 import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
 import {
   ActivityIndicator,
   Alert,
@@ -223,9 +224,13 @@ export default function CommunityScreen() {
     [posts.length],
   );
 
-  useEffect(() => {
-    fetchPosts(1, false).finally(() => setLoading(false));
-  }, []);
+  const fetchPostsRef = useRef(fetchPosts);
+  fetchPostsRef.current = fetchPosts;
+  useFocusEffect(
+    useCallback(() => {
+      void fetchPostsRef.current(1, false).finally(() => setLoading(false));
+    }, []),
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -588,11 +593,9 @@ export default function CommunityScreen() {
                     />
                     <View style={styles.cardHeaderOverlay}>
                       <View style={styles.visibilityBadge}>
-                        <Ionicons
-                          name={durationText ? 'time-outline' : 'earth'}
-                          size={13}
-                          color={themeColor('#0058A8')}
-                        />
+                        {!durationText && (
+                          <Ionicons name="earth" size={13} color={themeColor('#0058A8')} />
+                        )}
                         <Text style={styles.visibilityText}>{durationText || 'Công khai'}</Text>
                       </View>
                       <Pressable style={styles.heartBtn} onPress={() => handleToggleLike(post)}>

@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PaymentStatus } from '@prisma/client';
 
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PayosGateway } from './payos.gateway';
 import { PaymentsService } from './payments.service';
@@ -120,7 +121,7 @@ describe('PaymentsService webhook processing', () => {
           paymentTtlMinutes: 15,
         }),
       } as unknown as ConfigService,
-      mockDispatcher as any,
+      mockDispatcher as unknown as NotificationDispatcherService,
     );
 
     prisma.payment.findUnique
@@ -292,7 +293,7 @@ describe('PaymentsService administrator reconciliation', () => {
     });
     expect(payos.getPaymentLink).toHaveBeenCalledWith('12345678901234');
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 7, status: { not: PaymentStatus.SUCCESS } },
+      where: { id: 7, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
       data: {
         status: PaymentStatus.CANCELLED,
         providerPaymentId: 'payos-link-id',

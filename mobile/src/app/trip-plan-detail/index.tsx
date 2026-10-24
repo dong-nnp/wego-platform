@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -19,7 +19,7 @@ import {
   View,
   Share,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from '@/lib/navigation';
 import { TripPlanDetailSkeleton } from '@/components/ui/SkeletonPlaceholder';
 import { SmartImage } from '@/components/SmartImage';
@@ -30,6 +30,10 @@ import { Colors, BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { tripsApi, type TripInviteResponse } from '@/features/trips/api/trips.api';
 import { communityApi } from '@/features/community/api/community.api';
+import {
+  hasTripPublication,
+  rememberTripPublication,
+} from '@/features/community/lib/trip-publication';
 import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
 import {
   PostMediaUploader,
@@ -202,6 +206,9 @@ export default function TripPlanDetailScreen() {
 
   const tripId = params.id ? Number(params.id) : null;
   const [trip, setTrip] = useState<TripDetailResponse | null>(null);
+  const insets = useSafeAreaInsets();
+  const isTripCompleted = trip?.status === 'COMPLETED';
+  const canSendSuggestions = trip?.status === 'DRAFT' || trip?.status === 'PLANNING';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<(typeof PLAN_TABS)[number]>('Timeline');
@@ -249,6 +256,40 @@ export default function TripPlanDetailScreen() {
   const [postRating, setPostRating] = useState<number | null>(null);
   const [postMediaList, setPostMediaList] = useState<LocalMediaItem[]>([]);
   const [isPublishing, setIsPublishing] = useState(false);
+  const publishingRef = useRef(false);
+  const publicationRequestRef = useRef(0);
+  const [publication, setPublication] = useState<{
+    tripId: number;
+    status: 'checking' | 'available' | 'published' | 'error';
+  } | null>(null);
+  const publicationStatus = publication?.tripId === tripId ? publication.status : 'checking';
+  const publicationUserId = trip?.userId;
+  const canCheckPublication = Boolean(trip?.isOwner && trip.status === 'COMPLETED');
+
+  const refreshPublication = useCallback(async () => {
+    if (!tripId || !publicationUserId || !canCheckPublication) return 'error';
+    const requestId = ++publicationRequestRef.current;
+    setPublication({ tripId, status: 'checking' });
+    try {
+      const published = await hasTripPublication(publicationUserId, tripId);
+      const status = published ? 'published' : 'available';
+      if (requestId !== publicationRequestRef.current) return 'error';
+      setPublication({ tripId, status });
+      return status;
+    } catch {
+      if (requestId === publicationRequestRef.current) setPublication({ tripId, status: 'error' });
+      return 'error';
+    }
+  }, [tripId, publicationUserId, canCheckPublication]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshPublication();
+      return () => {
+        publicationRequestRef.current += 1;
+      };
+    }, [refreshPublication]),
+  );
 
   // Edit Trip Dates directly (không cần AI)
   const [editDateModalVisible, setEditDateModalVisible] = useState(false);
@@ -338,6 +379,7 @@ export default function TripPlanDetailScreen() {
   );
 
   const handleOpenAddExpense = () => {
+    if (isTripCompleted) return;
     setEditingExpense(null);
     setExpenseFormTitle('');
     setExpenseFormAmount('');
@@ -361,6 +403,7 @@ export default function TripPlanDetailScreen() {
 
   const handleSaveExpense = async () => {
     if (!tripId) return;
+    if (!editingExpense && isTripCompleted) return;
     const title = expenseFormTitle.trim();
     if (!title) {
       toast.warning('Vui lòng nhập tên khoản chi.', 'Thiếu thông tin');
@@ -577,27 +620,23 @@ export default function TripPlanDetailScreen() {
     });
   };
 
-  const handleOpenShareModal = () => {
+  const handleOpenShareModal = async () => {
     if (!trip) return;
     if (!trip.isOwner) {
       toast.info('Chỉ chủ chuyến đi mới có quyền chia sẻ lịch trình lên cộng đồng.');
       return;
     }
     if (trip.status !== 'COMPLETED') {
-      setConfirmModal({
-        visible: true,
-        title: 'Chưa hoàn thành',
-        message:
-          'Chỉ những chuyến đi đã HOÀN THÀNH mới có thể chia sẻ lên Cộng đồng. Bạn có muốn đánh dấu hoàn thành chuyến đi này ngay không?',
-        confirmText: 'Hoàn thành ngay',
-        cancelText: 'Để sau',
-        variant: 'primary',
-        icon: 'checkmark-circle-outline',
-        onConfirm: () => {
-          setConfirmModal(null);
-          handleCompleteTrip();
-        },
-      });
+      toast.info('Chỉ chuyến đi đã hoàn thành mới được đăng lên cộng đồng.');
+      return;
+    }
+    const publicationResult = await refreshPublication();
+    if (publicationResult !== 'available') {
+      toast.info(
+        publicationResult === 'published'
+          ? 'Chuyến đi này đã được đăng lên cộng đồng.'
+          : 'Chưa kiểm tra được bài đăng của chuyến đi. Vui lòng thử lại.',
+      );
       return;
     }
     setPostTitle(trip.title);
@@ -608,7 +647,15 @@ export default function TripPlanDetailScreen() {
   };
 
   const handleSubmitPost = async () => {
-    if (!trip) return;
+    if (!trip || publishingRef.current) return;
+    if (!trip.isOwner) {
+      toast.info('Chỉ chủ chuyến đi mới có quyền chia sẻ lịch trình lên cộng đồng.');
+      return;
+    }
+    if (trip.status !== 'COMPLETED') {
+      toast.info('Chỉ chuyến đi đã hoàn thành mới được đăng lên cộng đồng.');
+      return;
+    }
     if (!postContent.trim()) {
       toast.warning('Vui lòng nhập cảm nhận hoặc chia sẻ kinh nghiệm cho chuyến đi.', 'Lưu ý');
       return;
@@ -630,7 +677,17 @@ export default function TripPlanDetailScreen() {
       }));
 
     try {
+      publishingRef.current = true;
       setIsPublishing(true);
+      const publicationResult = await refreshPublication();
+      if (publicationResult !== 'available') {
+        toast.info(
+          publicationResult === 'published'
+            ? 'Chuyến đi này đã được đăng lên cộng đồng.'
+            : 'Chưa kiểm tra được bài đăng của chuyến đi. Vui lòng thử lại.',
+        );
+        return;
+      }
       await communityApi.createPost({
         tripId: trip.id,
         title: postTitle.trim() || trip.title,
@@ -639,6 +696,9 @@ export default function TripPlanDetailScreen() {
         media: successfulMedia.length > 0 ? successfulMedia : undefined,
         visibility: 'PUBLIC',
       });
+      publicationRequestRef.current += 1;
+      await rememberTripPublication(trip.userId, trip.id);
+      setPublication({ tripId: trip.id, status: 'published' });
       setShareModalVisible(false);
       setPostMediaList([]);
       setPostRating(null);
@@ -648,6 +708,7 @@ export default function TripPlanDetailScreen() {
         getFriendlyErrorMessage(err) || err?.message || 'Không thể đăng bài lên cộng đồng.',
       );
     } finally {
+      publishingRef.current = false;
       setIsPublishing(false);
     }
   };
@@ -656,6 +717,7 @@ export default function TripPlanDetailScreen() {
     if (!trip) return;
 
     if (actionId === 'ai-edit') {
+      if (!trip.isOwner || isTripCompleted) return;
       router.push({
         pathname: '/trip-ai-chat' as any,
         params: {
@@ -664,6 +726,7 @@ export default function TripPlanDetailScreen() {
         },
       });
     } else if (actionId === 'invite' || actionId === 'share') {
+      if (isTripCompleted) return;
       const isOwner = trip.isOwner || (user?.id && trip.userId === user.id);
       if (!isOwner) {
         toast.info(
@@ -788,6 +851,7 @@ export default function TripPlanDetailScreen() {
   };
 
   const handleSendSuggestion = async () => {
+    if (!canSendSuggestions) return;
     if (!tripId || !suggestionInput.trim() || submittingSuggestion) return;
     try {
       setSubmittingSuggestion(true);
@@ -847,6 +911,7 @@ export default function TripPlanDetailScreen() {
   };
 
   const handleSendSuggestionToAi = (item: TripSuggestionItem) => {
+    if (!trip?.isOwner || isTripCompleted) return;
     if (!trip) return;
     router.push({
       pathname: '/trip-ai-chat' as any,
@@ -865,6 +930,7 @@ export default function TripPlanDetailScreen() {
 
   const handleConfirmPlan = () => {
     if (!trip) return;
+    if (!trip.isOwner) return;
     if (trip.status !== 'DRAFT') {
       toast.info('Kế hoạch này đã được chốt từ trước.');
       return;
@@ -1045,1049 +1111,1131 @@ export default function TripPlanDetailScreen() {
         </Pressable>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-        {/* 2. Hero Trip Banner Card */}
-        <View style={styles.heroBanner}>
-          <SmartImage
-            source={(trip as any).coverPhoto ? { uri: (trip as any).coverPhoto } : null}
-            candidateUris={realPlacePhotos}
-            isTripCover={true}
-            destination={(trip as any).destination || trip.title}
-            style={styles.heroImage}
-            resizeMode="cover"
-            showIllustrationBadge={true}
-            badgePosition="top-left"
-          />
-          <LinearGradient
-            colors={['rgba(0,0,0,0.1)', 'rgba(0,0,0,0.8)']}
-            style={styles.heroGradient}
-          />
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={0}
+      >
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+        >
+          {/* 2. Hero Trip Banner Card */}
+          <View style={styles.heroBanner}>
+            <SmartImage
+              source={(trip as any).coverPhoto ? { uri: (trip as any).coverPhoto } : null}
+              candidateUris={realPlacePhotos}
+              isTripCover={true}
+              destination={(trip as any).destination || trip.title}
+              style={styles.heroImage}
+              resizeMode="cover"
+              showIllustrationBadge={true}
+              badgePosition="top-left"
+            />
+            <LinearGradient
+              colors={['rgba(0,0,0,0.1)', 'rgba(0,0,0,0.8)']}
+              style={styles.heroGradient}
+            />
 
-          <View style={styles.heroContent}>
-            <View style={styles.heroDateRow}>
-              <Ionicons name="calendar-outline" size={14} color={themeColor('#FFFFFF')} />
-              <Text style={styles.heroDateText}>{timeRangeStr}</Text>
-            </View>
-
-            <View style={styles.heroTitleRow}>
-              <Text style={styles.heroTitle} numberOfLines={1}>
-                {trip.title}
-              </Text>
-              <View
-                style={[
-                  styles.statusBadge,
-                  trip.status === 'COMPLETED'
-                    ? styles.statusBadgeCompleted
-                    : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
-                      ? styles.statusBadgePlanning
-                      : styles.statusBadgeDraft,
-                ]}
-              >
-                <Text style={styles.statusBadgeText}>
-                  {trip.status === 'COMPLETED'
-                    ? 'ĐÃ HOÀN THÀNH'
-                    : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
-                      ? 'ĐANG LÊN KẾ HOẠCH'
-                      : trip.status === 'CANCELLED'
-                        ? 'ĐÃ HỦY'
-                        : 'BẢN NHÁP'}
-                </Text>
+            <View style={styles.heroContent}>
+              <View style={styles.heroDateRow}>
+                <Ionicons name="calendar-outline" size={14} color={themeColor('#FFFFFF')} />
+                <Text style={styles.heroDateText}>{timeRangeStr}</Text>
               </View>
-            </View>
-          </View>
-        </View>
 
-        {/* 2.1 Notice & Action Cards according to Trip Status */}
-        {trip.status === 'DRAFT' && (
-          <View style={styles.draftCard}>
-            <View style={styles.draftCardIcon}>
-              <Ionicons name="sparkles" size={20} color={themeColor('#0060A9')} />
-            </View>
-            <View style={styles.draftCardContent}>
-              <Text style={styles.draftCardTitle}>Lịch trình nháp từ AI</Text>
-              <Text style={styles.draftCardSubtitle}>
-                Bạn có thể sửa đổi cùng AI hoặc chốt kế hoạch để bắt đầu khởi hành.
-              </Text>
-            </View>
-            <Pressable
-              style={[styles.confirmBtn, confirming && styles.confirmBtnDisabled]}
-              onPress={handleConfirmPlan}
-              disabled={confirming}
-            >
-              <Text style={styles.confirmBtnText}>{confirming ? 'Đang chốt...' : 'Chốt lịch'}</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {(trip.status === 'PLANNING' || trip.status === 'CONFIRMED') && trip.isOwner && (
-          <View style={[styles.draftCard, styles.planningCard]}>
-            <View style={[styles.draftCardIcon, styles.planningCardIcon]}>
-              <Ionicons name="checkmark-done" size={20} color={themeColor('#16A34A')} />
-            </View>
-            <View style={styles.draftCardContent}>
-              <Text style={[styles.draftCardTitle, styles.planningCardTitle]}>
-                Chuyến đi đã sẵn sàng
-              </Text>
-              <Text style={[styles.draftCardSubtitle, styles.planningCardSubtitle]}>
-                Đánh dấu hoàn thành khi kết thúc để chia sẻ lên Cộng đồng WEGO.
-              </Text>
-            </View>
-            <Pressable
-              style={[
-                styles.confirmBtn,
-                styles.completeBtn,
-                completing && styles.confirmBtnDisabled,
-              ]}
-              onPress={handleCompleteTrip}
-              disabled={completing}
-            >
-              <Text style={styles.confirmBtnText}>{completing ? 'Đang lưu...' : 'Hoàn thành'}</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {trip.status === 'COMPLETED' && trip.isOwner && (
-          <View style={[styles.draftCard, styles.completedCard]}>
-            <View style={[styles.draftCardIcon, styles.completedCardIcon]}>
-              <Ionicons name="earth" size={20} color={themeColor('#0284C7')} />
-            </View>
-            <View style={styles.draftCardContent}>
-              <Text style={[styles.draftCardTitle, styles.completedCardTitle]}>
-                Chuyến đi đã hoàn thành 🎉
-              </Text>
-              <Text style={[styles.draftCardSubtitle, styles.completedCardSubtitle]}>
-                Hãy chia sẻ kinh nghiệm và lịch trình này lên Cộng đồng WEGO.
-              </Text>
-            </View>
-            <Pressable
-              style={[styles.confirmBtn, styles.shareCommunityBtn]}
-              onPress={handleOpenShareModal}
-            >
-              <Text style={styles.confirmBtnText}>Đăng bài</Text>
-            </Pressable>
-          </View>
-        )}
-
-        {/* 3. Quick Action Buttons */}
-        <View style={styles.actionsRow}>
-          {PLAN_ACTIONS.map((act) => {
-            const isShareLoading = (act.id === 'invite' || act.id === 'share') && sharingInvite;
-            return (
-              <Pressable
-                key={act.id}
-                style={styles.actionCard}
-                onPress={() => handleActionPress(act.id)}
-                disabled={isShareLoading}
-              >
-                <View style={styles.actionIconCircle}>
-                  {isShareLoading ? (
-                    <ActivityIndicator size="small" color={themeColor('#0058A8')} />
-                  ) : (
-                    <Ionicons name={act.icon} size={18} color={themeColor('#0058A8')} />
-                  )}
+              <View style={styles.heroTitleRow}>
+                <Text style={styles.heroTitle} numberOfLines={1}>
+                  {trip.title}
+                </Text>
+                <View
+                  style={[
+                    styles.statusBadge,
+                    trip.status === 'COMPLETED'
+                      ? styles.statusBadgeCompleted
+                      : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
+                        ? styles.statusBadgePlanning
+                        : styles.statusBadgeDraft,
+                  ]}
+                >
+                  <Text style={styles.statusBadgeText}>
+                    {trip.status === 'COMPLETED'
+                      ? 'ĐÃ HOÀN THÀNH'
+                      : trip.status === 'PLANNING' || trip.status === 'CONFIRMED'
+                        ? 'ĐANG LÊN KẾ HOẠCH'
+                        : trip.status === 'CANCELLED'
+                          ? 'ĐÃ HỦY'
+                          : 'BẢN NHÁP'}
+                  </Text>
                 </View>
-                <Text style={styles.actionCardLabel}>
-                  {isShareLoading ? 'Đang tạo...' : act.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+              </View>
+            </View>
+          </View>
 
-        {/* 4. Tabs Navigation */}
-        <View style={styles.tabsContainer}>
-          {PLAN_TABS.map((tab) => {
-            const isActive = activeTab === tab;
-            return (
+          {/* 2.1 Notice & Action Cards according to Trip Status */}
+          {trip.status === 'DRAFT' && (
+            <View style={styles.draftCard}>
+              <View style={styles.draftCardIcon}>
+                <Ionicons name="sparkles" size={20} color={themeColor('#0060A9')} />
+              </View>
+              <View style={styles.draftCardContent}>
+                <Text style={styles.draftCardTitle}>Lịch trình nháp từ AI</Text>
+                <Text style={styles.draftCardSubtitle}>
+                  {trip.isOwner
+                    ? 'Bạn có thể sửa đổi cùng AI hoặc chốt kế hoạch để bắt đầu khởi hành.'
+                    : 'Chủ nhóm đang chuẩn bị lịch trình và sẽ chốt kế hoạch khi sẵn sàng.'}
+                </Text>
+              </View>
+              {trip.isOwner && (
+                <Pressable
+                  style={[styles.confirmBtn, confirming && styles.confirmBtnDisabled]}
+                  onPress={handleConfirmPlan}
+                  disabled={confirming}
+                >
+                  <Text style={styles.confirmBtnText}>
+                    {confirming ? 'Đang chốt...' : 'Chốt lịch'}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+
+          {(trip.status === 'PLANNING' || trip.status === 'CONFIRMED') && trip.isOwner && (
+            <View style={[styles.draftCard, styles.planningCard]}>
+              <View style={[styles.draftCardIcon, styles.planningCardIcon]}>
+                <Ionicons name="checkmark-done" size={20} color={themeColor('#16A34A')} />
+              </View>
+              <View style={styles.draftCardContent}>
+                <Text style={[styles.draftCardTitle, styles.planningCardTitle]}>
+                  Chuyến đi đã sẵn sàng
+                </Text>
+                <Text style={[styles.draftCardSubtitle, styles.planningCardSubtitle]}>
+                  Đánh dấu hoàn thành khi kết thúc để chia sẻ lên Cộng đồng WEGO.
+                </Text>
+              </View>
               <Pressable
-                key={tab}
-                style={[styles.tabBtn, isActive && styles.tabBtnActive]}
-                onPress={() => setActiveTab(tab)}
+                style={[
+                  styles.confirmBtn,
+                  styles.completeBtn,
+                  completing && styles.confirmBtnDisabled,
+                ]}
+                onPress={handleCompleteTrip}
+                disabled={completing}
               >
-                <Text style={[styles.tabBtnText, isActive && styles.tabBtnTextActive]}>{tab}</Text>
-                {isActive && <View style={styles.tabIndicator} />}
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* TAB 1: TIMELINE */}
-        {activeTab === 'Timeline' && (
-          <View>
-            {/* Day selector pills */}
-            {trip.days && trip.days.length > 0 && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.daySelectorScroll}
-              >
-                {trip.days.map((day: TripDayItem, index: number) => {
-                  const isSelected = selectedDayIndex === index;
-                  return (
-                    <Pressable
-                      key={day.id || index}
-                      style={[styles.dayPill, isSelected && styles.dayPillSelected]}
-                      onPress={() => setSelectedDayIndex(index)}
-                    >
-                      <Text style={[styles.dayPillText, isSelected && styles.dayPillTextSelected]}>
-                        Ngày {day.dayNumber || index + 1}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            )}
-
-            {/* Day Header Section */}
-            <View style={styles.dayHeaderSection}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={styles.daySectionTitle}>
-                  {currentDay?.title || `Ngày ${selectedDayIndex + 1}`}
+                <Text style={styles.confirmBtnText}>
+                  {completing ? 'Đang lưu...' : 'Hoàn thành'}
                 </Text>
-                {getDayDateStr(selectedDayIndex, currentDay?.date) ? (
-                  <Text style={styles.dayDateSubtitle}>
-                    {getDayDateStr(selectedDayIndex, currentDay?.date)}
-                  </Text>
-                ) : null}
-              </View>
-              <Text style={styles.dayPlacesCount}>{places.length} địa điểm</Text>
+              </Pressable>
             </View>
+          )}
 
-            {/* View Mode Toggle: Lịch trình vs Bản đồ */}
-            <View style={styles.viewModeToggleRow}>
-              <Text style={styles.viewModeHintText}>
-                {timelineViewMode === 'timeline'
-                  ? 'Xem theo dòng thời gian'
-                  : 'Xem vị trí trực quan trên bản đồ'}
-              </Text>
-              <View style={styles.viewModeToggle}>
-                <Pressable
-                  style={[
-                    styles.viewModeBtn,
-                    timelineViewMode === 'timeline' && styles.viewModeBtnActive,
-                  ]}
-                  onPress={() => setTimelineViewMode('timeline')}
-                >
-                  <Ionicons
-                    name="list-outline"
-                    size={14}
-                    color={themeColor(timelineViewMode === 'timeline' ? '#FFFFFF' : '#64748B')}
-                  />
-                  <Text
-                    style={[
-                      styles.viewModeBtnText,
-                      timelineViewMode === 'timeline' && styles.viewModeBtnTextActive,
-                    ]}
-                  >
-                    Lịch trình
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  style={[
-                    styles.viewModeBtn,
-                    timelineViewMode === 'map' && styles.viewModeBtnActive,
-                  ]}
-                  onPress={() => setTimelineViewMode('map')}
-                >
-                  <Ionicons
-                    name="map-outline"
-                    size={14}
-                    color={themeColor(timelineViewMode === 'map' ? '#FFFFFF' : '#64748B')}
-                  />
-                  <Text
-                    style={[
-                      styles.viewModeBtnText,
-                      timelineViewMode === 'map' && styles.viewModeBtnTextActive,
-                    ]}
-                  >
-                    Bản đồ
-                  </Text>
-                </Pressable>
+          {trip.status === 'COMPLETED' && trip.isOwner && (
+            <View style={[styles.draftCard, styles.completedCard]}>
+              <View style={[styles.draftCardIcon, styles.completedCardIcon]}>
+                <Ionicons name="earth" size={20} color={themeColor('#0284C7')} />
               </View>
+              <View style={styles.draftCardContent}>
+                <Text style={[styles.draftCardTitle, styles.completedCardTitle]}>
+                  Chuyến đi đã hoàn thành 🎉
+                </Text>
+                <Text style={[styles.draftCardSubtitle, styles.completedCardSubtitle]}>
+                  {publicationStatus === 'published'
+                    ? 'Chuyến đi này đã được chia sẻ lên Cộng đồng WEGO.'
+                    : 'Hãy chia sẻ kinh nghiệm và lịch trình này lên Cộng đồng WEGO.'}
+                </Text>
+              </View>
+              <Pressable
+                style={[styles.confirmBtn, styles.shareCommunityBtn]}
+                onPress={handleOpenShareModal}
+                disabled={publicationStatus === 'checking' || publicationStatus === 'published'}
+              >
+                <Text style={styles.confirmBtnText}>
+                  {publicationStatus === 'published'
+                    ? 'Đã đăng'
+                    : publicationStatus === 'checking'
+                      ? 'Đang kiểm tra...'
+                      : publicationStatus === 'error'
+                        ? 'Kiểm tra lại'
+                        : 'Đăng bài'}
+                </Text>
+              </Pressable>
             </View>
+          )}
 
-            {timelineViewMode === 'map' ? (
-              <TripDayMapView
-                places={places}
-                dayNumber={selectedDayIndex + 1}
-                dayTitle={currentDay?.title || undefined}
-                onSwitchToTimeline={() => setTimelineViewMode('timeline')}
-                onOpenPlaceDetail={(place) => {
-                  const href = getTripPlaceDetailHref(place, params.destination);
-                  if (href) router.push(href);
-                }}
-              />
-            ) : (
-              /* Places Timeline */
-              <View style={styles.timelineSection}>
-                {places.length === 0 ? (
-                  <View style={styles.emptyDayContainer}>
-                    <Ionicons name="map-outline" size={36} color={themeColor('#94A3B8')} />
-                    <Text style={styles.emptyDayText}>Chưa có địa điểm nào trong ngày này.</Text>
-                    <Pressable
-                      style={styles.addPlaceBtn}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/trip-ai-chat' as any,
-                          params: {
-                            tripId: String(trip.id),
-                            destination: params.destination || trip.title,
-                          },
-                        })
-                      }
-                    >
-                      <Ionicons name="sparkles" size={14} color={themeColor('#FFFFFF')} />
-                      <Text style={styles.addPlaceBtnText}>Nhờ AI gợi ý thêm điểm</Text>
-                    </Pressable>
-                  </View>
-                ) : (
-                  places.map((place: TripPlaceItem, index: number) => {
-                    const isFirst = index === 0;
-                    const timeText = formatPlaceTime(place, index);
-                    const isActivity = place.itemType === 'ACTIVITY';
-                    const isUnspecified = isActivity && place.locationMode === 'UNSPECIFIED';
-                    const isStayAtPrevious =
-                      isActivity && place.locationMode === 'STAY_AT_PREVIOUS';
-                    const isLinkedActivity = isActivity && place.locationMode === 'LINKED';
-                    const hasPlaceDetail = Boolean(
-                      getTripPlaceDetailHref(place, params.destination),
-                    );
+          {/* 3. Quick Action Buttons */}
+          {trip.isOwner && (
+            <View style={styles.actionsRow}>
+              {PLAN_ACTIONS.filter(
+                (act) =>
+                  (act.id !== 'ai-edit' || !isTripCompleted) &&
+                  (act.id !== 'invite' || !isTripCompleted) &&
+                  (act.id !== 'community-share' ||
+                    (trip.isOwner &&
+                      trip.status === 'COMPLETED' &&
+                      publicationStatus === 'available')),
+              ).map((act) => {
+                const isShareLoading = (act.id === 'invite' || act.id === 'share') && sharingInvite;
+                return (
+                  <Pressable
+                    key={act.id}
+                    style={styles.actionCard}
+                    onPress={() => handleActionPress(act.id)}
+                    disabled={isShareLoading}
+                  >
+                    <View style={styles.actionIconCircle}>
+                      {isShareLoading ? (
+                        <ActivityIndicator size="small" color={themeColor('#0058A8')} />
+                      ) : (
+                        <Ionicons name={act.icon} size={18} color={themeColor('#0058A8')} />
+                      )}
+                    </View>
+                    <Text style={styles.actionCardLabel}>
+                      {isShareLoading ? 'Đang tạo...' : act.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
 
-                    let displayName = '';
-                    let displaySubtitle = '';
-                    let displayLocation = '';
-                    let locationIconName:
-                      'location-outline' | 'help-circle-outline' | 'bed-outline' =
-                      'location-outline';
+          {/* 4. Tabs Navigation */}
+          <View style={styles.tabsContainer}>
+            {PLAN_TABS.map((tab) => {
+              const isActive = activeTab === tab;
+              return (
+                <Pressable
+                  key={tab}
+                  style={[styles.tabBtn, isActive && styles.tabBtnActive]}
+                  onPress={() => setActiveTab(tab)}
+                >
+                  <Text style={[styles.tabBtnText, isActive && styles.tabBtnTextActive]}>
+                    {tab}
+                  </Text>
+                  {isActive && <View style={styles.tabIndicator} />}
+                </Pressable>
+              );
+            })}
+          </View>
 
-                    if (isUnspecified) {
-                      displayName =
-                        place.activityTitle || place.note || place.aiPlaceName || 'Thời gian tự do';
-                      displayLocation = 'Chưa chốt địa điểm';
-                      locationIconName = 'help-circle-outline';
-                    } else if (isStayAtPrevious) {
-                      displayName = place.activityTitle || 'Nghỉ tại chỗ';
-                      const prevPlace = index > 0 ? places[index - 1] : null;
-                      const prevPlaceName =
-                        place.placeCache?.name ||
-                        prevPlace?.placeCache?.name ||
-                        prevPlace?.aiPlaceName;
-                      displayLocation = prevPlaceName
-                        ? `Nghỉ tại: ${prevPlaceName}`
-                        : 'Nghỉ tại điểm trước';
-                      locationIconName = 'bed-outline';
-                    } else if (isLinkedActivity) {
-                      displayName = place.activityTitle || place.aiPlaceName || 'Hoạt động';
-                      displaySubtitle = place.placeCache?.name || '';
-                      displayLocation = place.placeCache?.formattedAddress || '';
-                    } else {
-                      displayName =
-                        place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
-                      displayLocation = place.placeCache?.formattedAddress || '';
-                    }
-
-                    const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
-
+          {/* TAB 1: TIMELINE */}
+          {activeTab === 'Timeline' && (
+            <View>
+              {/* Day selector pills */}
+              {trip.days && trip.days.length > 0 && (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.daySelectorScroll}
+                >
+                  {trip.days.map((day: TripDayItem, index: number) => {
+                    const isSelected = selectedDayIndex === index;
                     return (
-                      <View key={place.id} style={styles.timelineRow}>
-                        <View style={styles.timelineTrackCol}>
-                          <View
-                            style={[
-                              styles.timelineNode,
-                              isFirst ? styles.timelineNodeActive : styles.timelineNodeMuted,
-                            ]}
-                          />
-                          {index < places.length - 1 && <View style={styles.timelineLine} />}
-                        </View>
+                      <Pressable
+                        key={day.id || index}
+                        style={[styles.dayPill, isSelected && styles.dayPillSelected]}
+                        onPress={() => setSelectedDayIndex(index)}
+                      >
+                        <Text
+                          style={[styles.dayPillText, isSelected && styles.dayPillTextSelected]}
+                        >
+                          Ngày {day.dayNumber || index + 1}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              )}
 
-                        <View style={styles.timelineContentCol}>
-                          <View style={styles.timelineHeaderRow}>
+              {/* Day Header Section */}
+              <View style={styles.dayHeaderSection}>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={styles.daySectionTitle}>
+                    {currentDay?.title || `Ngày ${selectedDayIndex + 1}`}
+                  </Text>
+                  {getDayDateStr(selectedDayIndex, currentDay?.date) ? (
+                    <Text style={styles.dayDateSubtitle}>
+                      {getDayDateStr(selectedDayIndex, currentDay?.date)}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={styles.dayPlacesCount}>{places.length} địa điểm</Text>
+              </View>
+
+              {/* View Mode Toggle: Lịch trình vs Bản đồ */}
+              <View style={styles.viewModeToggleRow}>
+                <Text style={styles.viewModeHintText}>
+                  {timelineViewMode === 'timeline'
+                    ? 'Xem theo dòng thời gian'
+                    : 'Xem vị trí trực quan trên bản đồ'}
+                </Text>
+                <View style={styles.viewModeToggle}>
+                  <Pressable
+                    style={[
+                      styles.viewModeBtn,
+                      timelineViewMode === 'timeline' && styles.viewModeBtnActive,
+                    ]}
+                    onPress={() => setTimelineViewMode('timeline')}
+                  >
+                    <Ionicons
+                      name="list-outline"
+                      size={14}
+                      color={themeColor(timelineViewMode === 'timeline' ? '#FFFFFF' : '#64748B')}
+                    />
+                    <Text
+                      style={[
+                        styles.viewModeBtnText,
+                        timelineViewMode === 'timeline' && styles.viewModeBtnTextActive,
+                      ]}
+                    >
+                      Lịch trình
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    style={[
+                      styles.viewModeBtn,
+                      timelineViewMode === 'map' && styles.viewModeBtnActive,
+                    ]}
+                    onPress={() => setTimelineViewMode('map')}
+                  >
+                    <Ionicons
+                      name="map-outline"
+                      size={14}
+                      color={themeColor(timelineViewMode === 'map' ? '#FFFFFF' : '#64748B')}
+                    />
+                    <Text
+                      style={[
+                        styles.viewModeBtnText,
+                        timelineViewMode === 'map' && styles.viewModeBtnTextActive,
+                      ]}
+                    >
+                      Bản đồ
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {timelineViewMode === 'map' ? (
+                <TripDayMapView
+                  places={places}
+                  dayNumber={selectedDayIndex + 1}
+                  dayTitle={currentDay?.title || undefined}
+                  onSwitchToTimeline={() => setTimelineViewMode('timeline')}
+                  onOpenPlaceDetail={(place) => {
+                    const href = getTripPlaceDetailHref(place, params.destination);
+                    if (href) router.push(href);
+                  }}
+                />
+              ) : (
+                /* Places Timeline */
+                <View style={styles.timelineSection}>
+                  {places.length === 0 ? (
+                    <View style={styles.emptyDayContainer}>
+                      <Ionicons name="map-outline" size={36} color={themeColor('#94A3B8')} />
+                      <Text style={styles.emptyDayText}>Chưa có địa điểm nào trong ngày này.</Text>
+                      {trip.isOwner && !isTripCompleted && (
+                        <Pressable
+                          style={styles.addPlaceBtn}
+                          onPress={() =>
+                            router.push({
+                              pathname: '/trip-ai-chat' as any,
+                              params: {
+                                tripId: String(trip.id),
+                                destination: params.destination || trip.title,
+                              },
+                            })
+                          }
+                        >
+                          <Ionicons name="sparkles" size={14} color={themeColor('#FFFFFF')} />
+                          <Text style={styles.addPlaceBtnText}>Nhờ AI gợi ý thêm điểm</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  ) : (
+                    places.map((place: TripPlaceItem, index: number) => {
+                      const isFirst = index === 0;
+                      const timeText = formatPlaceTime(place, index);
+                      const isActivity = place.itemType === 'ACTIVITY';
+                      const isUnspecified = isActivity && place.locationMode === 'UNSPECIFIED';
+                      const isStayAtPrevious =
+                        isActivity && place.locationMode === 'STAY_AT_PREVIOUS';
+                      const isLinkedActivity = isActivity && place.locationMode === 'LINKED';
+                      const hasPlaceDetail = Boolean(
+                        getTripPlaceDetailHref(place, params.destination),
+                      );
+
+                      let displayName = '';
+                      let displaySubtitle = '';
+                      let displayLocation = '';
+                      let locationIconName:
+                        'location-outline' | 'help-circle-outline' | 'bed-outline' =
+                        'location-outline';
+
+                      if (isUnspecified) {
+                        displayName =
+                          place.activityTitle ||
+                          place.note ||
+                          place.aiPlaceName ||
+                          'Thời gian tự do';
+                        displayLocation = 'Chưa chốt địa điểm';
+                        locationIconName = 'help-circle-outline';
+                      } else if (isStayAtPrevious) {
+                        displayName = place.activityTitle || 'Nghỉ tại chỗ';
+                        const prevPlace = index > 0 ? places[index - 1] : null;
+                        const prevPlaceName =
+                          place.placeCache?.name ||
+                          prevPlace?.placeCache?.name ||
+                          prevPlace?.aiPlaceName;
+                        displayLocation = prevPlaceName
+                          ? `Nghỉ tại: ${prevPlaceName}`
+                          : 'Nghỉ tại điểm trước';
+                        locationIconName = 'bed-outline';
+                      } else if (isLinkedActivity) {
+                        displayName = place.activityTitle || place.aiPlaceName || 'Hoạt động';
+                        displaySubtitle = place.placeCache?.name || '';
+                        displayLocation = place.placeCache?.formattedAddress || '';
+                      } else {
+                        displayName =
+                          place.placeCache?.name || place.aiPlaceName || 'Địa điểm tham quan';
+                        displayLocation = place.placeCache?.formattedAddress || '';
+                      }
+
+                      const rawPhotoUrl = place.placeCache?.photos?.[0]?.photoUrl;
+
+                      return (
+                        <View key={place.id} style={styles.timelineRow}>
+                          <View style={styles.timelineTrackCol}>
                             <View
                               style={[
-                                styles.timelineTimeBadge,
-                                isFirst ? styles.timeBadgeActive : styles.timeBadgeMuted,
+                                styles.timelineNode,
+                                isFirst ? styles.timelineNodeActive : styles.timelineNodeMuted,
                               ]}
-                            >
-                              <Ionicons
-                                name="time-outline"
-                                size={12}
-                                color={themeColor(isFirst ? '#0052B4' : '#64748B')}
-                                style={{ marginRight: 4 }}
-                              />
-                              <Text
+                            />
+                            {index < places.length - 1 && <View style={styles.timelineLine} />}
+                          </View>
+
+                          <View style={styles.timelineContentCol}>
+                            <View style={styles.timelineHeaderRow}>
+                              <View
                                 style={[
-                                  styles.timelineTimeText,
-                                  isFirst ? styles.timeTextActive : styles.timeTextMuted,
+                                  styles.timelineTimeBadge,
+                                  isFirst ? styles.timeBadgeActive : styles.timeBadgeMuted,
                                 ]}
                               >
-                                {timeText}
-                              </Text>
+                                <Ionicons
+                                  name="time-outline"
+                                  size={12}
+                                  color={themeColor(isFirst ? '#0052B4' : '#64748B')}
+                                  style={{ marginRight: 4 }}
+                                />
+                                <Text
+                                  style={[
+                                    styles.timelineTimeText,
+                                    isFirst ? styles.timeTextActive : styles.timeTextMuted,
+                                  ]}
+                                >
+                                  {timeText}
+                                </Text>
+                              </View>
+
+                              {trip.isOwner && (
+                                <Pressable
+                                  style={styles.itemMenuBtn}
+                                  onPress={() => handleDeletePlace(place.id, displayName)}
+                                  hitSlop={8}
+                                  accessibilityLabel={`Xóa địa điểm ${displayName}`}
+                                >
+                                  <Ionicons
+                                    name="trash-outline"
+                                    size={16}
+                                    color={themeColor('#94A3B8')}
+                                  />
+                                </Pressable>
+                              )}
                             </View>
 
-                            {trip.isOwner && (
+                            <Pressable
+                              style={({ pressed }) => [
+                                styles.activityCard,
+                                pressed && {
+                                  opacity: 0.88,
+                                  backgroundColor: themeColor('#F8FAFC', 'background'),
+                                },
+                                isUnspecified && {
+                                  borderStyle: 'dashed',
+                                  borderColor: themeColor('#CBD5E1', 'border'),
+                                },
+                              ]}
+                              onPress={() => {
+                                const href = getTripPlaceDetailHref(place, params.destination);
+                                if (href) router.push(href);
+                              }}
+                            >
+                              <SmartImage
+                                source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
+                                categoryInfo={{
+                                  name: place.placeCache?.name || displayName,
+                                  primaryType: place.placeCache?.primaryType,
+                                }}
+                                style={styles.activityThumb}
+                                resizeMode="cover"
+                                showIllustrationBadge={true}
+                                badgeSize="small"
+                                badgePosition="top-left"
+                              />
+                              <View style={styles.activityInfo}>
+                                {isActivity && (
+                                  <View style={styles.activityBadge}>
+                                    <Ionicons
+                                      name={
+                                        isStayAtPrevious
+                                          ? 'bed-outline'
+                                          : isUnspecified
+                                            ? 'time-outline'
+                                            : 'walk-outline'
+                                      }
+                                      size={11}
+                                      color={themeColor('#0052B4')}
+                                    />
+                                    <Text style={styles.activityBadgeText}>
+                                      {isStayAtPrevious
+                                        ? 'Nghỉ tại chỗ'
+                                        : isUnspecified
+                                          ? 'Thời gian tự do'
+                                          : 'Hoạt động'}
+                                    </Text>
+                                  </View>
+                                )}
+                                <Text style={styles.activityTitle} numberOfLines={2}>
+                                  {displayName}
+                                </Text>
+                                {displaySubtitle ? (
+                                  <Text style={styles.activitySubtitle} numberOfLines={1}>
+                                    📍 {displaySubtitle}
+                                  </Text>
+                                ) : null}
+                                {displayLocation ? (
+                                  <View style={styles.locationRow}>
+                                    <Ionicons
+                                      name={locationIconName}
+                                      size={13}
+                                      color={themeColor(isUnspecified ? '#94A3B8' : '#64748B')}
+                                    />
+                                    <Text
+                                      style={[
+                                        styles.locationText,
+                                        isUnspecified && {
+                                          fontStyle: 'italic',
+                                          color: themeColor('#94A3B8'),
+                                        },
+                                      ]}
+                                      numberOfLines={1}
+                                    >
+                                      {displayLocation}
+                                    </Text>
+                                  </View>
+                                ) : null}
+                                {place.note ? (
+                                  <Text style={styles.placeNoteText} numberOfLines={2}>
+                                    💡 {place.note}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              <View style={{ justifyContent: 'center', paddingRight: 2 }}>
+                                {hasPlaceDetail && (
+                                  <Ionicons
+                                    name="chevron-forward"
+                                    size={16}
+                                    color={themeColor('#94A3B8')}
+                                  />
+                                )}
+                              </View>
+                            </Pressable>
+                          </View>
+                        </View>
+                      );
+                    })
+                  )}
+                </View>
+              )}
+            </View>
+          )}
+
+          {/* TAB 2: CHI PHÍ & GHI CHÉP THỰC TẾ */}
+          {activeTab === 'Chi phí' && (
+            <View style={styles.tabContentContainer}>
+              {/* 1. Tổng quan ngân sách & Thực chi */}
+              <View style={styles.expenseOverviewCard}>
+                <View style={styles.budgetHeaderRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.budgetTitle}>Ngân sách dự kiến</Text>
+                    <Text style={styles.budgetSubtitle}>
+                      {trip.numberOfPeople
+                        ? `Dành cho cả đoàn (${trip.numberOfPeople} người)`
+                        : 'Cả chuyến đi'}
+                    </Text>
+                  </View>
+                  <Text style={styles.budgetPrimaryAmount}>
+                    {estimatedBudget > 0
+                      ? `${estimatedBudget.toLocaleString('vi-VN')} đ`
+                      : 'Chưa đặt ngân sách'}
+                  </Text>
+                </View>
+
+                {/* Progress bar so sánh Đã chi / Ngân sách */}
+                {estimatedBudget > 0 && (
+                  <View style={styles.budgetProgressSection}>
+                    <View style={styles.budgetProgressBarBg}>
+                      <View
+                        style={[
+                          styles.budgetProgressBarFill,
+                          {
+                            width: `${Math.min(100, (totalActualSpent / estimatedBudget) * 100)}%`,
+                            backgroundColor: themeColor(
+                              totalActualSpent > estimatedBudget
+                                ? '#EF4444'
+                                : totalActualSpent / estimatedBudget > 0.8
+                                  ? '#F59E0B'
+                                  : '#10B981',
+                              'background',
+                            ),
+                          },
+                        ]}
+                      />
+                    </View>
+                    <View style={styles.budgetProgressLabels}>
+                      <Text style={styles.budgetProgressSub}>
+                        Đã chi {((totalActualSpent / estimatedBudget) * 100).toFixed(0)}% ngân sách
+                      </Text>
+                      {remainingBudget !== null && (
+                        <Text
+                          style={[
+                            styles.budgetRemainingText,
+                            remainingBudget < 0 && styles.budgetOverspentText,
+                          ]}
+                        >
+                          {remainingBudget >= 0
+                            ? `Còn lại: ${remainingBudget.toLocaleString('vi-VN')} đ`
+                            : `Vượt: ${Math.abs(remainingBudget).toLocaleString('vi-VN')} đ`}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+                )}
+
+                {/* 2 Thẻ tóm tắt nhanh: Ước tính lịch trình AI - Đã chi thực tế */}
+                <View style={styles.statTriplets}>
+                  <View style={styles.statTripletItem}>
+                    <Text style={styles.statTripletLabel}>Ước tính lịch trình AI</Text>
+                    <Text style={styles.statTripletValue}>
+                      {totalEstimatedCost > 0
+                        ? `${totalEstimatedCost.toLocaleString('vi-VN')} đ`
+                        : '0 đ'}
+                    </Text>
+                    <Text style={styles.statTripletHint}>Các điểm ăn uống / vui chơi</Text>
+                  </View>
+
+                  <View style={styles.statTripletDivider} />
+
+                  <View style={styles.statTripletItem}>
+                    <Text style={styles.statTripletLabel}>Đã chi thực tế</Text>
+                    <Text
+                      style={[
+                        styles.statTripletValue,
+                        { color: themeColor(totalActualSpent > 0 ? '#0066CC' : '#64748B') },
+                      ]}
+                    >
+                      {totalActualSpent > 0
+                        ? `${totalActualSpent.toLocaleString('vi-VN')} đ`
+                        : '0 đ'}
+                    </Text>
+                    <Text style={styles.statTripletHint}>{expenses.length} khoản đã ghi</Text>
+                  </View>
+                </View>
+
+                {/* Nút "+ Thêm khoản chi" */}
+                {!isTripCompleted && (
+                  <Pressable
+                    style={styles.addExpenseBtn}
+                    onPress={handleOpenAddExpense}
+                    hitSlop={6}
+                  >
+                    <Ionicons name="add-circle" size={18} color={themeColor('#FFFFFF')} />
+                    <Text style={styles.addExpenseBtnText}>+ Thêm khoản chi thực tế</Text>
+                  </Pressable>
+                )}
+              </View>
+
+              {/* 2. Danh sách các khoản chi thực tế */}
+              <View style={styles.expensesListSection}>
+                <View style={styles.expensesSectionHeader}>
+                  <Text style={styles.expensesSectionTitle}>
+                    Khoản chi thực tế ({expenses.length})
+                  </Text>
+                  {expenses.length > 0 && !isTripCompleted && (
+                    <Pressable onPress={handleOpenAddExpense} hitSlop={6}>
+                      <Text style={styles.addMoreExpenseText}>+ Thêm mới</Text>
+                    </Pressable>
+                  )}
+                </View>
+
+                {loadingExpenses ? (
+                  <View style={styles.expensesLoading}>
+                    <ActivityIndicator size="small" color={themeColor('#0058A8')} />
+                    <Text style={styles.expensesLoadingText}>Đang tải chi tiêu...</Text>
+                  </View>
+                ) : expenses.length === 0 ? (
+                  <View style={styles.emptyExpensesCard}>
+                    <View style={styles.emptyExpensesIconWrap}>
+                      <Ionicons name="receipt-outline" size={26} color={themeColor('#94A3B8')} />
+                    </View>
+                    <Text style={styles.emptyExpensesTitle}>Chưa có khoản chi thực tế</Text>
+                    <Text style={styles.emptyExpensesSubtitle}>
+                      Ghi lại các khoản phát sinh (ăn uống, xăng xe, khách sạn...) để quản lý chi
+                      tiêu thuận tiện hơn.
+                    </Text>
+                    {!isTripCompleted && (
+                      <Pressable style={styles.emptyAddBtn} onPress={handleOpenAddExpense}>
+                        <Ionicons name="add" size={16} color={themeColor('#0058A8')} />
+                        <Text style={styles.emptyAddBtnText}>Ghi khoản chi đầu tiên</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                ) : (
+                  <View style={styles.expensesListCard}>
+                    {expenses.map((item, index) => {
+                      const cfg =
+                        EXPENSE_CATEGORY_CONFIG[item.category] || EXPENSE_CATEGORY_CONFIG.OTHER;
+                      return (
+                        <View
+                          key={item.id}
+                          style={[
+                            styles.expenseItemRow,
+                            index < expenses.length - 1 && styles.expenseItemBorder,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.expenseIconWrap,
+                              { backgroundColor: themeColor(cfg.bg, 'background') },
+                            ]}
+                          >
+                            <Ionicons name={cfg.icon} size={18} color={themeColor(cfg.color)} />
+                          </View>
+
+                          <View style={styles.expenseInfo}>
+                            <Text style={styles.expenseTitle} numberOfLines={1}>
+                              {item.title}
+                            </Text>
+                            <View style={styles.expenseMetaRow}>
+                              <Text style={styles.expenseCategoryBadge}>{cfg.label}</Text>
+                              {item.dayNumber ? (
+                                <Text style={styles.expenseDayBadge}>Ngày {item.dayNumber}</Text>
+                              ) : null}
+                              {item.payerName ? (
+                                <Text style={styles.expensePayerText} numberOfLines={1}>
+                                  • {item.payerName}
+                                </Text>
+                              ) : null}
+                            </View>
+                            {item.note ? (
+                              <Text style={styles.expenseNoteText} numberOfLines={1}>
+                                {item.note}
+                              </Text>
+                            ) : null}
+                          </View>
+
+                          <View style={styles.expenseRightCol}>
+                            <Text style={styles.expenseAmountText}>
+                              {Number(item.amount).toLocaleString('vi-VN')} đ
+                            </Text>
+                            <View style={styles.expenseActionsRow}>
                               <Pressable
-                                style={styles.itemMenuBtn}
-                                onPress={() => handleDeletePlace(place.id, displayName)}
-                                hitSlop={8}
-                                accessibilityLabel={`Xóa địa điểm ${displayName}`}
+                                style={styles.expenseActionBtn}
+                                onPress={() => handleOpenEditExpense(item)}
+                                hitSlop={6}
+                              >
+                                <Ionicons name="pencil" size={14} color={themeColor('#0284C7')} />
+                              </Pressable>
+                              <Pressable
+                                style={styles.expenseActionBtn}
+                                onPress={() => handleDeleteExpense(item.id, item.title)}
+                                hitSlop={6}
                               >
                                 <Ionicons
                                   name="trash-outline"
-                                  size={16}
-                                  color={themeColor('#94A3B8')}
+                                  size={14}
+                                  color={themeColor('#EF4444')}
                                 />
                               </Pressable>
-                            )}
+                            </View>
                           </View>
-
-                          <Pressable
-                            style={({ pressed }) => [
-                              styles.activityCard,
-                              pressed && {
-                                opacity: 0.88,
-                                backgroundColor: themeColor('#F8FAFC', 'background'),
-                              },
-                              isUnspecified && {
-                                borderStyle: 'dashed',
-                                borderColor: themeColor('#CBD5E1', 'border'),
-                              },
-                            ]}
-                            onPress={() => {
-                              const href = getTripPlaceDetailHref(place, params.destination);
-                              if (href) router.push(href);
-                            }}
-                          >
-                            <SmartImage
-                              source={rawPhotoUrl ? { uri: rawPhotoUrl } : null}
-                              categoryInfo={{
-                                name: place.placeCache?.name || displayName,
-                                primaryType: place.placeCache?.primaryType,
-                              }}
-                              style={styles.activityThumb}
-                              resizeMode="cover"
-                              showIllustrationBadge={true}
-                              badgeSize="small"
-                              badgePosition="top-left"
-                            />
-                            <View style={styles.activityInfo}>
-                              {isActivity && (
-                                <View style={styles.activityBadge}>
-                                  <Ionicons
-                                    name={
-                                      isStayAtPrevious
-                                        ? 'bed-outline'
-                                        : isUnspecified
-                                          ? 'time-outline'
-                                          : 'walk-outline'
-                                    }
-                                    size={11}
-                                    color={themeColor('#0052B4')}
-                                  />
-                                  <Text style={styles.activityBadgeText}>
-                                    {isStayAtPrevious
-                                      ? 'Nghỉ tại chỗ'
-                                      : isUnspecified
-                                        ? 'Thời gian tự do'
-                                        : 'Hoạt động'}
-                                  </Text>
-                                </View>
-                              )}
-                              <Text style={styles.activityTitle} numberOfLines={2}>
-                                {displayName}
-                              </Text>
-                              {displaySubtitle ? (
-                                <Text style={styles.activitySubtitle} numberOfLines={1}>
-                                  📍 {displaySubtitle}
-                                </Text>
-                              ) : null}
-                              {displayLocation ? (
-                                <View style={styles.locationRow}>
-                                  <Ionicons
-                                    name={locationIconName}
-                                    size={13}
-                                    color={themeColor(isUnspecified ? '#94A3B8' : '#64748B')}
-                                  />
-                                  <Text
-                                    style={[
-                                      styles.locationText,
-                                      isUnspecified && {
-                                        fontStyle: 'italic',
-                                        color: themeColor('#94A3B8'),
-                                      },
-                                    ]}
-                                    numberOfLines={1}
-                                  >
-                                    {displayLocation}
-                                  </Text>
-                                </View>
-                              ) : null}
-                              {place.note ? (
-                                <Text style={styles.placeNoteText} numberOfLines={2}>
-                                  💡 {place.note}
-                                </Text>
-                              ) : null}
-                            </View>
-                            <View style={{ justifyContent: 'center', paddingRight: 2 }}>
-                              {hasPlaceDetail && (
-                                <Ionicons
-                                  name="chevron-forward"
-                                  size={16}
-                                  color={themeColor('#94A3B8')}
-                                />
-                              )}
-                            </View>
-                          </Pressable>
                         </View>
-                      </View>
-                    );
-                  })
+                      );
+                    })}
+                  </View>
                 )}
               </View>
-            )}
-          </View>
-        )}
 
-        {/* TAB 2: CHI PHÍ & GHI CHÉP THỰC TẾ */}
-        {activeTab === 'Chi phí' && (
-          <View style={styles.tabContentContainer}>
-            {/* 1. Tổng quan ngân sách & Thực chi */}
-            <View style={styles.expenseOverviewCard}>
-              <View style={styles.budgetHeaderRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.budgetTitle}>Ngân sách dự kiến</Text>
-                  <Text style={styles.budgetSubtitle}>
-                    {trip.numberOfPeople
-                      ? `Dành cho cả đoàn (${trip.numberOfPeople} người)`
-                      : 'Cả chuyến đi'}
-                  </Text>
-                </View>
-                <Text style={styles.budgetPrimaryAmount}>
-                  {estimatedBudget > 0
-                    ? `${estimatedBudget.toLocaleString('vi-VN')} đ`
-                    : 'Chưa đặt ngân sách'}
-                </Text>
-              </View>
-
-              {/* Progress bar so sánh Đã chi / Ngân sách */}
-              {estimatedBudget > 0 && (
-                <View style={styles.budgetProgressSection}>
-                  <View style={styles.budgetProgressBarBg}>
-                    <View
-                      style={[
-                        styles.budgetProgressBarFill,
-                        {
-                          width: `${Math.min(100, (totalActualSpent / estimatedBudget) * 100)}%`,
-                          backgroundColor: themeColor(
-                            totalActualSpent > estimatedBudget
-                              ? '#EF4444'
-                              : totalActualSpent / estimatedBudget > 0.8
-                                ? '#F59E0B'
-                                : '#10B981',
-                            'background',
-                          ),
-                        },
-                      ]}
-                    />
-                  </View>
-                  <View style={styles.budgetProgressLabels}>
-                    <Text style={styles.budgetProgressSub}>
-                      Đã chi {((totalActualSpent / estimatedBudget) * 100).toFixed(0)}% ngân sách
+              {/* 3. Dự toán theo lịch trình AI (Chi phí ước tính các điểm) */}
+              <View style={styles.costBreakdownList}>
+                <View style={styles.itineraryCostHeader}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.costListTitle}>Dự toán lịch trình AI</Text>
+                    <Text style={styles.itineraryCostHint}>
+                      Ước tính các điểm ăn uống, vé tham quan trong kế hoạch
                     </Text>
-                    {remainingBudget !== null && (
-                      <Text
-                        style={[
-                          styles.budgetRemainingText,
-                          remainingBudget < 0 && styles.budgetOverspentText,
-                        ]}
-                      >
-                        {remainingBudget >= 0
-                          ? `Còn lại: ${remainingBudget.toLocaleString('vi-VN')} đ`
-                          : `Vượt: ${Math.abs(remainingBudget).toLocaleString('vi-VN')} đ`}
-                      </Text>
-                    )}
                   </View>
-                </View>
-              )}
-
-              {/* 2 Thẻ tóm tắt nhanh: Ước tính lịch trình AI - Đã chi thực tế */}
-              <View style={styles.statTriplets}>
-                <View style={styles.statTripletItem}>
-                  <Text style={styles.statTripletLabel}>Ước tính lịch trình AI</Text>
-                  <Text style={styles.statTripletValue}>
+                  <Text style={styles.itineraryCostTotal}>
                     {totalEstimatedCost > 0
                       ? `${totalEstimatedCost.toLocaleString('vi-VN')} đ`
                       : '0 đ'}
                   </Text>
-                  <Text style={styles.statTripletHint}>Các điểm ăn uống / vui chơi</Text>
                 </View>
 
-                <View style={styles.statTripletDivider} />
-
-                <View style={styles.statTripletItem}>
-                  <Text style={styles.statTripletLabel}>Đã chi thực tế</Text>
-                  <Text
-                    style={[
-                      styles.statTripletValue,
-                      { color: themeColor(totalActualSpent > 0 ? '#0066CC' : '#64748B') },
-                    ]}
-                  >
-                    {totalActualSpent > 0 ? `${totalActualSpent.toLocaleString('vi-VN')} đ` : '0 đ'}
-                  </Text>
-                  <Text style={styles.statTripletHint}>{expenses.length} khoản đã ghi</Text>
-                </View>
-              </View>
-
-              {/* Nút "+ Thêm khoản chi" */}
-              <Pressable style={styles.addExpenseBtn} onPress={handleOpenAddExpense} hitSlop={6}>
-                <Ionicons name="add-circle" size={18} color={themeColor('#FFFFFF')} />
-                <Text style={styles.addExpenseBtnText}>+ Thêm khoản chi thực tế</Text>
-              </Pressable>
-            </View>
-
-            {/* 2. Danh sách các khoản chi thực tế */}
-            <View style={styles.expensesListSection}>
-              <View style={styles.expensesSectionHeader}>
-                <Text style={styles.expensesSectionTitle}>
-                  Khoản chi thực tế ({expenses.length})
-                </Text>
-                {expenses.length > 0 && (
-                  <Pressable onPress={handleOpenAddExpense} hitSlop={6}>
-                    <Text style={styles.addMoreExpenseText}>+ Thêm mới</Text>
-                  </Pressable>
-                )}
-              </View>
-
-              {loadingExpenses ? (
-                <View style={styles.expensesLoading}>
-                  <ActivityIndicator size="small" color={themeColor('#0058A8')} />
-                  <Text style={styles.expensesLoadingText}>Đang tải chi tiêu...</Text>
-                </View>
-              ) : expenses.length === 0 ? (
-                <View style={styles.emptyExpensesCard}>
-                  <View style={styles.emptyExpensesIconWrap}>
-                    <Ionicons name="receipt-outline" size={26} color={themeColor('#94A3B8')} />
-                  </View>
-                  <Text style={styles.emptyExpensesTitle}>Chưa có khoản chi thực tế</Text>
-                  <Text style={styles.emptyExpensesSubtitle}>
-                    Ghi lại các khoản phát sinh (ăn uống, xăng xe, khách sạn...) để quản lý chi tiêu
-                    thuận tiện hơn.
-                  </Text>
-                  <Pressable style={styles.emptyAddBtn} onPress={handleOpenAddExpense}>
-                    <Ionicons name="add" size={16} color={themeColor('#0058A8')} />
-                    <Text style={styles.emptyAddBtnText}>Ghi khoản chi đầu tiên</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <View style={styles.expensesListCard}>
-                  {expenses.map((item, index) => {
-                    const cfg =
-                      EXPENSE_CATEGORY_CONFIG[item.category] || EXPENSE_CATEGORY_CONFIG.OTHER;
-                    return (
-                      <View
-                        key={item.id}
-                        style={[
-                          styles.expenseItemRow,
-                          index < expenses.length - 1 && styles.expenseItemBorder,
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.expenseIconWrap,
-                            { backgroundColor: themeColor(cfg.bg, 'background') },
-                          ]}
-                        >
-                          <Ionicons name={cfg.icon} size={18} color={themeColor(cfg.color)} />
-                        </View>
-
-                        <View style={styles.expenseInfo}>
-                          <Text style={styles.expenseTitle} numberOfLines={1}>
-                            {item.title}
-                          </Text>
-                          <View style={styles.expenseMetaRow}>
-                            <Text style={styles.expenseCategoryBadge}>{cfg.label}</Text>
-                            {item.dayNumber ? (
-                              <Text style={styles.expenseDayBadge}>Ngày {item.dayNumber}</Text>
-                            ) : null}
-                            {item.payerName ? (
-                              <Text style={styles.expensePayerText} numberOfLines={1}>
-                                • {item.payerName}
-                              </Text>
-                            ) : null}
-                          </View>
-                          {item.note ? (
-                            <Text style={styles.expenseNoteText} numberOfLines={1}>
-                              {item.note}
-                            </Text>
-                          ) : null}
-                        </View>
-
-                        <View style={styles.expenseRightCol}>
-                          <Text style={styles.expenseAmountText}>
-                            {Number(item.amount).toLocaleString('vi-VN')} đ
-                          </Text>
-                          <View style={styles.expenseActionsRow}>
-                            <Pressable
-                              style={styles.expenseActionBtn}
-                              onPress={() => handleOpenEditExpense(item)}
-                              hitSlop={6}
-                            >
-                              <Ionicons name="pencil" size={14} color={themeColor('#0284C7')} />
-                            </Pressable>
-                            <Pressable
-                              style={styles.expenseActionBtn}
-                              onPress={() => handleDeleteExpense(item.id, item.title)}
-                              hitSlop={6}
-                            >
-                              <Ionicons
-                                name="trash-outline"
-                                size={14}
-                                color={themeColor('#EF4444')}
-                              />
-                            </Pressable>
-                          </View>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-            </View>
-
-            {/* 3. Dự toán theo lịch trình AI (Chi phí ước tính các điểm) */}
-            <View style={styles.costBreakdownList}>
-              <View style={styles.itineraryCostHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.costListTitle}>Dự toán lịch trình AI</Text>
-                  <Text style={styles.itineraryCostHint}>
-                    Ước tính các điểm ăn uống, vé tham quan trong kế hoạch
-                  </Text>
-                </View>
-                <Text style={styles.itineraryCostTotal}>
-                  {totalEstimatedCost > 0
-                    ? `${totalEstimatedCost.toLocaleString('vi-VN')} đ`
-                    : '0 đ'}
-                </Text>
-              </View>
-
-              {(trip.days || []).map((day: TripDayItem) => {
-                const dayCost =
-                  day.estimatedCost != null && Number(day.estimatedCost) > 0
-                    ? Number(day.estimatedCost)
-                    : (day.places || []).reduce(
-                        (sum, p) => sum + (Number(p.estimatedCost) || 0),
-                        0,
-                      );
-                return (
-                  <View key={day.id} style={styles.dayCostRow}>
-                    <Text style={styles.dayCostTitle}>Ngày {day.dayNumber}</Text>
-                    <Text style={styles.dayCostValue}>
-                      {dayCost > 0 ? `${dayCost.toLocaleString('vi-VN')} đ` : '0 đ'}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* TAB 3: THẢO LUẬN & GÓP Ý KẾ HOẠCH */}
-        {activeTab === 'Thảo luận' && (
-          <View style={styles.tabContentContainer}>
-            {/* 1. Danh sách thành viên trong đoàn */}
-            <View style={styles.discussionMembersCard}>
-              <View style={styles.discussionSectionHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <View style={styles.discussionHeaderIconCircle}>
-                    <Ionicons name="people" size={16} color={themeColor('#0058A8')} />
-                  </View>
-                  <Text style={styles.discussionSectionTitle}>
-                    Thành viên ({members.length > 0 ? members.length : trip.members?.length || 1}{' '}
-                    người)
-                  </Text>
-                </View>
-                <Pressable
-                  style={styles.discussionInviteBtn}
-                  onPress={handleOpenInviteModal}
-                  hitSlop={6}
-                >
-                  <Ionicons name="person-add" size={13} color={themeColor('#0058A8')} />
-                  <Text style={styles.discussionInviteBtnText}>+ Mời bạn</Text>
-                </Pressable>
-              </View>
-
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.membersHorizontalList}
-              >
-                {(members.length > 0 ? members : trip.members || []).map((m) => {
-                  const isLeader = m.role === 'OWNER';
+                {(trip.days || []).map((day: TripDayItem) => {
+                  const dayCost =
+                    day.estimatedCost != null && Number(day.estimatedCost) > 0
+                      ? Number(day.estimatedCost)
+                      : (day.places || []).reduce(
+                          (sum, p) => sum + (Number(p.estimatedCost) || 0),
+                          0,
+                        );
                   return (
-                    <Pressable
-                      key={m.id}
-                      style={styles.memberAvatarCol}
-                      onPress={() => handleMemberPress(m)}
-                    >
-                      <View style={styles.memberAvatarWrap}>
-                        <UserAvatar
-                          url={m.user?.id === user?.id ? user?.avatarUrl : m.user?.avatarUrl}
-                          name={m.user?.fullName}
-                          size={36}
-                          style={styles.memberAvatarImg}
-                        />
-                        {isLeader && (
-                          <View style={styles.memberCrownBadge}>
-                            <Text style={styles.memberCrownText}>👑</Text>
-                          </View>
-                        )}
-                      </View>
-                      <Text style={styles.memberNameText} numberOfLines={1}>
-                        {m.user?.fullName || 'Thành viên'}
+                    <View key={day.id} style={styles.dayCostRow}>
+                      <Text style={styles.dayCostTitle}>Ngày {day.dayNumber}</Text>
+                      <Text style={styles.dayCostValue}>
+                        {dayCost > 0 ? `${dayCost.toLocaleString('vi-VN')} đ` : '0 đ'}
                       </Text>
-                      <Text
-                        style={[
-                          styles.memberRoleBadge,
-                          isLeader ? styles.memberRoleLeader : styles.memberRoleMember,
-                        ]}
-                      >
-                        {isLeader ? 'Trưởng nhóm' : 'Thành viên'}
-                      </Text>
-                    </Pressable>
+                    </View>
                   );
                 })}
-
-                {/* Nút mời thêm bạn bè */}
-                <Pressable style={styles.addMemberDashedCard} onPress={handleOpenInviteModal}>
-                  <View style={styles.addMemberDashedIcon}>
-                    <Ionicons name="add" size={20} color={themeColor('#0058A8')} />
-                  </View>
-                  <Text style={styles.addMemberDashedText}>Mời thêm</Text>
-                </Pressable>
-              </ScrollView>
+              </View>
             </View>
+          )}
 
-            {/* 2. Thảo luận & Góp ý */}
-            <View style={styles.discussionFeedCard}>
-              <View style={styles.discussionSectionHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <View style={styles.discussionHeaderIconCircle}>
-                    <Ionicons name="chatbubbles" size={16} color={themeColor('#0058A8')} />
+          {/* TAB 3: THẢO LUẬN & GÓP Ý KẾ HOẠCH */}
+          {activeTab === 'Thảo luận' && (
+            <View style={styles.tabContentContainer}>
+              {/* 1. Danh sách thành viên trong đoàn */}
+              <View style={styles.discussionMembersCard}>
+                <View style={styles.discussionSectionHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={styles.discussionHeaderIconCircle}>
+                      <Ionicons name="people" size={16} color={themeColor('#0058A8')} />
+                    </View>
+                    <Text style={styles.discussionSectionTitle}>
+                      Thành viên ({members.length > 0 ? members.length : trip.members?.length || 1}{' '}
+                      người)
+                    </Text>
                   </View>
-                  <Text style={styles.discussionSectionTitle}>
-                    Góp ý lịch trình ({filteredSuggestions.length})
-                  </Text>
+                  {trip.isOwner && !isTripCompleted && (
+                    <Pressable
+                      style={styles.discussionInviteBtn}
+                      onPress={handleOpenInviteModal}
+                      hitSlop={6}
+                    >
+                      <Ionicons name="person-add" size={13} color={themeColor('#0058A8')} />
+                      <Text style={styles.discussionInviteBtnText}>+ Mời bạn</Text>
+                    </Pressable>
+                  )}
                 </View>
 
-                {/* Filter chips */}
-                <View style={styles.suggestionFilterRow}>
-                  {(['ALL', 'PENDING', 'APPLIED'] as const).map((filter) => (
-                    <Pressable
-                      key={filter}
-                      style={[
-                        styles.suggestionFilterChip,
-                        suggestionFilter === filter && styles.suggestionFilterChipActive,
-                      ]}
-                      onPress={() => setSuggestionFilter(filter)}
-                    >
-                      <Text
-                        style={[
-                          styles.suggestionFilterChipText,
-                          suggestionFilter === filter && styles.suggestionFilterChipTextActive,
-                        ]}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.membersHorizontalList}
+                >
+                  {(members.length > 0 ? members : trip.members || []).map((m) => {
+                    const isLeader = m.role === 'OWNER';
+                    return (
+                      <Pressable
+                        key={m.id}
+                        style={styles.memberAvatarCol}
+                        onPress={() => handleMemberPress(m)}
                       >
-                        {filter === 'ALL'
-                          ? 'Tất cả'
-                          : filter === 'PENDING'
-                            ? 'Chờ duyệt'
-                            : 'Đã nhận'}
-                      </Text>
+                        <View style={styles.memberAvatarWrap}>
+                          <UserAvatar
+                            url={m.user?.id === user?.id ? user?.avatarUrl : m.user?.avatarUrl}
+                            name={m.user?.fullName}
+                            size={36}
+                            style={styles.memberAvatarImg}
+                          />
+                          {isLeader && (
+                            <View style={styles.memberCrownBadge}>
+                              <Text style={styles.memberCrownText}>👑</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.memberNameText} numberOfLines={1}>
+                          {m.user?.fullName || 'Thành viên'}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.memberRoleBadge,
+                            isLeader ? styles.memberRoleLeader : styles.memberRoleMember,
+                          ]}
+                        >
+                          {isLeader ? 'Trưởng nhóm' : 'Thành viên'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+
+                  {/* Nút mời thêm bạn bè */}
+                  {trip.isOwner && !isTripCompleted && (
+                    <Pressable style={styles.addMemberDashedCard} onPress={handleOpenInviteModal}>
+                      <View style={styles.addMemberDashedIcon}>
+                        <Ionicons name="add" size={20} color={themeColor('#0058A8')} />
+                      </View>
+                      <Text style={styles.addMemberDashedText}>Mời thêm</Text>
                     </Pressable>
-                  ))}
-                </View>
+                  )}
+                </ScrollView>
               </View>
 
-              {loadingSuggestions ? (
-                <View style={styles.discussionLoading}>
-                  <ActivityIndicator size="small" color={themeColor('#0058A8')} />
-                  <Text style={styles.discussionLoadingText}>Đang tải góp ý...</Text>
-                </View>
-              ) : filteredSuggestions.length === 0 ? (
-                <View style={styles.emptyDiscussionBox}>
-                  <View style={styles.emptyDiscussionIconWrap}>
-                    <Ionicons
-                      name="chatbubble-ellipses-outline"
-                      size={28}
-                      color={themeColor('#94A3B8')}
-                    />
+              {/* 2. Thảo luận & Góp ý */}
+              <View style={styles.discussionFeedCard}>
+                <View style={styles.discussionSectionHeader}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={styles.discussionHeaderIconCircle}>
+                      <Ionicons name="chatbubbles" size={16} color={themeColor('#0058A8')} />
+                    </View>
+                    <Text style={styles.discussionSectionTitle}>
+                      Góp ý lịch trình ({filteredSuggestions.length})
+                    </Text>
                   </View>
-                  <Text style={styles.emptyDiscussionTitle}>
-                    {suggestionFilter === 'ALL'
-                      ? 'Chưa có góp ý nào'
-                      : 'Không có góp ý nào ở mục này'}
-                  </Text>
-                  <Text style={styles.emptyDiscussionSubtitle}>
-                    Mời bạn bè vào chuyến đi để cùng thảo luận, chia sẻ địa điểm yêu thích và thống
-                    nhất lịch trình.
-                  </Text>
-                </View>
-              ) : (
-                <View style={styles.suggestionsList}>
-                  {filteredSuggestions.map((item) => {
-                    const isAuthor = user?.id === item.userId;
-                    const isPending = item.status === 'PENDING';
-                    const isApplied = item.status === 'APPLIED';
-                    const isDismissed = item.status === 'DISMISSED';
 
-                    return (
-                      <View key={item.id} style={styles.suggestionItemCard}>
-                        {/* Header: User avatar + name + status badge */}
-                        <View style={styles.suggestionItemHeader}>
-                          <View style={styles.suggestionUserRow}>
-                            <UserAvatar
-                              url={isAuthor ? user?.avatarUrl : item.user?.avatarUrl}
-                              name={item.user?.fullName}
-                              size={32}
-                              style={styles.suggestionUserAvatar}
-                            />
-                            <View style={{ gap: 2 }}>
-                              <Text style={styles.suggestionUserName}>
-                                {item.user?.fullName || 'Thành viên'}
-                                {isAuthor ? ' (Bạn)' : ''}
-                              </Text>
-                              <Text style={styles.suggestionTimeText}>
-                                {formatDateVN(item.createdAt)}
+                  {/* Filter chips */}
+                  <View style={styles.suggestionFilterRow}>
+                    {(['ALL', 'PENDING', 'APPLIED'] as const).map((filter) => (
+                      <Pressable
+                        key={filter}
+                        style={[
+                          styles.suggestionFilterChip,
+                          suggestionFilter === filter && styles.suggestionFilterChipActive,
+                        ]}
+                        onPress={() => setSuggestionFilter(filter)}
+                      >
+                        <Text
+                          style={[
+                            styles.suggestionFilterChipText,
+                            suggestionFilter === filter && styles.suggestionFilterChipTextActive,
+                          ]}
+                        >
+                          {filter === 'ALL'
+                            ? 'Tất cả'
+                            : filter === 'PENDING'
+                              ? 'Chờ duyệt'
+                              : 'Đã nhận'}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+
+                {loadingSuggestions ? (
+                  <View style={styles.discussionLoading}>
+                    <ActivityIndicator size="small" color={themeColor('#0058A8')} />
+                    <Text style={styles.discussionLoadingText}>Đang tải góp ý...</Text>
+                  </View>
+                ) : filteredSuggestions.length === 0 ? (
+                  <View style={styles.emptyDiscussionBox}>
+                    <View style={styles.emptyDiscussionIconWrap}>
+                      <Ionicons
+                        name="chatbubble-ellipses-outline"
+                        size={28}
+                        color={themeColor('#94A3B8')}
+                      />
+                    </View>
+                    <Text style={styles.emptyDiscussionTitle}>
+                      {suggestionFilter === 'ALL'
+                        ? 'Chưa có góp ý nào'
+                        : 'Không có góp ý nào ở mục này'}
+                    </Text>
+                    <Text style={styles.emptyDiscussionSubtitle}>
+                      {trip.isOwner
+                        ? 'Mời bạn bè vào chuyến đi để cùng thảo luận, chia sẻ địa điểm yêu thích và thống nhất lịch trình.'
+                        : 'Chia sẻ địa điểm yêu thích và góp ý để cùng thống nhất lịch trình với mọi người.'}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.suggestionsList}>
+                    {filteredSuggestions.map((item) => {
+                      const isAuthor = user?.id === item.userId;
+                      const isPending = item.status === 'PENDING';
+                      const isApplied = item.status === 'APPLIED';
+                      const isDismissed = item.status === 'DISMISSED';
+
+                      return (
+                        <View key={item.id} style={styles.suggestionItemCard}>
+                          {/* Header: User avatar + name + status badge */}
+                          <View style={styles.suggestionItemHeader}>
+                            <View style={styles.suggestionUserRow}>
+                              <UserAvatar
+                                url={isAuthor ? user?.avatarUrl : item.user?.avatarUrl}
+                                name={item.user?.fullName}
+                                size={32}
+                                style={styles.suggestionUserAvatar}
+                              />
+                              <View style={{ gap: 2 }}>
+                                <Text style={styles.suggestionUserName}>
+                                  {item.user?.fullName || 'Thành viên'}
+                                  {isAuthor ? ' (Bạn)' : ''}
+                                </Text>
+                                <Text style={styles.suggestionTimeText}>
+                                  {formatDateVN(item.createdAt)}
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View
+                              style={[
+                                styles.suggestionStatusBadge,
+                                isPending && styles.suggestionStatusPending,
+                                isApplied && styles.suggestionStatusApplied,
+                                isDismissed && styles.suggestionStatusDismissed,
+                              ]}
+                            >
+                              <Ionicons
+                                name={
+                                  isPending
+                                    ? 'time-outline'
+                                    : isApplied
+                                      ? 'checkmark-circle-outline'
+                                      : 'close-circle-outline'
+                                }
+                                size={12}
+                                color={themeColor(
+                                  isPending ? '#D97706' : isApplied ? '#059669' : '#6B7280',
+                                )}
+                              />
+                              <Text
+                                style={[
+                                  styles.suggestionStatusText,
+                                  isPending && { color: themeColor('#D97706') },
+                                  isApplied && { color: themeColor('#059669') },
+                                  isDismissed && { color: themeColor('#6B7280') },
+                                ]}
+                              >
+                                {isPending ? 'Chờ xử lý' : isApplied ? 'Đã tiếp thu' : 'Bỏ qua'}
                               </Text>
                             </View>
                           </View>
 
-                          <View
-                            style={[
-                              styles.suggestionStatusBadge,
-                              isPending && styles.suggestionStatusPending,
-                              isApplied && styles.suggestionStatusApplied,
-                              isDismissed && styles.suggestionStatusDismissed,
-                            ]}
-                          >
-                            <Ionicons
-                              name={
-                                isPending
-                                  ? 'time-outline'
-                                  : isApplied
-                                    ? 'checkmark-circle-outline'
-                                    : 'close-circle-outline'
-                              }
-                              size={12}
-                              color={themeColor(
-                                isPending ? '#D97706' : isApplied ? '#059669' : '#6B7280',
-                              )}
-                            />
-                            <Text
-                              style={[
-                                styles.suggestionStatusText,
-                                isPending && { color: themeColor('#D97706') },
-                                isApplied && { color: themeColor('#059669') },
-                                isDismissed && { color: themeColor('#6B7280') },
-                              ]}
-                            >
-                              {isPending ? 'Chờ xử lý' : isApplied ? 'Đã tiếp thu' : 'Bỏ qua'}
-                            </Text>
-                          </View>
-                        </View>
+                          {/* Content */}
+                          <Text style={styles.suggestionContentText}>{item.content}</Text>
 
-                        {/* Content */}
-                        <Text style={styles.suggestionContentText}>{item.content}</Text>
+                          {/* Action Buttons */}
+                          <View style={styles.suggestionActionsRow}>
+                            {trip.isOwner && isPending && (
+                              <>
+                                <Pressable
+                                  style={styles.suggestionApplyBtn}
+                                  onPress={() => handleUpdateSuggestionStatus(item.id, 'APPLIED')}
+                                >
+                                  <Ionicons
+                                    name="checkmark"
+                                    size={13}
+                                    color={themeColor('#059669')}
+                                  />
+                                  <Text style={styles.suggestionApplyBtnText}>Tiếp thu</Text>
+                                </Pressable>
 
-                        {/* Action Buttons */}
-                        <View style={styles.suggestionActionsRow}>
-                          {trip.isOwner && isPending && (
-                            <>
+                                {!isTripCompleted && (
+                                  <Pressable
+                                    style={styles.suggestionAiBtn}
+                                    onPress={() => handleSendSuggestionToAi(item)}
+                                  >
+                                    <Ionicons
+                                      name="sparkles"
+                                      size={13}
+                                      color={themeColor('#0058A8')}
+                                    />
+                                    <Text style={styles.suggestionAiBtnText}>Sửa với AI</Text>
+                                  </Pressable>
+                                )}
+
+                                <Pressable
+                                  style={styles.suggestionDismissBtn}
+                                  onPress={() => handleUpdateSuggestionStatus(item.id, 'DISMISSED')}
+                                >
+                                  <Text style={styles.suggestionDismissBtnText}>Bỏ qua</Text>
+                                </Pressable>
+                              </>
+                            )}
+
+                            {isAuthor && isPending && (
                               <Pressable
-                                style={styles.suggestionApplyBtn}
-                                onPress={() => handleUpdateSuggestionStatus(item.id, 'APPLIED')}
+                                style={styles.suggestionDeleteBtn}
+                                onPress={() => handleDeleteSuggestion(item.id)}
                               >
                                 <Ionicons
-                                  name="checkmark"
+                                  name="trash-outline"
                                   size={13}
-                                  color={themeColor('#059669')}
+                                  color={themeColor('#EF4444')}
                                 />
-                                <Text style={styles.suggestionApplyBtnText}>Tiếp thu</Text>
+                                <Text style={styles.suggestionDeleteBtnText}>Rút lại</Text>
                               </Pressable>
-
-                              <Pressable
-                                style={styles.suggestionAiBtn}
-                                onPress={() => handleSendSuggestionToAi(item)}
-                              >
-                                <Ionicons name="sparkles" size={13} color={themeColor('#0058A8')} />
-                                <Text style={styles.suggestionAiBtnText}>Sửa với AI</Text>
-                              </Pressable>
-
-                              <Pressable
-                                style={styles.suggestionDismissBtn}
-                                onPress={() => handleUpdateSuggestionStatus(item.id, 'DISMISSED')}
-                              >
-                                <Text style={styles.suggestionDismissBtnText}>Bỏ qua</Text>
-                              </Pressable>
-                            </>
-                          )}
-
-                          {isAuthor && isPending && (
-                            <Pressable
-                              style={styles.suggestionDeleteBtn}
-                              onPress={() => handleDeleteSuggestion(item.id)}
-                            >
-                              <Ionicons
-                                name="trash-outline"
-                                size={13}
-                                color={themeColor('#EF4444')}
-                              />
-                              <Text style={styles.suggestionDeleteBtnText}>Rút lại</Text>
-                            </Pressable>
-                          )}
+                            )}
+                          </View>
                         </View>
-                      </View>
-                    );
-                  })}
-                </View>
-              )}
-
-              {/* Khung nhập góp ý */}
-              <View style={styles.discussionInputBox}>
-                <TextInput
-                  style={styles.discussionTextInput}
-                  value={suggestionInput}
-                  onChangeText={setSuggestionInput}
-                  placeholder="Góp ý đổi quán, đổi điểm check-in, thêm giờ..."
-                  placeholderTextColor={themeColor(Colors.textMuted)}
-                  multiline
-                  maxLength={500}
-                />
-                <Pressable
-                  style={[
-                    styles.discussionSendBtn,
-                    (!suggestionInput.trim() || submittingSuggestion) &&
-                      styles.discussionSendBtnDisabled,
-                  ]}
-                  onPress={handleSendSuggestion}
-                  disabled={!suggestionInput.trim() || submittingSuggestion}
-                >
-                  {submittingSuggestion ? (
-                    <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
-                  ) : (
-                    <Ionicons name="paper-plane" size={16} color={themeColor('#FFFFFF')} />
-                  )}
-                </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
               </View>
+            </View>
+          )}
+
+          <View style={{ height: Spacing.xl }} />
+        </ScrollView>
+        {activeTab === 'Thảo luận' && canSendSuggestions && (
+          <View
+            style={[
+              styles.discussionComposer,
+              { paddingBottom: Math.max(insets.bottom, Spacing.sm) },
+            ]}
+          >
+            {/* Khung nhập góp ý */}
+            <View style={styles.discussionInputBox}>
+              <TextInput
+                style={styles.discussionTextInput}
+                value={suggestionInput}
+                onChangeText={setSuggestionInput}
+                placeholder={
+                  trip.status === 'DRAFT'
+                    ? 'Góp ý cho bản nháp trước khi chủ nhóm chốt lịch...'
+                    : 'Góp ý đổi quán, đổi điểm check-in, thêm giờ...'
+                }
+                placeholderTextColor={themeColor(Colors.textMuted)}
+                multiline
+                maxLength={500}
+              />
+              <Pressable
+                style={[
+                  styles.discussionSendBtn,
+                  (!suggestionInput.trim() || submittingSuggestion) &&
+                    styles.discussionSendBtnDisabled,
+                ]}
+                onPress={handleSendSuggestion}
+                disabled={!suggestionInput.trim() || submittingSuggestion}
+              >
+                {submittingSuggestion ? (
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
+                ) : (
+                  <Ionicons name="paper-plane" size={16} color={themeColor('#FFFFFF')} />
+                )}
+              </Pressable>
             </View>
           </View>
         )}
-
-        <View style={{ height: Spacing.xl }} />
-      </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Share / Invite Modal */}
       <Modal
-        visible={inviteModalVisible}
+        visible={inviteModalVisible && !isTripCompleted}
         transparent
         animationType="fade"
         onRequestClose={() => setInviteModalVisible(false)}
@@ -2210,7 +2358,12 @@ export default function TripPlanDetailScreen() {
 
       {/* --- SHARE TO COMMUNITY MODAL --- */}
       <Modal
-        visible={shareModalVisible}
+        visible={
+          shareModalVisible &&
+          trip.isOwner &&
+          trip.status === 'COMPLETED' &&
+          publicationStatus !== 'published'
+        }
         transparent
         animationType="slide"
         onRequestClose={() => setShareModalVisible(false)}
@@ -2335,7 +2488,7 @@ export default function TripPlanDetailScreen() {
 
       {/* --- MODAL THÊM / SỬA KHOẢN CHI THỰC TẾ --- */}
       <Modal
-        visible={expenseModalVisible}
+        visible={expenseModalVisible && (Boolean(editingExpense) || !isTripCompleted)}
         transparent
         animationType="slide"
         onRequestClose={() => setExpenseModalVisible(false)}
@@ -2737,33 +2890,35 @@ export default function TripPlanDetailScreen() {
               </Pressable>
             </View>
 
-            <Pressable
-              style={styles.menuItem}
-              onPress={() => {
-                setHeaderMenuVisible(false);
-                router.push({
-                  pathname: '/trip-ai-chat' as any,
-                  params: {
-                    tripId: String(trip.id),
-                    destination: params.destination || trip.title,
-                  },
-                });
-              }}
-            >
-              <View
-                style={[
-                  styles.menuItemIcon,
-                  { backgroundColor: themeColor('#EFF6FF', 'background') },
-                ]}
+            {trip.isOwner && !isTripCompleted && (
+              <Pressable
+                style={styles.menuItem}
+                onPress={() => {
+                  setHeaderMenuVisible(false);
+                  router.push({
+                    pathname: '/trip-ai-chat' as any,
+                    params: {
+                      tripId: String(trip.id),
+                      destination: params.destination || trip.title,
+                    },
+                  });
+                }}
               >
-                <Ionicons name="chatbubbles-outline" size={20} color={themeColor('#0058A8')} />
-              </View>
-              <View style={styles.menuItemContent}>
-                <Text style={styles.menuItemLabel}>Trò chuyện AI hỗ trợ</Text>
-                <Text style={styles.menuItemHint}>Hỏi đáp lịch trình, gợi ý điểm đến</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={themeColor('#94A3B8')} />
-            </Pressable>
+                <View
+                  style={[
+                    styles.menuItemIcon,
+                    { backgroundColor: themeColor('#EFF6FF', 'background') },
+                  ]}
+                >
+                  <Ionicons name="chatbubbles-outline" size={20} color={themeColor('#0058A8')} />
+                </View>
+                <View style={styles.menuItemContent}>
+                  <Text style={styles.menuItemLabel}>Trò chuyện AI hỗ trợ</Text>
+                  <Text style={styles.menuItemHint}>Hỏi đáp lịch trình, gợi ý điểm đến</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={themeColor('#94A3B8')} />
+              </Pressable>
+            )}
 
             {trip.isOwner && (
               <Pressable
@@ -4798,6 +4953,11 @@ const baseStyles = StyleSheet.create({
     fontSize: 11,
     color: '#EF4444',
     fontWeight: '600',
+  },
+  discussionComposer: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+    backgroundColor: '#F8FAFC',
   },
   discussionInputBox: {
     flexDirection: 'row',

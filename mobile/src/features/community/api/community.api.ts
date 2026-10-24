@@ -9,6 +9,8 @@ import type {
 } from '@/lib/types/api.types';
 
 export interface ListPostsQuery {
+  userId?: number;
+  tripId?: number;
   page?: number;
   limit?: number;
   search?: string;
@@ -37,9 +39,13 @@ export interface CreateCommunityPostPayload {
   visibility?: 'PUBLIC' | 'PRIVATE';
 }
 
+export type UpdateCommunityPostPayload = Partial<Omit<CreateCommunityPostPayload, 'tripId'>>;
+
 export const communityApi = {
   listPosts(query?: ListPostsQuery): Promise<CommunityPostListResponse> {
     const params = new URLSearchParams();
+    if (query?.userId) params.append('userId', String(query.userId));
+    if (query?.tripId) params.append('tripId', String(query.tripId));
     if (query?.limit) params.append('limit', String(query.limit));
     if (query?.page) {
       const offset = (query.page - 1) * (query.limit || 10);
@@ -59,6 +65,22 @@ export const communityApi = {
   createPost(payload: CreateCommunityPostPayload): Promise<CommunityPostSummary> {
     return apiFetch<CommunityPostSummary>('/api/v1/community/posts', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deletePost(id: number): Promise<void> {
+    return apiFetch<void>(`/api/v1/community/posts/${id}`, { method: 'DELETE' });
+  },
+
+  updatePost(
+    id: number,
+    payload: UpdateCommunityPostPayload,
+  ): Promise<
+    Pick<CommunityPostSummary, 'id' | 'title' | 'content' | 'experienceRating' | 'updatedAt'>
+  > {
+    return apiFetch(`/api/v1/community/posts/${id}`, {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     });
   },

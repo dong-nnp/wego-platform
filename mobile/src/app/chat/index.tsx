@@ -20,6 +20,7 @@ import { aiApi } from '@/features/ai/api/ai.api';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { router } from '@/lib/navigation';
 import { Colors, FontSize, Spacing } from '@/lib/theme';
+import { useResponsiveLayout } from '@/lib/responsive-layout';
 import type { ConversationMessageItem } from '@/lib/types/api.types';
 import { toast } from '@/components/ui/Toast';
 import { SUGGESTION_CARDS, type ChatSuggestion } from './data';
@@ -31,9 +32,13 @@ import {
   type ActionChipItem,
 } from '@/features/ai/components';
 
+const SUGGESTION_ROWS = [SUGGESTION_CARDS.slice(0, 2), SUGGESTION_CARDS.slice(2, 4)];
+
 export default function ChatScreen() {
   const styles = useAppStyles(baseStyles);
   const themeColor = useThemeColor();
+  const layout = useResponsiveLayout();
+  const stackedHeader = layout.pageWidth / layout.fontScale < 280;
 
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ conversationId?: string }>();
@@ -368,6 +373,17 @@ export default function ChatScreen() {
     return chips;
   }, [latestAiMessage, messages.length, handleCreatePlanFromChat, handleSend]);
 
+  const headerInfo = (
+    <View style={[styles.headerInfo, stackedHeader && styles.headerInfoStacked]}>
+      <Text style={styles.headerTitle}>WeGo AI Assistant</Text>
+      <View style={styles.statusRow}>
+        {/* Chấm xanh có hiệu ứng nhấp nháy pulse */}
+        <Animated.View style={[styles.statusDot, { opacity: pulseAnim }]} />
+        <Text style={styles.statusText}>Trực tuyến</Text>
+      </View>
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       {/* 1. Header nâng cấp với Gradient xanh dương, bo góc dưới tạo chiều sâu */}
@@ -377,33 +393,32 @@ export default function ChatScreen() {
         end={{ x: 1, y: 1 }}
         style={styles.headerGradient}
       >
-        <Pressable style={styles.headerGlassBtn} onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="arrow-back" size={22} color={themeColor('#FFFFFF')} />
-        </Pressable>
+        <View style={styles.headerRow}>
+          <Pressable style={styles.headerGlassBtn} onPress={() => router.back()} hitSlop={8}>
+            <Ionicons name="arrow-back" size={22} color={themeColor('#FFFFFF')} />
+          </Pressable>
 
-        {/* Avatar La bàn dẫn đường du lịch với viền Glow nhẹ */}
-        <View style={styles.avatarGlowContainer}>
-          <LinearGradient colors={['#38BDF8', '#0284C7', '#0369A1']} style={styles.avatarGradient}>
-            <Ionicons name="compass-outline" size={20} color={themeColor('#FFFFFF')} />
-          </LinearGradient>
-        </View>
-
-        <View style={styles.headerInfo}>
-          <Text style={styles.headerTitle}>WeGo AI Assistant</Text>
-          <View style={styles.statusRow}>
-            {/* Chấm xanh có hiệu ứng nhấp nháy pulse */}
-            <Animated.View style={[styles.statusDot, { opacity: pulseAnim }]} />
-            <Text style={styles.statusText}>Trực tuyến</Text>
+          {/* Avatar La bàn dẫn đường du lịch với viền Glow nhẹ */}
+          <View style={styles.avatarGlowContainer}>
+            <LinearGradient
+              colors={['#38BDF8', '#0284C7', '#0369A1']}
+              style={styles.avatarGradient}
+            >
+              <Ionicons name="compass-outline" size={20} color={themeColor('#FFFFFF')} />
+            </LinearGradient>
           </View>
-        </View>
 
-        <Pressable
-          style={styles.headerGlassBtn}
-          onPress={() => router.push('/chat-history' as any)}
-          hitSlop={8}
-        >
-          <Ionicons name="time-outline" size={22} color={themeColor('#FFFFFF')} />
-        </Pressable>
+          {!stackedHeader && headerInfo}
+
+          <Pressable
+            style={styles.headerGlassBtn}
+            onPress={() => router.push('/chat-history' as any)}
+            hitSlop={8}
+          >
+            <Ionicons name="time-outline" size={22} color={themeColor('#FFFFFF')} />
+          </Pressable>
+        </View>
+        {stackedHeader && headerInfo}
       </LinearGradient>
 
       {/* 2. Main Chat Area */}
@@ -421,11 +436,16 @@ export default function ChatScreen() {
           <ScrollView
             ref={scrollRef}
             style={styles.chatScroll}
-            contentContainerStyle={styles.chatContent}
+            contentContainerStyle={[
+              styles.chatContent,
+              { width: layout.pageWidth, paddingHorizontal: layout.gutter },
+            ]}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
+            onContentSizeChange={() => {
+              if (messages.length > 0) scrollRef.current?.scrollToEnd({ animated: true });
+            }}
           >
             {messages.length === 0 ? (
               <View style={styles.welcomeContainer}>
@@ -466,28 +486,40 @@ export default function ChatScreen() {
                   <Text style={styles.suggestionsHeader}>Gợi ý cho chuyến đi của bạn:</Text>
 
                   <View style={styles.suggestionGrid}>
-                    {SUGGESTION_CARDS.map((item: ChatSuggestion) => (
-                      <Pressable
-                        key={item.id}
-                        style={({ pressed }) => [
-                          styles.gridCard,
-                          pressed && styles.gridCardPressed,
-                        ]}
-                        onPress={() => handleSend(item.prompt)}
+                    {SUGGESTION_ROWS.map((row, rowIndex) => (
+                      <View
+                        key={rowIndex}
+                        style={styles.suggestionRow}
+                        testID={`chat-suggestion-row-${rowIndex}`}
                       >
-                        <View
-                          style={[
-                            styles.gridIconWrap,
-                            { backgroundColor: themeColor(item.badgeBg, 'background') },
-                          ]}
-                        >
-                          <Ionicons name={item.icon} size={20} color={themeColor(item.iconColor)} />
-                        </View>
-                        <Text style={styles.gridCardTitle}>{item.title}</Text>
-                        <Text style={styles.gridCardSubtitle} numberOfLines={2}>
-                          {item.subtitle}
-                        </Text>
-                      </Pressable>
+                        {row.map((item: ChatSuggestion) => (
+                          <Pressable
+                            key={item.id}
+                            testID={`chat-suggestion-${item.id}`}
+                            accessibilityRole="button"
+                            style={({ pressed }) => [
+                              styles.gridCard,
+                              pressed && styles.gridCardPressed,
+                            ]}
+                            onPress={() => handleSend(item.prompt)}
+                          >
+                            <View
+                              style={[
+                                styles.gridIconWrap,
+                                { backgroundColor: themeColor(item.badgeBg, 'background') },
+                              ]}
+                            >
+                              <Ionicons
+                                name={item.icon}
+                                size={20}
+                                color={themeColor(item.iconColor)}
+                              />
+                            </View>
+                            <Text style={styles.gridCardTitle}>{item.title}</Text>
+                            <Text style={styles.gridCardSubtitle}>{item.subtitle}</Text>
+                          </Pressable>
+                        ))}
+                      </View>
                     ))}
                   </View>
                 </View>
@@ -602,7 +634,16 @@ export default function ChatScreen() {
         )}
 
         {/* 3. Thanh nhập liệu Pill-Shape với icon microphone & đính kèm ảnh */}
-        <View style={[styles.inputSection, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View
+          style={[
+            styles.inputSection,
+            {
+              width: layout.pageWidth,
+              paddingHorizontal: layout.gutter,
+              paddingBottom: Math.max(insets.bottom, 12),
+            },
+          ]}
+        >
           <View style={styles.inputPillContainer}>
             <TextInput
               style={styles.pillTextInput}
@@ -656,8 +697,6 @@ const baseStyles = StyleSheet.create({
 
   // 1. Header Gradient & Shadow
   headerGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 4,
     borderBottomLeftRadius: 24,
@@ -669,10 +708,16 @@ const baseStyles = StyleSheet.create({
     shadowRadius: 10,
     elevation: 6,
   },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
   headerGlassBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: 'rgba(255, 255, 255, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -701,6 +746,10 @@ const baseStyles = StyleSheet.create({
   headerInfo: {
     minWidth: 0,
     flex: 1,
+  },
+  headerInfoStacked: {
+    flex: 0,
+    alignSelf: 'stretch',
   },
   headerTitle: {
     fontSize: FontSize.base,
@@ -732,6 +781,7 @@ const baseStyles = StyleSheet.create({
     backgroundColor: '#F5F9FF',
   },
   chatContent: {
+    alignSelf: 'center',
     padding: Spacing.md,
     gap: 14,
     paddingBottom: Spacing.xl,
@@ -832,13 +882,17 @@ const baseStyles = StyleSheet.create({
     marginLeft: 2,
   },
   suggestionGrid: {
+    gap: 10,
+  },
+  suggestionRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    alignItems: 'stretch',
     gap: 10,
   },
   gridCard: {
-    width: '48.5%',
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 12,
@@ -1017,6 +1071,7 @@ const baseStyles = StyleSheet.create({
 
   // 3. Input Section Pill Shape
   inputSection: {
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
@@ -1038,6 +1093,10 @@ const baseStyles = StyleSheet.create({
     paddingVertical: Platform.OS === 'ios' ? 4 : 2,
   },
   inlineIconBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: 4,
   },
   pillTextInput: {
@@ -1049,9 +1108,9 @@ const baseStyles = StyleSheet.create({
     color: '#0F172A',
   },
   sendBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     overflow: 'hidden',
     shadowColor: '#0060A9',
     shadowOffset: { width: 0, height: 3 },

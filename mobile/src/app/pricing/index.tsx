@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from '@/lib/navigation';
+import { router as expoRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth-store';
 import { paymentsApi } from '@/features/payments/api/payments.api';
 import { usersApi } from '@/features/profile/api/users.api';
@@ -56,6 +57,7 @@ export default function PricingScreen() {
   const [packages, setPackages] = useState<TripPackage[]>([]);
   const [loading, setLoading] = useState(true);
   const [checkingOutId, setCheckingOutId] = useState<number | null>(null);
+  const checkoutBusy = React.useRef(false);
   const updateUserRef = React.useRef(updateUser);
   updateUserRef.current = updateUser;
 
@@ -97,11 +99,16 @@ export default function PricingScreen() {
   }, []);
 
   const handleCheckout = async (pkg: TripPackage) => {
-    if (checkingOutId !== null) return;
+    if (checkoutBusy.current) return;
+    checkoutBusy.current = true;
     try {
       setCheckingOutId(pkg.id);
       const res = await paymentsApi.createCheckout(pkg.id);
 
+      if (res.status !== 'PENDING') {
+        expoRouter.replace({ pathname: '/payment-result', params: { paymentId: String(res.id) } });
+        return;
+      }
       if (!res.checkoutUrl) {
         toast.error('Không thể tạo liên kết thanh toán. Vui lòng thử lại sau.');
         return;
@@ -115,6 +122,7 @@ export default function PricingScreen() {
       const msg = err instanceof Error ? err.message : 'Không thể kết nối đến máy chủ';
       toast.error(msg, 'Thanh toán thất bại');
     } finally {
+      checkoutBusy.current = false;
       setCheckingOutId(null);
     }
   };
