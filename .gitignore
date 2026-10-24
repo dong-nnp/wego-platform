@@ -50,3 +50,4 @@ bun.lockb
 
 # Data import candidates and dumps
 api/wego-*.json
+scratch/

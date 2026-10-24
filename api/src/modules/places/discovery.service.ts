@@ -242,7 +242,12 @@ export class DiscoveryService implements OnModuleInit, OnModuleDestroy {
       Promise.all(
         uniquePlaces.map(async (p) => {
           const urls = p.sourceIds.map((id) => sourcesMap.get(id)?.url).filter(Boolean) as string[];
-          await this.sourceImageExtractor.attachSourcePhotoToPlace(p.placeCacheId, urls);
+          await this.sourceImageExtractor.attachSourcePhotoToPlace(
+            p.placeCacheId,
+            urls,
+            undefined,
+            { venueName: p.placeName, city: p.administrativeArea, activityTitle: p.badge },
+          );
         }),
       ).catch((err) =>
         this.logger.debug('Lỗi trích xuất ảnh thật bài viết nguồn discovery sau refresh:', err),
@@ -897,14 +902,31 @@ QUY TẮC BẮT BUỘC:
   async enrichExistingDiscoveryWithRealPhotos(): Promise<void> {
     const activePlaces = await this.prisma.discoveryPlace.findMany({
       where: { isActive: true },
-      select: { id: true, placeCacheId: true, sources: true },
+      select: {
+        id: true,
+        placeCacheId: true,
+        sources: true,
+        badge: true,
+        placeCache: {
+          select: { name: true, formattedAddress: true },
+        },
+      },
     });
 
     for (const place of activePlaces) {
       const sourcesList = (place.sources as unknown as DiscoverySourceDto[]) || [];
       const urls = sourcesList.map((s) => s.url).filter(Boolean);
-      if (urls.length > 0 && place.placeCacheId) {
-        await this.sourceImageExtractor.attachSourcePhotoToPlace(place.placeCacheId, urls);
+      if (place.placeCacheId) {
+        await this.sourceImageExtractor.attachSourcePhotoToPlace(
+          place.placeCacheId,
+          urls,
+          undefined,
+          {
+            venueName: place.placeCache?.name,
+            city: place.placeCache?.formattedAddress?.split(',').slice(-2, -1)[0]?.trim(),
+            activityTitle: place.badge,
+          },
+        );
       }
     }
   }

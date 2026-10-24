@@ -29,8 +29,8 @@ export class AiRateLimiterService implements OnModuleDestroy {
 
   // Lock TTL default: 45 seconds
   private readonly LOCK_TTL_MS = 45_000;
-  private readonly BURST_WINDOW_MS = 10_000;
-  private readonly BURST_MAX_REQUESTS = 3;
+  private readonly BURST_WINDOW_MS = 6_000;
+  private readonly BURST_MAX_REQUESTS = 5;
   private readonly DAILY_MAX_REQUESTS = 100;
 
   private cleanupInterval: NodeJS.Timeout | null = null;
@@ -53,18 +53,18 @@ export class AiRateLimiterService implements OnModuleDestroy {
   checkRateLimits(userId: number): void {
     const now = Date.now();
 
-    // 1. Kiểm tra Burst Limit (3 req / 10s)
+    // 1. Kiểm tra Burst Limit (5 req / 6s)
     const timestamps = (this.userBurstTimestamps.get(userId) || []).filter(
       (ts) => now - ts < this.BURST_WINDOW_MS,
     );
 
     if (timestamps.length >= this.BURST_MAX_REQUESTS) {
-      this.logger.warn(`[RateLimit] User ${userId} vượt burst limit (3 req / 10s)`);
+      this.logger.warn(`[RateLimit] User ${userId} vượt burst limit (5 req / 6s)`);
       throw new HttpException(
         {
           statusCode: HttpStatus.TOO_MANY_REQUESTS,
           code: 'AI_RATE_LIMIT_BURST',
-          message: 'Bạn đang gửi tin nhắn quá nhanh, vui lòng chờ vài giây.',
+          message: 'Bạn đang gửi tin nhắn hơi nhanh, vui lòng chờ vài giây nhé.',
         },
         HttpStatus.TOO_MANY_REQUESTS,
       );

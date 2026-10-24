@@ -561,7 +561,19 @@ QUY TẮC BẮT BUỘC VỀ THỜI GIAN & LỊCH TRÌNH:
 ${
   priorities.hasRelaxation
     ? 'NHỊP ĐỘ THƯ THÁI (ƯU TIÊN THƯ GIÃN): Mỗi ngày chỉ xếp 3-4 địa điểm. Tăng thời lượng dừng chân mỗi điểm (90-120 phút), có nhiều khoảng đệm nghỉ ngơi, cafe chill ngắm cảnh, tuyệt đối tránh lịch trình dồn dập.'
-    : 'Mỗi ngày có 4-6 địa điểm, xen kẽ hợp lý giữa ĂN UỐNG và THAM QUAN / HOẠT ĐỘNG.'
+    : `SỐ LƯỢNG ĐỊA ĐIỂM: 5 ĐẾN 6 ĐỊA ĐIỂM/NGÀY (LINH HOẠT, ĐA DẠNG, TUYỆT ĐỐI KHÔNG RẬP KHUÔN):
+- NGUYÊN TẮC CỐT LÕI:
+  + Đảm bảo đủ 3 bữa ăn sinh học ngon miệng: Sáng (07:30 - 08:30), Trưa (11:30 - 13:00), Tối (18:00 - 19:30).
+  + Bố trí 2 đến 3 địa điểm tham quan, danh thắng, check-in, vui chơi hoặc cafe xen kẽ hài hòa.
+- CHỐNG ĐÓNG KHUNG / RẬP KHUÔN GIỮA CÁC NGÀY (CỰC KỲ QUAN TRỌNG):
+  + TUYỆT ĐỐI KHÔNG lặp lại một thứ tự cố định "Ăn sáng -> Tham quan -> Ăn trưa -> Cafe -> Thắng cảnh -> Ăn tối" cho tất cả các ngày! Chuyến đi phải tự nhiên và biến hóa linh hoạt.
+  + CÁC NGÀY PHẢI CÓ CHỦ ĐỀ & CẤU TRÚC BIẾN HÓA KHÁC NHAU:
+    * Có ngày sáng đi liền 2 điểm tham quan/check-in gần nhau (cách nhau dưới 1km) rồi mới ăn trưa; chiều thư giãn cafe view đẹp + ngắm hoàng hôn.
+    * Có ngày dành trọn buổi sáng hoặc buổi chiều cho trải nghiệm thiên nhiên/bãi biển/làng nghề; tối đi food tour hoặc nghe nhạc acoustic / du thuyền ngắm cảnh.
+    * Có ngày cafe vào buổi sáng sớm cùng người dân bản địa, hoặc cafe acoustic chill vào ban đêm thay vì buổi chiều.
+- TRƯỜNG HỢP NGOẠI LỆ 3-4 ĐỊA ĐIỂM (CHỈ ÁP DỤNG KHI):
+  + Ngày đi khu phức hợp lớn hoặc tour dài cả ngày (Bà Nà Hills, VinWonders, Safari, Tour lặn biển... chiếm trọn 4-5 tiếng).
+  + Ngày đầu đến nơi sau 13:30 hoặc ngày cuối bay về trước 13:00 (mất nửa ngày do di chuyển).`
 }
 ${priorities.hasRelaxation ? `- ƯU TIÊN THƯ GIÃN: Lên lịch trình thảnh thơi, ít điểm (3-4 điểm/ngày), nghỉ trưa dài hơn, cafe view thiên nhiên thanh bình, ngắm hoàng hôn chậm rãi.` : ''}
 ${priorities.hasPhotography ? `- ƯU TIÊN CHỤP ẢNH: Tuyển chọn các địa điểm có visual đẹp, góc check-in nổi bật, cảnh quan ngoạn mục, săn hoàng hôn đúng khung giờ đẹp nhất.` : ''}

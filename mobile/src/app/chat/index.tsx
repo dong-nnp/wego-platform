@@ -86,6 +86,7 @@ export default function ChatScreen() {
   const loadedConvIdRef = useRef<number | null>(
     params.conversationId ? Number(params.conversationId) : null,
   );
+  const isSendingRef = useRef<boolean>(false);
 
   const loadConversation = useCallback(async (id: number) => {
     try {
@@ -118,12 +119,14 @@ export default function ChatScreen() {
   const handleSend = useCallback(
     async (textToSend?: string, retryClientMessageId?: string) => {
       const content = (textToSend ?? input).trim();
-      if (!content || sending) return;
+      if (!content || sending || isSendingRef.current) return;
+      isSendingRef.current = true;
       if (content.length > 1000) {
         toast.warning(
           'Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.',
           'Tin nhắn quá dài',
         );
+        isSendingRef.current = false;
         return;
       }
 
@@ -202,6 +205,7 @@ export default function ChatScreen() {
             setMessages((prev) =>
               prev.map((m) => (m.id === tempAiId ? { ...m, id: messageId } : m)),
             );
+            isSendingRef.current = false;
             setSending(false);
             setStreamingStatus('');
             setFailedMessage(null);
@@ -209,6 +213,7 @@ export default function ChatScreen() {
             setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
           },
           onError: (err) => {
+            isSendingRef.current = false;
             toast.error(
               getFriendlyErrorMessage(err) || err?.message || 'Mất kết nối với trợ lý AI.',
               'Lỗi kết nối',
@@ -225,6 +230,7 @@ export default function ChatScreen() {
           },
         });
       } catch (err: any) {
+        isSendingRef.current = false;
         toast.error(
           getFriendlyErrorMessage(err) || err?.message || 'Không thể kết nối với trợ lý AI.',
           'Lỗi gửi tin',

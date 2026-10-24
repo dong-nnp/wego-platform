@@ -1288,6 +1288,7 @@ export default function TripAiChatScreen() {
   } | null>(null);
   const lastClientMessageIdRef = useRef<string>('');
   const abortStreamRef = useRef<(() => void) | null>(null);
+  const isSendingRef = useRef<boolean>(false);
   const [input, setInput] = useState(params.initialPrompt || '');
   const [converting, setConverting] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -1382,13 +1383,15 @@ export default function TripAiChatScreen() {
 
   const handleSend = async (textToSend?: string, retryClientMessageId?: string) => {
     const content = (textToSend ?? input).trim();
-    if (!content || sending || !conversationId) return;
+    if (!content || sending || isSendingRef.current || !conversationId) return;
+    isSendingRef.current = true;
 
     if (content.length > 1000) {
       toast.warning(
         'Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.',
         'Tin nhắn quá dài',
       );
+      isSendingRef.current = false;
       return;
     }
 
@@ -1457,6 +1460,7 @@ export default function TripAiChatScreen() {
       },
       onDone: (messageId) => {
         setMessages((prev) => prev.map((m) => (m.id === tempAiId ? { ...m, id: messageId } : m)));
+        isSendingRef.current = false;
         setSending(false);
         setStreamingStatus('');
         setFailedMessage(null);
@@ -1470,6 +1474,7 @@ export default function TripAiChatScreen() {
         setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
       },
       onError: (err) => {
+        isSendingRef.current = false;
         toast.error(
           err?.message || 'Mất kết nối với AI. Nhấn Thử lại để nhận kết quả.',
           'Lỗi kết nối',
