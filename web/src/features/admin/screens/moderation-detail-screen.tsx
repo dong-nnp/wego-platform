@@ -71,7 +71,7 @@ export function ModerationDetailScreen({ reportId }: { reportId: number }) {
   if (loading)
     return (
       <Content>
-        <LoadingState label="Đang tải hồ sơ kiểm duyệt…" />
+        <LoadingState variant="detail" label="Đang tải hồ sơ kiểm duyệt…" />
       </Content>
     );
   if (error)

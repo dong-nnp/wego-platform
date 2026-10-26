@@ -76,3 +76,9 @@ export class MarkAllNotificationsReadResponseDto {
   @ApiProperty({ example: 5 })
   updatedCount: number;
 }
+
+export class UnreadCountResponseDto {
+  @ApiProperty({ example: 3 })
+  unreadCount: number;
+}
+

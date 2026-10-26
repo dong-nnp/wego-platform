@@ -61,6 +61,11 @@ export interface AppConfig {
     model: string;
     baseUrl: string;
   };
+  /** Google Gemini API — Failover dự phòng cho Groq */
+  gemini: {
+    apiKeys: string[];
+    model: string;
+  };
   payos: {
     clientId: string;
     apiKey: string;
@@ -135,6 +140,17 @@ export default (): AppConfig => {
       apiKey: process.env.GROQ_API_KEY ?? '',
       model: process.env.GROQ_MODEL ?? 'openai/gpt-oss-120b',
       baseUrl: 'https://api.groq.com/openai/v1',
+    },
+    gemini: {
+      apiKeys: [
+        process.env.GEMINI_API_KEY_1,
+        process.env.GEMINI_API_KEY_2,
+        ...(process.env.GEMINI_API_KEYS ? process.env.GEMINI_API_KEYS.split(',') : []),
+        process.env.GEMINI_API_KEY,
+      ]
+        .filter((k): k is string => typeof k === 'string' && k.trim().length > 0)
+        .map((k) => k.trim()),
+      model: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
     },
     payos: {
       clientId: process.env.PAYOS_CLIENT_ID ?? '',

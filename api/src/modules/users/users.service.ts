@@ -420,14 +420,24 @@ export class UsersService {
           const parts = firstPlace.formattedAddress.split(',').map((p) => p.trim());
           // Thường phần tử áp chót hoặc cuối là tỉnh/thành phố
           if (parts.length >= 2) {
-            destName = parts[parts.length - 2].replace(/^(tỉnh|thành phố|tp\.)\s*/i, '');
+            let extracted = parts[parts.length - 2];
+            if ((/^\d+$/.test(extracted) || /^việt\s*nam$/i.test(extracted)) && parts.length >= 3) {
+              extracted = parts[parts.length - 3];
+            }
+            destName = extracted
+              .replace(/^(tỉnh|thành phố|tp\.|tp)\s*/i, '')
+              .replace(/\s*\d{4,6}$/, '')
+              .trim();
           }
         }
       }
 
       // Fallback về title trip nếu chưa có
       if (!destName) {
-        destName = trip.title;
+        destName = trip.title
+          .replace(/^(chuyến đi|du lịch|kế hoạch)\s*/i, '')
+          .replace(/\s*\d{4,6}$/, '')
+          .trim();
       }
 
       const existing = destinationStats.get(destName) || { count: 0, coverPhoto: photoUrl };

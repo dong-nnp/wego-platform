@@ -8,6 +8,7 @@ import {
   BackLink,
   Button,
   Content,
+  RefreshButton,
   ErrorState,
   LoadingState,
   Panel,
@@ -30,6 +31,7 @@ export function PaymentDetailScreen({ paymentId }: { paymentId: number }) {
     data: payment,
     error,
     loading,
+    fetching,
     refetch,
   } = useAdminQuery(`payment:${paymentId}`, (signal) => getAdminPayment(paymentId, signal));
 
@@ -48,7 +50,7 @@ export function PaymentDetailScreen({ paymentId }: { paymentId: number }) {
   if (loading)
     return (
       <Content>
-        <LoadingState label="Đang tải giao dịch…" />
+        <LoadingState variant="detail" label="Đang tải giao dịch…" />
       </Content>
     );
   if (error)
@@ -61,7 +63,10 @@ export function PaymentDetailScreen({ paymentId }: { paymentId: number }) {
 
   return (
     <Content className="space-y-4">
-      <BackLink href="/admin/payments" label="Quản lý thanh toán / Chi tiết giao dịch" />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackLink href="/admin/payments" label="Quản lý thanh toán / Chi tiết giao dịch" />
+        <RefreshButton fetching={fetching} onRefresh={refetch} />
+      </div>
       <Panel>
         <div className="flex flex-col justify-between gap-3 p-4 md:flex-row md:items-center">
           <div>

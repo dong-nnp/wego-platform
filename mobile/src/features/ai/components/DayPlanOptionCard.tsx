@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +22,9 @@ export function DayPlanOptionCard({
   isApplied,
   isExpired,
 }: DayPlanOptionCardProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const getPaceColor = (pace?: string) => {
     if (pace?.includes('Ít'))
       return { bg: '#ECFDF5', text: '#059669', icon: 'leaf-outline' as const };
@@ -40,21 +44,28 @@ export function DayPlanOptionCard({
           <View
             style={[
               styles.optionNumBadge,
-              isApplied && { backgroundColor: '#059669' },
-              isExpired && { backgroundColor: '#94A3B8' },
+              isApplied && { backgroundColor: themeColor('#059669', 'background') },
+              isExpired && { backgroundColor: themeColor('#94A3B8', 'background') },
             ]}
           >
             <Text style={styles.optionNumText}>{isApplied ? 'ĐÃ CHỌN' : 'Phương án'}</Text>
           </View>
-          <Text style={[styles.titleText, isExpired && { color: '#64748B' }]} numberOfLines={1}>
+          <Text
+            style={[styles.titleText, isExpired && { color: themeColor('#64748B') }]}
+            numberOfLines={1}
+          >
             {option.title}
           </Text>
         </View>
 
         {option.paceBadge ? (
-          <View style={[styles.paceBadge, { backgroundColor: paceStyle.bg }]}>
-            <Ionicons name={paceStyle.icon} size={11} color={paceStyle.text} />
-            <Text style={[styles.paceText, { color: paceStyle.text }]}>{option.paceBadge}</Text>
+          <View
+            style={[styles.paceBadge, { backgroundColor: themeColor(paceStyle.bg, 'background') }]}
+          >
+            <Ionicons name={paceStyle.icon} size={11} color={themeColor(paceStyle.text)} />
+            <Text style={[styles.paceText, { color: themeColor(paceStyle.text) }]}>
+              {option.paceBadge}
+            </Text>
           </View>
         ) : null}
       </View>
@@ -63,11 +74,14 @@ export function DayPlanOptionCard({
       <View
         style={[
           styles.summaryBox,
-          isApplied && { borderLeftColor: '#059669' },
-          isExpired && { borderLeftColor: '#CBD5E1' },
+          isApplied && { borderLeftColor: themeColor('#059669', 'border') },
+          isExpired && { borderLeftColor: themeColor('#CBD5E1', 'border') },
         ]}
       >
-        <Text style={[styles.summaryText, isExpired && { color: '#94A3B8' }]} numberOfLines={2}>
+        <Text
+          style={[styles.summaryText, isExpired && { color: themeColor('#94A3B8') }]}
+          numberOfLines={2}
+        >
           {option.summary}
         </Text>
       </View>
@@ -78,15 +92,18 @@ export function DayPlanOptionCard({
           {option.highlights.slice(0, 3).map((hl, idx) => (
             <View
               key={idx}
-              style={[styles.highlightChip, isExpired && { backgroundColor: '#F1F5F9' }]}
+              style={[
+                styles.highlightChip,
+                isExpired && { backgroundColor: themeColor('#F1F5F9', 'background') },
+              ]}
             >
               <Ionicons
                 name="location-outline"
                 size={10}
-                color={isExpired ? '#94A3B8' : '#0052B4'}
+                color={themeColor(isExpired ? '#94A3B8' : '#0052B4')}
               />
               <Text
-                style={[styles.highlightText, isExpired && { color: '#94A3B8' }]}
+                style={[styles.highlightText, isExpired && { color: themeColor('#94A3B8') }]}
                 numberOfLines={1}
               >
                 {hl}
@@ -99,7 +116,7 @@ export function DayPlanOptionCard({
       {/* 4. Footer: Số lượng điểm & Nút hành động */}
       <View style={styles.footerRow}>
         <View style={styles.metaLeft}>
-          <Ionicons name="time-outline" size={13} color="#64748B" />
+          <Ionicons name="time-outline" size={13} color={themeColor('#64748B')} />
           <Text style={styles.metaText}>
             {option.totalPlaces || option.places.length} điểm • Ngày {option.dayNumber}
           </Text>
@@ -110,7 +127,7 @@ export function DayPlanOptionCard({
             style={({ pressed }) => [styles.detailBtn, pressed && { opacity: 0.8 }]}
             onPress={() => onViewDetail(option)}
           >
-            <Ionicons name="eye-outline" size={13} color="#0052B4" />
+            <Ionicons name="eye-outline" size={13} color={themeColor('#0052B4')} />
             <Text style={styles.detailBtnText}>Chi tiết</Text>
           </Pressable>
 
@@ -134,13 +151,13 @@ export function DayPlanOptionCard({
                     : 'checkmark-circle-outline'
               }
               size={13}
-              color={isApplied ? '#059669' : isExpired ? '#94A3B8' : '#FFFFFF'}
+              color={themeColor(isApplied ? '#059669' : isExpired ? '#94A3B8' : '#FFFFFF')}
             />
             <Text
               style={[
                 styles.applyBtnText,
-                isApplied && { color: '#059669' },
-                isExpired && { color: '#94A3B8' },
+                isApplied && { color: themeColor('#059669') },
+                isExpired && { color: themeColor('#94A3B8') },
               ]}
             >
               {isApplied ? 'Đã áp dụng' : isExpired ? 'Hết hiệu lực' : 'Áp dụng'}
@@ -152,7 +169,7 @@ export function DayPlanOptionCard({
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   card: {
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
@@ -168,10 +185,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   headerRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 8,
+    gap: 6,
   },
   titleWrap: {
     flex: 1,

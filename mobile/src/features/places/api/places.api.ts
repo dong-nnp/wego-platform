@@ -69,6 +69,7 @@ export const placesApi = {
     );
     return {
       ...data,
+      isFavorited: Boolean(data?.isFavorited),
       rating: data.rating ?? data.googleRating ?? null,
       photos: (data.photos || []).map((p: any) => ({
         ...p,
@@ -142,10 +143,22 @@ export const placesApi = {
     if (options?.tab && options.tab !== 'all') params.set('tab', options.tab);
     if (options?.limit) params.set('limit', String(options.limit));
 
-    return apiFetch<import('@/lib/types/api.types').ExperiencesResponse>(
-      `/api/v1/places/experiences?${params.toString()}`,
-      undefined,
-      { skipAuth: true },
-    );
+    try {
+      return await apiFetch<import('@/lib/types/api.types').ExperiencesResponse>(
+        `/api/v1/places/experiences?${params.toString()}`,
+        undefined,
+        { skipAuth: true },
+      );
+    } catch (err: any) {
+      if (options?.limit && options.limit > 50) {
+        params.set('limit', '50');
+        return await apiFetch<import('@/lib/types/api.types').ExperiencesResponse>(
+          `/api/v1/places/experiences?${params.toString()}`,
+          undefined,
+          { skipAuth: true },
+        );
+      }
+      throw err;
+    }
   },
 };

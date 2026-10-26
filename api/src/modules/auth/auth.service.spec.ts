@@ -1,7 +1,12 @@
-import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Platform, Role, UserStatus } from '@prisma/client';
+import { NotificationType, Platform, Role, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import type { OAuth2Client } from 'google-auth-library';
 
@@ -46,6 +51,7 @@ describe('AuthService', () => {
       findUnique: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      updateMany: jest.Mock;
     };
     refreshToken: {
       create: jest.Mock;
@@ -53,6 +59,8 @@ describe('AuthService', () => {
       update: jest.Mock;
       updateMany: jest.Mock;
     };
+    passwordResetOtp: { updateMany: jest.Mock };
+    $transaction: jest.Mock;
   };
   let jwtService: { signAsync: jest.Mock; verifyAsync: jest.Mock };
   let configService: { get: jest.Mock; getOrThrow: jest.Mock };
@@ -77,13 +85,20 @@ describe('AuthService', () => {
 
   beforeEach(() => {
     prisma = {
-      user: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+      user: {
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       refreshToken: {
         create: jest.fn().mockResolvedValue({}),
         findUnique: jest.fn(),
         update: jest.fn(),
         updateMany: jest.fn(),
       },
+      passwordResetOtp: { updateMany: jest.fn() },
+      $transaction: jest.fn(async (callback: (tx: typeof prisma) => unknown) => callback(prisma)),
     };
     jwtService = {
       signAsync: jest.fn().mockResolvedValue('signed.jwt.token'),
@@ -137,6 +152,34 @@ describe('AuthService', () => {
       expect(Object.keys(result).sort()).toEqual(['accessToken', 'refreshToken', 'user']);
     });
 
+    it('dispatches welcome notification with WELCOME:id key on registration', async () => {
+      const mockDispatcher = { dispatch: jest.fn().mockResolvedValue({}) };
+      const serviceWithDispatcher = new AuthService(
+        prisma as unknown as PrismaService,
+        jwtService as unknown as JwtService,
+        configService as unknown as ConfigService,
+        googleClient as unknown as OAuth2Client,
+        mockDispatcher as any,
+      );
+
+      const created = baseUser({ id: 99 });
+      prisma.user.create.mockResolvedValue(created);
+
+      await serviceWithDispatcher.register({
+        email: created.email,
+        password: 'P@ssw0rd123',
+        fullName: created.fullName,
+      });
+
+      expect(mockDispatcher.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 99,
+          eventKey: 'WELCOME:99',
+          type: NotificationType.SYSTEM,
+        }),
+      );
+    });
+
     it('logs in and returns only the documented user fields', async () => {
       const password = 'P@ssw0rd123';
       const user = baseUser({ passwordHash: await bcrypt.hash(password, 4) });
@@ -165,6 +208,98 @@ describe('AuthService', () => {
       const result = await service.refresh({ refreshToken: 'raw-refresh-token' });
 
       expect(Object.keys(result).sort()).toEqual(['accessToken', 'refreshToken']);
+    });
+  });
+
+  describe('changePassword', () => {
+    const dto = { currentPassword: 'P@ssw0rd123', newPassword: 'N3wP@ssword' };
+
+    beforeEach(async () => {
+      prisma.user.findUnique.mockResolvedValue(
+        baseUser({ passwordHash: await bcrypt.hash(dto.currentPassword, 4) }),
+      );
+    });
+
+    it('hashes the new password and invalidates sessions and reset requests atomically', async () => {
+      await expect(service.changePassword(1, dto)).resolves.toEqual({
+        message: 'Mật khẩu đã được cập nhật.',
+      });
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 1 } });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      const update = prisma.user.updateMany.mock.calls[0][0] as {
+        data: { passwordHash: string };
+      };
+      expect(update.data.passwordHash).not.toBe(dto.newPassword);
+      await expect(bcrypt.compare(dto.newPassword, update.data.passwordHash)).resolves.toBe(true);
+      await expect(bcrypt.compare(dto.currentPassword, update.data.passwordHash)).resolves.toBe(
+        false,
+      );
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 1,
+          status: UserStatus.ACTIVE,
+          passwordHash: expect.any(String),
+          authVersion: 0,
+        },
+        data: { passwordHash: expect.any(String), authVersion: { increment: 1 } },
+      });
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: 1, revoked: false },
+        data: { revoked: true },
+      });
+      expect(prisma.passwordResetOtp.updateMany).toHaveBeenCalledWith({
+        where: { userId: 1, consumedAt: null },
+        data: { consumedAt: expect.any(Date) },
+      });
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an incorrect current password without writing anything', async () => {
+      await expect(
+        service.changePassword(1, { ...dto, currentPassword: 'WrongP@ss123' }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects reuse of the current password', async () => {
+      await expect(
+        service.changePassword(1, { ...dto, newPassword: dto.currentPassword }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a missing account', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      await expect(service.changePassword(1, dto)).rejects.toThrow(UnauthorizedException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a Google-only account without a local password', async () => {
+      prisma.user.findUnique.mockResolvedValue(
+        baseUser({ passwordHash: null, googleId: 'google' }),
+      );
+      await expect(service.changePassword(1, dto)).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([UserStatus.BANNED, UserStatus.DELETED])('rejects a %s account', async (status) => {
+      prisma.user.findUnique.mockResolvedValue(baseUser({ status }));
+      await expect(service.changePassword(1, dto)).rejects.toThrow(ForbiddenException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects when credentials or account status changed before the write', async () => {
+      prisma.user.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.changePassword(1, dto)).rejects.toThrow(UnauthorizedException);
+      expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      expect(prisma.passwordResetOtp.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('propagates a revocation failure to abort the transaction', async () => {
+      prisma.refreshToken.updateMany.mockRejectedValue(new Error('Database unavailable'));
+      await expect(service.changePassword(1, dto)).rejects.toThrow('Database unavailable');
+      expect(prisma.passwordResetOtp.updateMany).not.toHaveBeenCalled();
     });
   });
 

@@ -306,7 +306,16 @@ export class ExperienceService implements OnModuleInit, OnModuleDestroy {
           const urls = act.sourceIds
             .map((id) => sourcesMap.get(id)?.url)
             .filter(Boolean) as string[];
-          await this.sourceImageExtractor.attachSourcePhotoToPlace(act.placeCacheId, urls);
+          await this.sourceImageExtractor.attachSourcePhotoToPlace(
+            act.placeCacheId,
+            urls,
+            undefined,
+            {
+              venueName: act.venueName,
+              city: act.city,
+              activityTitle: act.activityTitle,
+            },
+          );
         }),
       ).catch((err) =>
         this.logger.debug('Lỗi trích xuất ảnh thật bài viết nguồn sau refresh:', err),
@@ -1017,14 +1026,30 @@ Trả về định dạng JSON thuần (mảng các object):
   async enrichExistingExperiencesWithRealPhotos(): Promise<void> {
     const activeExps = await this.prisma.experienceActivity.findMany({
       where: { isActive: true },
-      select: { id: true, placeCacheId: true, sources: true },
+      select: {
+        id: true,
+        placeCacheId: true,
+        sources: true,
+        venueName: true,
+        city: true,
+        activityTitle: true,
+      },
     });
 
     for (const exp of activeExps) {
       const sourcesList = (exp.sources as unknown as ExperienceSourceDto[]) || [];
       const urls = sourcesList.map((s) => s.url).filter(Boolean);
-      if (urls.length > 0 && exp.placeCacheId) {
-        await this.sourceImageExtractor.attachSourcePhotoToPlace(exp.placeCacheId, urls);
+      if (exp.placeCacheId) {
+        await this.sourceImageExtractor.attachSourcePhotoToPlace(
+          exp.placeCacheId,
+          urls,
+          undefined,
+          {
+            venueName: exp.venueName,
+            city: exp.city,
+            activityTitle: exp.activityTitle,
+          },
+        );
       }
     }
   }

@@ -1,6 +1,7 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from '@/lib/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -17,6 +18,7 @@ import { UserAvatar } from '@/components/UserAvatar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { notificationsApi } from './api/notifications.api';
+import { notificationStore } from './notification-store';
 import type { NotificationItemResponse } from '@/lib/types/api.types';
 import { notificationFilters, NotificationCategory } from './data';
 import { NotificationListSkeleton } from '@/components/ui/SkeletonPlaceholder';
@@ -82,11 +84,16 @@ function mapToDisplay(item: NotificationItemResponse): DisplayNotification {
 }
 
 export function NotificationsScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [activeFilter, setActiveFilter] = useState<NotificationCategory>('all');
   const [notifications, setNotifications] = useState<DisplayNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const lastRefreshTime = useRef<number>(0);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -94,6 +101,8 @@ export function NotificationsScreen() {
       const res = await notificationsApi.getNotifications({ limit: 50 });
       if (res?.data) {
         setNotifications(res.data.map(mapToDisplay));
+        const unreadTotal = res.data.filter((n) => !n.isRead).length;
+        notificationStore.setUnreadCount(unreadTotal);
       }
     } catch (err: any) {
       setError(getFriendlyErrorMessage(err));
@@ -111,9 +120,18 @@ export function NotificationsScreen() {
   }, [fetchNotifications]);
 
   const onRefresh = useCallback(async () => {
+    const now = Date.now();
+    if (now - lastRefreshTime.current < 2000) {
+      return; // Chống spam vuốt refresh liên tục dưới 2 giây
+    }
+    lastRefreshTime.current = now;
     setRefreshing(true);
-    await fetchNotifications();
-    setRefreshing(false);
+    try {
+      await fetchNotifications();
+      await notificationStore.refresh(true);
+    } finally {
+      setRefreshing(false);
+    }
   }, [fetchNotifications]);
 
   const visibleNotifications = useMemo(
@@ -130,32 +148,56 @@ export function NotificationsScreen() {
 
   const handleNotificationPress = async (item: DisplayNotification) => {
     if (item.unread) {
+      // 1. Optimistic update: Đổi UI ngay lập tức & trừ badge
       setNotifications((current) =>
         current.map((n) => (n.id === item.id ? { ...n, unread: false } : n)),
       );
-      notificationsApi.markRead(item.id).catch(() => null);
+      notificationStore.decrementUnread(1);
+
+      // 2. Gửi API chạy nền, rollback nếu thất bại
+      notificationsApi.markRead(item.id).catch(() => {
+        setNotifications((current) =>
+          current.map((n) => (n.id === item.id ? { ...n, unread: true } : n)),
+        );
+        notificationStore.refresh(true).catch(() => null);
+      });
     }
 
+    // 3. Điều hướng đúng màn hình nghiệp vụ
     if (item.referenceType === 'TRIP' && item.referenceId) {
       router.push({
         pathname: '/trip-plan-detail',
-        params: { tripId: String(item.referenceId) },
+        params: { id: String(item.referenceId), tripId: String(item.referenceId) },
       } as never);
     } else if (item.referenceType === 'POST' && item.referenceId) {
       router.push({
         pathname: '/community-plan-detail',
         params: { id: String(item.referenceId) },
       } as never);
+    } else if (item.referenceType === 'COMMENT' && item.referenceId) {
+      router.push('/(main)/community' as never);
+    } else if (
+      item.title?.toLowerCase().includes('thanh toán') ||
+      item.description?.toLowerCase().includes('nạp thành công')
+    ) {
+      router.push('/(main)/profile' as never);
     }
   };
 
   const markAllAsRead = async () => {
     if (unreadCount === 0) return;
+    const previous = [...notifications];
+
+    // Optimistic update
     setNotifications((current) => current.map((n) => ({ ...n, unread: false })));
+    notificationStore.setAllRead();
+
     try {
       await notificationsApi.markAllRead();
     } catch {
-      // silent
+      // Rollback nếu API lỗi
+      setNotifications(previous);
+      notificationStore.refresh(true).catch(() => null);
     }
   };
 
@@ -169,9 +211,9 @@ export function NotificationsScreen() {
             accessibilityRole="button"
             onPress={() => router.push('/chat' as never)}
           >
-            <Ionicons name="chatbox-outline" size={21} color={Colors.blue600} />
+            <Ionicons name="chatbox-outline" size={21} color={themeColor(Colors.blue600)} />
           </Pressable>
-          <Ionicons name="notifications" size={21} color={Colors.blue600} />
+          <Ionicons name="notifications" size={21} color={themeColor(Colors.blue600)} />
           <Pressable
             accessibilityLabel="Hồ sơ cá nhân"
             accessibilityRole="button"
@@ -250,7 +292,11 @@ export function NotificationsScreen() {
             )}
             {visibleNotifications.length === 0 && (
               <View style={styles.emptyContainer}>
-                <Ionicons name="notifications-off-outline" size={48} color="#CBD5E1" />
+                <Ionicons
+                  name="notifications-off-outline"
+                  size={48}
+                  color={themeColor('#CBD5E1')}
+                />
                 <Text style={styles.emptyTitle}>Chưa có thông báo nào</Text>
                 <Text style={styles.emptySubtitle}>
                   Các thông báo về chuyến đi, cập nhật AI và tương tác từ cộng đồng sẽ hiển thị tại
@@ -272,6 +318,9 @@ interface NotificationSectionProps {
 }
 
 function NotificationSection({ title, items, onPressItem }: NotificationSectionProps) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -295,12 +344,14 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
                 style={[
                   styles.notificationIcon,
                   {
-                    backgroundColor:
+                    backgroundColor: themeColor(
                       item.category === 'invitation'
                         ? '#EFF6FF'
                         : item.category === 'community'
                           ? '#F0FDF4'
                           : '#F5F3FF',
+                      'background',
+                    ),
                   },
                 ]}
               >
@@ -313,13 +364,13 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
                         : 'sparkles-outline'
                   }
                   size={20}
-                  color={
+                  color={themeColor(
                     item.category === 'invitation'
                       ? '#0058A8'
                       : item.category === 'community'
                         ? '#16A34A'
-                        : '#7C3AED'
-                  }
+                        : '#7C3AED',
+                  )}
                 />
               </View>
             )}
@@ -348,7 +399,7 @@ function NotificationSection({ title, items, onPressItem }: NotificationSectionP
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: '#F8F9FF' },
   topBar: {
     minHeight: 64,

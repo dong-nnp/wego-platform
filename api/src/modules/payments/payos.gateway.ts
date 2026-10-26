@@ -1,4 +1,9 @@
-import { BadGatewayException, BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHmac, timingSafeEqual } from 'crypto';
 
@@ -56,6 +61,16 @@ export class PayosGateway {
     return { ...result, paymentLinkId };
   }
 
+  async cancelPaymentLink(orderCode: string, reason: string): Promise<PayosPaymentLink> {
+    const result = await this.request<PayosPaymentLink & { id?: string }>(
+      '/v2/payment-requests/' + encodeURIComponent(orderCode) + '/cancel',
+      { method: 'POST', body: JSON.stringify({ cancellationReason: reason }) },
+    );
+    const paymentLinkId = result.paymentLinkId ?? result.id;
+    if (!paymentLinkId) throw new BadGatewayException('payOS response is missing payment link id');
+    return { ...result, paymentLinkId };
+  }
+
   verifyWebhook(payload: unknown): PayosWebhookBody {
     if (!isRecord(payload) || !isRecord(payload.data) || typeof payload.signature !== 'string') {
       throw new BadRequestException('Invalid payOS webhook payload');
@@ -83,6 +98,8 @@ export class PayosGateway {
           ...init.headers,
         },
       });
+      if (response.status === 404 && init.method === 'GET')
+        throw new NotFoundException('payOS payment link not found');
       const payload: unknown = await response.json().catch(() => null);
 
       if (!response.ok || !isRecord(payload) || payload.code !== '00' || !isRecord(payload.data)) {
@@ -103,7 +120,7 @@ export class PayosGateway {
 
       return envelope.data;
     } catch (error) {
-      if (error instanceof BadGatewayException) throw error;
+      if (error instanceof BadGatewayException || error instanceof NotFoundException) throw error;
       throw new BadGatewayException('Unable to reach payOS');
     } finally {
       clearTimeout(timeout);

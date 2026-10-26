@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, { useRef } from 'react';
 import {
   View,
@@ -7,7 +8,6 @@ import {
   ActivityIndicator,
   StyleSheet,
   ScrollView,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
@@ -41,10 +41,42 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   maxTotal = 10,
   maxVideos = 2,
 }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const mediaItemsRef = useRef(mediaItems);
   mediaItemsRef.current = mediaItems;
 
   const currentVideoCount = mediaItems.filter((m) => m.type === 'VIDEO').length;
+
+  // Hàng đợi upload tuần tự (concurrency = 1)
+  const uploadQueueRef = useRef<LocalMediaItem[]>([]);
+  const isProcessingQueueRef = useRef(false);
+
+  const processQueue = async () => {
+    if (isProcessingQueueRef.current) return;
+    isProcessingQueueRef.current = true;
+
+    try {
+      while (uploadQueueRef.current.length > 0) {
+        const nextItem = uploadQueueRef.current.shift();
+        if (!nextItem) continue;
+
+        // Nếu người dùng đã xoá item này trong lúc đang chờ ở queue thì bỏ qua
+        const exists = mediaItemsRef.current.some((m) => m.id === nextItem.id);
+        if (!exists) continue;
+
+        await uploadSingleItem(nextItem);
+      }
+    } finally {
+      isProcessingQueueRef.current = false;
+    }
+  };
+
+  const enqueueUploads = (items: LocalMediaItem[]) => {
+    uploadQueueRef.current.push(...items);
+    void processQueue();
+  };
 
   const uploadSingleItem = async (targetItem: LocalMediaItem) => {
     try {
@@ -76,7 +108,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
       const msg = getFriendlyErrorMessage(err) || err?.message || 'Lỗi khi tải file lên máy chủ';
       toast.error(msg, 'Tải media thất bại');
 
-      // Cập nhật trạng thái lỗi để cho phép thử lại
+      // Cập nhật trạng thái lỗi để cho phép thử lại (không làm kẹt hàng đợi)
       onChangeMedia(
         mediaItemsRef.current.map((m) =>
           m.id === targetItem.id
@@ -93,9 +125,9 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
 
   const handlePickMedia = async () => {
     if (mediaItems.length >= maxTotal) {
-      Alert.alert(
-        'Giới hạn media',
+      toast.warning(
         `Bạn chỉ có thể đính kèm tối đa ${maxTotal} hình ảnh/video cho mỗi bài viết.`,
+        'Giới hạn media',
       );
       return;
     }
@@ -103,9 +135,9 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert(
-          'Cần quyền truy cập',
+        toast.warning(
           'Vui lòng cấp quyền truy cập thư viện ảnh/video để đăng media.',
+          'Cần quyền truy cập',
         );
         return;
       }
@@ -129,9 +161,9 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
         const isVideo = asset.type === 'video';
         if (isVideo) {
           if (currentVideoCount + addedVideos >= maxVideos) {
-            Alert.alert(
-              'Giới hạn video',
+            toast.warning(
               `Mỗi bài viết chỉ được đính kèm tối đa ${maxVideos} video.`,
+              'Giới hạn video',
             );
             continue;
           }
@@ -156,12 +188,10 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
       mediaItemsRef.current = updatedList;
       onChangeMedia(updatedList);
 
-      // Bắt đầu upload ngầm từng file
-      for (const item of newItems) {
-        uploadSingleItem(item);
-      }
+      // Đưa các file mới vào hàng đợi upload tuần tự (concurrency = 1)
+      enqueueUploads(newItems);
     } catch (err: any) {
-      Alert.alert('Lỗi chọn media', err?.message || 'Không thể chọn ảnh/video từ thư viện.');
+      toast.error(err?.message || 'Không thể chọn ảnh/video từ thư viện.', 'Lỗi chọn media');
     }
   };
 
@@ -171,25 +201,31 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
     );
     mediaItemsRef.current = listWithUploading;
     onChangeMedia(listWithUploading);
-    uploadSingleItem(item);
+    // Đưa vào hàng đợi upload tuần tự thay vì bắn ngay lập tức
+    enqueueUploads([item]);
   };
 
   const handleShowError = (item: LocalMediaItem) => {
-    Alert.alert('Lỗi tải media', item.error || 'Đã có lỗi xảy ra khi tải tập tin này lên.', [
-      { text: 'Đóng', style: 'cancel' },
-      { text: 'Thử lại ngay', onPress: () => handleRetry(item) },
-    ]);
+    toast.error(
+      item.error || 'Đã có lỗi xảy ra khi tải tập tin này lên.',
+      'Lỗi tải media',
+    );
+    // Automatically trigger retry
+    handleRetry(item);
   };
 
   const handleRemove = (itemId: string) => {
+    // Xoá khỏi danh sách hiển thị
     onChangeMedia(mediaItemsRef.current.filter((m) => m.id !== itemId));
+    // Đồng thời xoá khỏi hàng đợi nếu chưa tới lượt upload
+    uploadQueueRef.current = uploadQueueRef.current.filter((m) => m.id !== itemId);
   };
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Ionicons name="images-outline" size={16} color="#1E293B" />
+          <Ionicons name="images-outline" size={16} color={themeColor('#1E293B')} />
           <Text style={styles.label}>Hình ảnh & Video</Text>
         </View>
         <Text style={styles.counterText}>
@@ -206,7 +242,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
             accessibilityLabel="Thêm ảnh hoặc video"
             accessibilityRole="button"
           >
-            <Ionicons name="camera-outline" size={24} color="#0060A9" />
+            <Ionicons name="camera-outline" size={24} color={themeColor('#0060A9')} />
             <Text style={styles.addBtnText}>Thêm media</Text>
           </Pressable>
         )}
@@ -220,7 +256,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
               {/* Badge Video */}
               {item.type === 'VIDEO' && (
                 <View style={styles.videoBadge}>
-                  <Ionicons name="videocam" size={12} color="#FFFFFF" />
+                  <Ionicons name="videocam" size={12} color={themeColor('#FFFFFF')} />
                   <Text style={styles.videoBadgeText}>Video</Text>
                 </View>
               )}
@@ -233,7 +269,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
               {/* Overlay trạng thái: Uploading / Error */}
               {item.isUploading && (
                 <View style={styles.overlayUploading}>
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                   <Text style={styles.overlayText}>Đang tải...</Text>
                 </View>
               )}
@@ -244,7 +280,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
                   onPress={() => handleShowError(item)}
                   accessibilityLabel="Xem lỗi và thử lại"
                 >
-                  <Ionicons name="refresh-circle" size={28} color="#EF4444" />
+                  <Ionicons name="refresh-circle" size={28} color={themeColor('#EF4444')} />
                   <Text style={styles.errorText}>Thử lại</Text>
                 </Pressable>
               )}
@@ -256,7 +292,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
                 hitSlop={6}
                 accessibilityLabel="Xóa media này"
               >
-                <Ionicons name="close" size={14} color="#FFFFFF" />
+                <Ionicons name="close" size={14} color={themeColor('#FFFFFF')} />
               </Pressable>
             </View>
           );
@@ -266,7 +302,7 @@ export const PostMediaUploader: React.FC<PostMediaUploaderProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     marginVertical: 8,
   },

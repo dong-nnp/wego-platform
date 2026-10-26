@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from '@/lib/navigation';
@@ -5,26 +6,29 @@ import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WegoLogo } from '@/components/WegoLogo';
-import { BorderRadius, Colors, FontSize, Gradients, Shadow, Spacing } from '@/lib/theme';
+import { BorderRadius, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { SPLASH_CONTENT } from './data';
 
 export default function SplashScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [logoOpacity] = useState(() => new Animated.Value(0));
-  const [logoScale] = useState(() => new Animated.Value(0.8));
+  const [logoScale] = useState(() => new Animated.Value(0.85));
   const [taglineOpacity] = useState(() => new Animated.Value(0));
   const [buttonsOpacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     // Sequential entrance animation
     Animated.sequence([
-      Animated.delay(300),
-      Animated.parallel([
-        Animated.timing(logoOpacity, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.spring(logoScale, { toValue: 1, tension: 50, friction: 7, useNativeDriver: true }),
-      ]),
       Animated.delay(200),
-      Animated.timing(taglineOpacity, { toValue: 1, duration: 500, useNativeDriver: true }),
-      Animated.delay(300),
+      Animated.parallel([
+        Animated.timing(logoOpacity, { toValue: 1, duration: 650, useNativeDriver: true }),
+        Animated.spring(logoScale, { toValue: 1, tension: 45, friction: 7, useNativeDriver: true }),
+      ]),
+      Animated.delay(150),
+      Animated.timing(taglineOpacity, { toValue: 1, duration: 450, useNativeDriver: true }),
+      Animated.delay(200),
       Animated.timing(buttonsOpacity, { toValue: 1, duration: 400, useNativeDriver: true }),
     ]).start();
   }, [logoOpacity, logoScale, taglineOpacity, buttonsOpacity]);
@@ -33,98 +37,88 @@ export default function SplashScreen() {
   const goToLogin = () => router.push('/(auth)/login');
 
   return (
-    <LinearGradient colors={Gradients.splash} locations={[0, 0.55, 1]} style={styles.container}>
+    <LinearGradient
+      colors={[
+        themeColor('#FFFFFF', 'background'),
+        themeColor('#F0F6FE', 'background'),
+        themeColor('#E1EEFD', 'background'),
+      ]}
+      locations={[0, 0.45, 1]}
+      style={styles.container}
+    >
       <SafeAreaView style={styles.safe}>
-        {/* Center: Logo & Tagline */}
+        {/* Center: Brand Logo & Tagline */}
         <View style={styles.center}>
           <Animated.View style={{ opacity: logoOpacity, transform: [{ scale: logoScale }] }}>
-            {/* Decorative glow ring */}
-            <View style={styles.glowRing}>
-              <WegoLogo variant="white" size="lg" />
-            </View>
+            <WegoLogo variant="brand" size="splash" />
           </Animated.View>
 
-          <Animated.Text style={[styles.tagline, { opacity: taglineOpacity }]}>
-            {SPLASH_CONTENT.tagline}
-          </Animated.Text>
+          <Animated.View style={{ opacity: taglineOpacity, alignItems: 'center', marginTop: 8 }}>
+            <Text style={styles.tagline}>{SPLASH_CONTENT.tagline}</Text>
+          </Animated.View>
         </View>
 
         {/* Bottom CTA */}
         <Animated.View style={[styles.bottom, { opacity: buttonsOpacity }]}>
           <Pressable style={styles.primaryBtn} onPress={goToOnboarding}>
             <LinearGradient
-              colors={['#1E293B', '#0F172A']}
+              colors={['#0052B4', '#0066DF']}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 0 }}
               style={styles.primaryBtnGradient}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={styles.btnContentRow}>
                 <Text style={styles.primaryBtnText}>Khởi đầu</Text>
-                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                <Ionicons name="arrow-forward" size={19} color={themeColor('#FFFFFF')} />
               </View>
             </LinearGradient>
           </Pressable>
 
-          <Pressable onPress={goToLogin}>
+          <Pressable onPress={goToLogin} style={styles.loginLinkTouch}>
             <Text style={styles.loginLink}>
               Đã có tài khoản? <Text style={styles.loginLinkBold}>Đăng nhập</Text>
             </Text>
           </Pressable>
-
-          {/* Decorative bottom dots */}
-          <View style={styles.bottomDots}>
-            {[0.3, 0.6, 1, 0.6, 0.3].map((op, i) => (
-              <View key={i} style={[styles.decorDot, { opacity: op }]} />
-            ))}
-          </View>
         </Animated.View>
       </SafeAreaView>
     </LinearGradient>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     flex: 1,
   },
   safe: {
     flex: 1,
     justifyContent: 'space-between',
-    paddingBottom: Spacing.xl,
+    paddingBottom: Spacing.xl + 4,
   },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.lg,
-  },
-  glowRing: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: 'rgba(48,121,190,0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.15)',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   tagline: {
-    color: 'rgba(255,255,255,0.75)',
+    color: '#475569',
     fontSize: FontSize.md,
-    fontWeight: '400',
-    letterSpacing: 0.5,
+    fontWeight: '600',
+    letterSpacing: 0.6,
     textAlign: 'center',
   },
   bottom: {
     paddingHorizontal: Spacing.lg,
-    gap: Spacing.md,
+    gap: 14,
     alignItems: 'center',
   },
   primaryBtn: {
     width: '100%',
     borderRadius: BorderRadius.full,
-    overflow: 'hidden',
-    ...Shadow.button,
+    shadowColor: '#0052B4',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    elevation: 8,
   },
   primaryBtnGradient: {
     height: 54,
@@ -132,29 +126,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: BorderRadius.full,
   },
+  btnContentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   primaryBtnText: {
-    color: Colors.white,
+    color: '#FFFFFF',
     fontSize: FontSize.md,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
+  loginLinkTouch: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+  },
   loginLink: {
-    color: 'rgba(255,255,255,0.6)',
+    color: '#64748B',
     fontSize: FontSize.base,
   },
   loginLinkBold: {
-    color: Colors.white,
+    color: '#0052B4',
     fontWeight: '700',
-  },
-  bottomDots: {
-    flexDirection: 'row',
-    gap: 6,
-    marginTop: Spacing.xs,
-  },
-  decorDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.white,
   },
 });

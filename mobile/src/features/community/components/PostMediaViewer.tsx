@@ -1,14 +1,6 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  Image,
-  Pressable,
-  StyleSheet,
-  ScrollView,
-  Dimensions,
-  Modal,
-} from 'react-native';
+import { View, Text, Image, Pressable, StyleSheet, ScrollView, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useVideoPlayer, VideoView } from 'expo-video';
 
@@ -26,10 +18,11 @@ interface PostMediaViewerProps {
   experienceRating?: number | null;
 }
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 // Subcomponent hiển thị 1 video (muted mặc định)
 const PostVideoItem: React.FC<{ uri: string }> = ({ uri }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [isMuted, setIsMuted] = useState(true);
 
   const player = useVideoPlayer(uri, (p) => {
@@ -50,11 +43,17 @@ const PostVideoItem: React.FC<{ uri: string }> = ({ uri }) => {
         onPress={() => {
           const next = !isMuted;
           setIsMuted(next);
+          // expo-video exposes mutable native player properties for playback controls.
+          // eslint-disable-next-line react-hooks/immutability
           player.muted = next;
         }}
         hitSlop={8}
       >
-        <Ionicons name={isMuted ? 'volume-mute' : 'volume-high'} size={16} color="#FFFFFF" />
+        <Ionicons
+          name={isMuted ? 'volume-mute' : 'volume-high'}
+          size={16}
+          color={themeColor('#FFFFFF')}
+        />
       </Pressable>
     </View>
   );
@@ -65,16 +64,23 @@ export const PostMediaViewer: React.FC<PostMediaViewerProps> = ({
   coverImage,
   experienceRating,
 }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
+  const [containerWidth, setContainerWidth] = useState(0);
   const [fullscreenImage, setFullscreenImage] = useState<string | null>(null);
 
   const hasMedia = media && media.length > 0;
 
   return (
-    <View style={styles.container}>
+    <View
+      style={styles.container}
+      onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
+    >
       {/* 1. Điểm trải nghiệm (Experience Rating) */}
       {experienceRating != null && experienceRating > 0 && (
         <View style={styles.ratingBadge}>
-          <Ionicons name="star" size={14} color="#F59E0B" />
+          <Ionicons name="star" size={14} color={themeColor('#F59E0B')} />
           <Text style={styles.ratingText}>{experienceRating}.0/5 Trải nghiệm</Text>
         </View>
       )}
@@ -94,7 +100,7 @@ export const PostMediaViewer: React.FC<PostMediaViewerProps> = ({
                 key={item.id ?? index}
                 style={[
                   styles.mediaItemContainer,
-                  media.length === 1 && { width: SCREEN_WIDTH - 32 },
+                  { width: media.length === 1 ? containerWidth : containerWidth * 0.85 },
                 ]}
               >
                 {isVideo ? (
@@ -133,7 +139,7 @@ export const PostMediaViewer: React.FC<PostMediaViewerProps> = ({
               onPress={() => setFullscreenImage(null)}
               hitSlop={10}
             >
-              <Ionicons name="close" size={28} color="#FFFFFF" />
+              <Ionicons name="close" size={28} color={themeColor('#FFFFFF')} />
             </Pressable>
             <Image
               source={{ uri: fullscreenImage }}
@@ -147,7 +153,7 @@ export const PostMediaViewer: React.FC<PostMediaViewerProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     marginVertical: 8,
   },
@@ -172,7 +178,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   mediaItemContainer: {
-    width: SCREEN_WIDTH * 0.75,
+    width: '100%',
     height: 220,
     borderRadius: 14,
     overflow: 'hidden',

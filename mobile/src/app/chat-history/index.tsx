@@ -1,28 +1,29 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { aiApi } from '@/features/ai/api/ai.api';
 import { router } from '@/lib/navigation';
 import { BorderRadius, Colors, FontSize, Spacing } from '@/lib/theme';
 import type { ConversationSummaryItem } from '@/lib/types/api.types';
 import { toast } from '@/components/ui/Toast';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { ChatHistoryListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 
 export default function ChatHistoryScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [conversations, setConversations] = useState<ConversationSummaryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; title?: string | null } | null>(
+    null,
+  );
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchConversations = useCallback(async () => {
     try {
@@ -63,26 +64,22 @@ export default function ChatHistoryScreen() {
   };
 
   const handleDeleteConversation = (id: number, title?: string | null) => {
-    Alert.alert(
-      'Xóa cuộc trò chuyện',
-      `Bạn có chắc muốn xóa cuộc trò chuyện "${title || 'này'}"?`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await aiApi.deleteConversation(id);
-              setConversations((prev) => prev.filter((c) => c.id !== id));
-              toast.success('Đã xóa cuộc trò chuyện.');
-            } catch (err: any) {
-              toast.error(err?.response?.data?.message || 'Không thể xóa cuộc trò chuyện.');
-            }
-          },
-        },
-      ],
-    );
+    setDeleteTarget({ id, title });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      setIsDeleting(true);
+      await aiApi.deleteConversation(deleteTarget.id);
+      setConversations((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      toast.success('Đã xóa cuộc trò chuyện.');
+      setDeleteTarget(null);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Không thể xóa cuộc trò chuyện.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   return (
@@ -96,7 +93,7 @@ export default function ChatHistoryScreen() {
           accessibilityLabel="Quay lại"
           accessibilityRole="button"
         >
-          <Ionicons name="arrow-back" size={22} color="#0F172A" />
+          <Ionicons name="arrow-back" size={22} color={themeColor('#0F172A')} />
         </Pressable>
 
         <View style={styles.headerCenter}>
@@ -111,7 +108,7 @@ export default function ChatHistoryScreen() {
           style={styles.newChatBtn}
           hitSlop={8}
         >
-          <Ionicons name="create-outline" size={20} color="#0060A9" />
+          <Ionicons name="create-outline" size={20} color={themeColor('#0060A9')} />
         </Pressable>
       </View>
 
@@ -123,11 +120,16 @@ export default function ChatHistoryScreen() {
       >
         {/* Search Bar */}
         <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={18} color="#94A3B8" style={styles.searchIcon} />
+          <Ionicons
+            name="search-outline"
+            size={18}
+            color={themeColor('#94A3B8')}
+            style={styles.searchIcon}
+          />
           <TextInput
             style={styles.searchInput}
             placeholder="Tìm kiếm cuộc trò chuyện..."
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={themeColor(Colors.textMuted)}
             value={searchQuery}
             onChangeText={setSearchQuery}
             clearButtonMode="while-editing"
@@ -140,7 +142,7 @@ export default function ChatHistoryScreen() {
             <ChatHistoryListSkeleton count={4} />
           ) : error ? (
             <View style={styles.stateContainer}>
-              <Ionicons name="alert-circle-outline" size={32} color="#EF4444" />
+              <Ionicons name="alert-circle-outline" size={32} color={themeColor('#EF4444')} />
               <Text style={styles.errorText}>{error}</Text>
               <Pressable style={styles.retryBtn} onPress={fetchConversations}>
                 <Text style={styles.retryBtnText}>Thử lại</Text>
@@ -148,7 +150,7 @@ export default function ChatHistoryScreen() {
             </View>
           ) : filteredItems.length === 0 ? (
             <View style={styles.emptyContainer}>
-              <Ionicons name="chatbox-ellipses-outline" size={48} color="#CBD5E1" />
+              <Ionicons name="chatbox-ellipses-outline" size={48} color={themeColor('#CBD5E1')} />
               <Text style={styles.emptyText}>
                 {searchQuery ? 'Không tìm thấy cuộc trò chuyện nào' : 'Chưa có cuộc trò chuyện nào'}
               </Text>
@@ -167,13 +169,18 @@ export default function ChatHistoryScreen() {
                 <View
                   style={[
                     styles.cardIconBox,
-                    { backgroundColor: item.tripId ? '#EFF6FF' : '#F0FDF4' },
+                    {
+                      backgroundColor: themeColor(
+                        item.tripId ? '#EFF6FF' : '#F0FDF4',
+                        'background',
+                      ),
+                    },
                   ]}
                 >
                   <Ionicons
                     name={item.tripId ? 'map-outline' : 'sparkles-outline'}
                     size={20}
-                    color={item.tripId ? '#2563EB' : '#16A34A'}
+                    color={themeColor(item.tripId ? '#2563EB' : '#16A34A')}
                   />
                 </View>
 
@@ -197,7 +204,7 @@ export default function ChatHistoryScreen() {
                   onPress={() => handleDeleteConversation(item.id, item.title)}
                   hitSlop={8}
                 >
-                  <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                  <Ionicons name="trash-outline" size={16} color={themeColor('#94A3B8')} />
                 </Pressable>
               </Pressable>
             ))
@@ -213,11 +220,25 @@ export default function ChatHistoryScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      {/* Confirm Delete Modal */}
+      <ConfirmModal
+        visible={!!deleteTarget}
+        title="Xóa cuộc trò chuyện"
+        message={`Bạn có chắc muốn xóa cuộc trò chuyện "${deleteTarget?.title || 'này'}"? Toàn bộ tin nhắn sẽ bị xóa vĩnh viễn.`}
+        confirmText="Xóa"
+        cancelText="Hủy"
+        variant="danger"
+        icon="trash-outline"
+        loading={isDeleting}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => !isDeleting && setDeleteTarget(null)}
+      />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#F5F9FF',

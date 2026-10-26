@@ -856,14 +856,33 @@ model Notification {
   content       String
   isRead        Boolean          @default(false)
   readAt        DateTime?
+  eventKey      String?          @unique @db.VarChar(120)
   createdAt     DateTime         @default(now())
 
   user   User  @relation("NotificationReceiver", fields: [userId], references: [id], onDelete: Cascade)
   sender User? @relation("NotificationSender", fields: [senderId], references: [id], onDelete: SetNull)
 
   @@index([userId, isRead])
+  @@index([userId, createdAt(sort: Desc)])
   @@index([referenceType, referenceId])
   @@index([senderId])
+}
+
+model NotificationOutbox {
+  id          Int       @id @default(autoincrement())
+  eventKey    String    @unique @db.VarChar(120)
+  eventType   String    @db.VarChar(50)
+  payload     Json
+  status      String    @default("PENDING") @db.VarChar(20) // PENDING, PROCESSING, PROCESSED, FAILED
+  retryCount  Int       @default(0)
+  lastError   String?
+  claimedAt   DateTime?
+  claimToken  String?   @db.VarChar(64)
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([status, claimedAt])
 }
 
 // =====================================================

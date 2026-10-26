@@ -7,6 +7,7 @@ import {
   AdminIcon,
   Avatar,
   Content,
+  RefreshButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -41,7 +42,7 @@ export function UsersScreen() {
   const [sort, setSort] = useState<'newest' | 'oldest' | 'name_asc' | 'name_desc'>('newest');
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const requestKey = `users:${page}:${pageSize}:${deferredSearch}:${status}:${role}:${sort}`;
-  const { data, error, loading, refetch } = useAdminQuery(requestKey, (signal) =>
+  const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminUsers(
       {
         page,
@@ -72,6 +73,7 @@ export function UsersScreen() {
   return (
     <>
       <PageHeader
+        actions={<RefreshButton fetching={fetching} onRefresh={refetch} />}
         description="Tìm kiếm, kiểm tra trạng thái và quản lý quyền truy cập của người dùng WeGo."
         icon="users"
         title="Quản lý người dùng"
@@ -154,7 +156,11 @@ export function UsersScreen() {
                     <tr className="hover:bg-slate-50/80" key={user.id}>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <Avatar name={user.fullName} size={38} />
+                          <Avatar
+                            name={user.fullName}
+                            size={38}
+                            src={user.avatarUrl ?? undefined}
+                          />
                           <div>
                             <p className="font-semibold text-slate-900">{user.fullName}</p>
                             <p className="text-[11px] text-slate-500">{user.email}</p>

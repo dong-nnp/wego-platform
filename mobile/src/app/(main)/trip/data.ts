@@ -55,8 +55,9 @@ export interface TravelCompanion {
 export const TRAVEL_COMPANIONS: TravelCompanion[] = [
   { id: 'SOLO', label: 'Một mình', icon: 'person-outline' },
   { id: 'COUPLE', label: 'Cặp đôi', icon: 'heart' },
-  { id: 'FAMILY', label: 'Gia đình', icon: 'people-outline' },
   { id: 'FRIENDS', label: 'Bạn bè', icon: 'happy-outline' },
+  { id: 'FAMILY_WITH_KIDS', label: 'GĐ có trẻ nhỏ', icon: 'people-outline' },
+  { id: 'FAMILY_WITH_ELDERLY', label: 'GĐ có người cao tuổi', icon: 'walk-outline' },
 ];
 
 export interface TransportationOption {
@@ -69,6 +70,7 @@ export const TRANSPORTATION_OPTIONS: TransportationOption[] = [
   { id: 'PLANE', label: 'Máy bay', icon: 'airplane-outline' },
   { id: 'CAR', label: 'Ô tô', icon: 'car-outline' },
   { id: 'MOTORBIKE', label: 'Xe máy', icon: 'bicycle-outline' },
+  { id: 'BUS', label: 'Xe khách / Limousine', icon: 'bus-outline' },
   { id: 'TRAIN', label: 'Tàu hỏa', icon: 'train-outline' },
 ];
 

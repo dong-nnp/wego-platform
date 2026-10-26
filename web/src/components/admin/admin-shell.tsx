@@ -8,15 +8,15 @@ import { useRef, useState } from 'react';
 
 import { useAdminAuth } from '@/features/admin/auth/admin-auth-provider';
 import { adminLabel } from '@/features/admin/lib/admin-labels';
+import { invalidateAdminQueries } from '@/features/admin/store/admin-query-store';
 import type { AdminIconName } from './admin-icon';
 import { AdminIcon } from './admin-icon';
 
 const navigation: Array<{ href: string; label: string; icon: AdminIconName }> = [
   { href: '/admin/dashboard', label: 'Tổng quan', icon: 'dashboard' },
   { href: '/admin/users', label: 'Người dùng', icon: 'users' },
-  { href: '/admin/moderation', label: 'Kiểm duyệt nội dung', icon: 'shield' },
   { href: '/admin/places', label: 'Địa điểm', icon: 'map-pin' },
-  { href: '/admin/closure-reports', label: 'Báo cáo đóng cửa', icon: 'report' },
+  { href: '/admin/statistics', label: 'Thống kê', icon: 'chart' },
   { href: '/admin/payments', label: 'Thanh toán', icon: 'card' },
   { href: '/admin/audit-logs', label: 'Nhật ký quản trị', icon: 'history' },
 ];
@@ -24,9 +24,8 @@ const navigation: Array<{ href: string; label: string; icon: AdminIconName }> = 
 const pageTitles: Record<string, string> = {
   dashboard: 'Tổng quan vận hành',
   users: 'Quản lý người dùng',
-  moderation: 'Kiểm duyệt nội dung',
   places: 'Quản lý địa điểm',
-  'closure-reports': 'Báo cáo đóng cửa',
+  statistics: 'Thống kê truy cập',
   payments: 'Quản lý thanh toán',
   'audit-logs': 'Nhật ký quản trị',
 };
@@ -91,7 +90,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 }`}
                 href={item.href}
                 key={item.href}
-                onClick={() => setOpen(false)}
+                onClick={(event) => {
+                  setOpen(false);
+                  if (
+                    item.href === '/admin/dashboard' &&
+                    pathname === item.href &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  )
+                    invalidateAdminQueries('dashboard');
+                }}
               >
                 <AdminIcon className="size-[18px]" name={item.icon} />
                 {item.label}

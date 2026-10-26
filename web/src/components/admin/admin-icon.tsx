@@ -6,6 +6,7 @@ export type AdminIconName =
   | 'bell'
   | 'calendar'
   | 'card'
+  | 'chart'
   | 'check'
   | 'chevron-down'
   | 'chevron-left'
@@ -37,6 +38,7 @@ export type AdminIconName =
   | 'wallet';
 
 const paths: Record<AdminIconName, ReactNode> = {
+  chart: <path d="M4 3v17h17M8 15v-4m5 4V7m5 8V4" />,
   lock: <path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2" />,
   unlock: <path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0M12 15v2" />,
   alert: (

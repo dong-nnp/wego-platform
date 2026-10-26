@@ -22,6 +22,12 @@ export class TripPackageResponseDto {
 }
 
 export class PaymentResponseDto {
+  @ApiPropertyOptional({ description: 'Configured checkout return URL; never proof of payment' })
+  returnUrl?: string;
+
+  @ApiPropertyOptional()
+  cancelUrl?: string;
+
   @ApiProperty()
   id: number;
 

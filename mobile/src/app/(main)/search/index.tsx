@@ -1,5 +1,6 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -13,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MainTopBar } from '@/components/MainTopBar';
 import * as Location from 'expo-location';
 import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
@@ -36,34 +38,14 @@ import {
 } from './data';
 
 export default function SearchScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{ q?: string }>();
   const [searchQuery, setSearchQuery] = useState(params.q || '');
   const [history, setHistory] = useState<string[]>(INITIAL_HISTORY);
   const [showFilterModal, setShowFilterModal] = useState(false);
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
-
-  // Hide Bottom Tab Bar while filter bottom sheet is open so it docks seamlessly to screen bottom
-  useEffect(() => {
-    const parent = navigation.getParent();
-    if (!parent) return;
-
-    if (showFilterModal) {
-      parent.setOptions({
-        tabBarStyle: { display: 'none' },
-      });
-    } else {
-      parent.setOptions({
-        tabBarStyle: undefined,
-      });
-    }
-
-    return () => {
-      parent.setOptions({
-        tabBarStyle: undefined,
-      });
-    };
-  }, [showFilterModal, navigation]);
 
   useEffect(() => {
     let isMounted = true;
@@ -317,16 +299,24 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
+      {/* Top Header */}
+      <MainTopBar />
+
       {/* Search Header */}
       <View style={styles.header}>
         <View style={styles.searchBar}>
-          <Ionicons name="search-outline" size={18} color="#94A3B8" style={styles.searchIcon} />
+          <Ionicons
+            name="search-outline"
+            size={18}
+            color={themeColor('#94A3B8')}
+            style={styles.searchIcon}
+          />
           <TextInput
             style={styles.input}
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="Tìm kiếm địa điểm, thành phố..."
-            placeholderTextColor="#94A3B8"
+            placeholderTextColor={themeColor(Colors.textMuted)}
             returnKeyType="search"
             onSubmitEditing={() => executeSearch(searchQuery)}
           />
@@ -343,7 +333,7 @@ export default function SearchScreen() {
               style={styles.clearBtn}
               hitSlop={8}
             >
-              <Ionicons name="close-circle" size={18} color="#94A3B8" />
+              <Ionicons name="close-circle" size={18} color={themeColor('#94A3B8')} />
             </Pressable>
           )}
         </View>
@@ -370,7 +360,7 @@ export default function SearchScreen() {
               <Ionicons
                 name="options-outline"
                 size={15}
-                color={activeFiltersCount > 0 ? '#FFFFFF' : '#334155'}
+                color={themeColor(activeFiltersCount > 0 ? '#FFFFFF' : '#334155')}
               />
               <Text style={[styles.filterText, activeFiltersCount > 0 && styles.filterTextActive]}>
                 Bộ lọc
@@ -392,7 +382,7 @@ export default function SearchScreen() {
               <Ionicons
                 name="navigate-outline"
                 size={14}
-                color={selectedSort === 'near_me' ? '#FFFFFF' : '#334155'}
+                color={themeColor(selectedSort === 'near_me' ? '#FFFFFF' : '#334155')}
               />
               <Text
                 style={[styles.filterText, selectedSort === 'near_me' && styles.filterTextActive]}
@@ -412,7 +402,11 @@ export default function SearchScreen() {
                 onPress={() => handleQuickCategory(cat.id)}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons name={cat.icon} size={14} color={active ? '#FFFFFF' : '#334155'} />
+                  <Ionicons
+                    name={cat.icon}
+                    size={14}
+                    color={themeColor(active ? '#FFFFFF' : '#334155')}
+                  />
                   <Text style={[styles.filterText, active && styles.filterTextActive]}>
                     {cat.label}
                   </Text>
@@ -434,7 +428,7 @@ export default function SearchScreen() {
               <Ionicons
                 name="star"
                 size={13}
-                color={selectedRating === '4.0' ? '#FFFFFF' : '#F59E0B'}
+                color={themeColor(selectedRating === '4.0' ? '#FFFFFF' : '#F59E0B')}
               />
               <Text
                 style={[styles.filterText, selectedRating === '4.0' && styles.filterTextActive]}
@@ -452,8 +446,14 @@ export default function SearchScreen() {
               <SearchPlacesSkeleton count={4} />
             ) : searchError ? (
               <View style={{ paddingVertical: Spacing.xl, alignItems: 'center' }}>
-                <Ionicons name="alert-circle-outline" size={36} color={Colors.error} />
-                <Text style={{ marginTop: Spacing.sm, color: Colors.error, textAlign: 'center' }}>
+                <Ionicons name="alert-circle-outline" size={36} color={themeColor(Colors.error)} />
+                <Text
+                  style={{
+                    marginTop: Spacing.sm,
+                    color: themeColor(Colors.error),
+                    textAlign: 'center',
+                  }}
+                >
                   {searchError}
                 </Text>
                 <Pressable
@@ -461,28 +461,30 @@ export default function SearchScreen() {
                     marginTop: Spacing.md,
                     paddingVertical: 8,
                     paddingHorizontal: 16,
-                    backgroundColor: Colors.blue600,
+                    backgroundColor: themeColor(Colors.blue600, 'background'),
                     borderRadius: 8,
                   }}
                   onPress={() => executeSearch(searchQuery)}
                 >
-                  <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Thử lại</Text>
+                  <Text style={{ color: themeColor('#FFFFFF'), fontWeight: '600' }}>Thử lại</Text>
                 </Pressable>
               </View>
             ) : searchResults.length === 0 ? (
               <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center' }}>
-                <Ionicons name="search-outline" size={44} color="#CBD5E1" />
+                <Ionicons name="search-outline" size={44} color={themeColor('#CBD5E1')} />
                 <Text
                   style={{
                     marginTop: Spacing.md,
                     fontSize: 16,
                     fontWeight: '600',
-                    color: Colors.textPrimary,
+                    color: themeColor(Colors.textPrimary),
                   }}
                 >
                   Không tìm thấy địa điểm
                 </Text>
-                <Text style={{ marginTop: 4, color: Colors.textMuted, textAlign: 'center' }}>
+                <Text
+                  style={{ marginTop: 4, color: themeColor(Colors.textMuted), textAlign: 'center' }}
+                >
                   Không có kết quả nào phù hợp. Hãy thử thay đổi từ khóa hoặc bộ lọc.
                 </Text>
                 {activeFiltersCount > 0 && (
@@ -491,12 +493,14 @@ export default function SearchScreen() {
                       marginTop: Spacing.md,
                       paddingVertical: 8,
                       paddingHorizontal: 16,
-                      backgroundColor: '#EFF6FF',
+                      backgroundColor: themeColor('#EFF6FF', 'background'),
                       borderRadius: 8,
                     }}
                     onPress={handleResetFilters}
                   >
-                    <Text style={{ color: '#0066CC', fontWeight: '600' }}>Xóa bộ lọc</Text>
+                    <Text style={{ color: themeColor('#0066CC'), fontWeight: '600' }}>
+                      Xóa bộ lọc
+                    </Text>
                   </Pressable>
                 )}
               </View>
@@ -534,9 +538,13 @@ export default function SearchScreen() {
                           {place.name}
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Ionicons
+                            name="location-outline"
+                            size={13}
+                            color={themeColor('#64748B')}
+                          />
                           <Text
-                            style={{ fontSize: 12, color: '#64748B', flex: 1 }}
+                            style={{ fontSize: 12, color: themeColor('#64748B'), flex: 1 }}
                             numberOfLines={1}
                           >
                             {place.formattedAddress}
@@ -552,12 +560,18 @@ export default function SearchScreen() {
                         >
                           {place.rating !== undefined && place.rating !== null && (
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}>
-                              <Ionicons name="star" size={13} color="#F59E0B" />
-                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#1E293B' }}>
+                              <Ionicons name="star" size={13} color={themeColor('#F59E0B')} />
+                              <Text
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: '700',
+                                  color: themeColor('#1E293B'),
+                                }}
+                              >
                                 {Number(place.rating).toFixed(1)}
                               </Text>
                               {place.userRatingsTotal ? (
-                                <Text style={{ fontSize: 11, color: '#94A3B8' }}>
+                                <Text style={{ fontSize: 11, color: themeColor('#94A3B8') }}>
                                   ({place.userRatingsTotal})
                                 </Text>
                               ) : null}
@@ -566,7 +580,11 @@ export default function SearchScreen() {
                           {/* Distance badge if available */}
                           {place.distance !== undefined && place.distance !== null && (
                             <View style={styles.distanceBadge}>
-                              <Ionicons name="navigate-outline" size={10} color="#0284C7" />
+                              <Ionicons
+                                name="navigate-outline"
+                                size={10}
+                                color={themeColor('#0284C7')}
+                              />
                               <Text style={styles.distanceBadgeText}>
                                 {place.distance < 1000
                                   ? `${place.distance}m`
@@ -576,7 +594,7 @@ export default function SearchScreen() {
                           )}
                         </View>
                       </View>
-                      <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
+                      <Ionicons name="chevron-forward" size={18} color={themeColor('#94A3B8')} />
                     </Pressable>
                   ))}
                 </View>
@@ -602,7 +620,7 @@ export default function SearchScreen() {
                         style={styles.historyLeft}
                         onPress={() => handleSelectKeyword(item)}
                       >
-                        <Ionicons name="time-outline" size={17} color="#94A3B8" />
+                        <Ionicons name="time-outline" size={17} color={themeColor('#94A3B8')} />
                         <Text style={styles.historyText} numberOfLines={1}>
                           {item}
                         </Text>
@@ -612,7 +630,7 @@ export default function SearchScreen() {
                         style={styles.historyDelete}
                         hitSlop={6}
                       >
-                        <Ionicons name="close" size={16} color="#94A3B8" />
+                        <Ionicons name="close" size={16} color={themeColor('#94A3B8')} />
                       </Pressable>
                     </View>
                   ))}
@@ -631,7 +649,9 @@ export default function SearchScreen() {
                     onPress={() => handleSelectKeyword(item.label)}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                      {item.trend && <Ionicons name="trending-up" size={14} color="#0066CC" />}
+                      {item.trend && (
+                        <Ionicons name="trending-up" size={14} color={themeColor('#0066CC')} />
+                      )}
                       <Text
                         style={[styles.suggestionLabel, item.trend && styles.suggestionLabelActive]}
                       >
@@ -648,7 +668,7 @@ export default function SearchScreen() {
               <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
               {!Array.isArray(popularPlaces) || popularPlaces.length === 0 ? (
                 <View style={{ padding: Spacing.md, alignItems: 'center' }}>
-                  <Text style={{ color: Colors.textMuted }}>Đang tải điểm đến...</Text>
+                  <Text style={{ color: themeColor(Colors.textMuted) }}>Đang tải điểm đến...</Text>
                 </View>
               ) : (
                 <View style={styles.gridContainer}>
@@ -765,7 +785,7 @@ export default function SearchScreen() {
                 style={styles.modalCloseBtn}
                 hitSlop={8}
               >
-                <Ionicons name="close" size={22} color="#0F172A" />
+                <Ionicons name="close" size={22} color={themeColor('#0F172A')} />
               </Pressable>
             </View>
 
@@ -816,7 +836,7 @@ export default function SearchScreen() {
                         <Ionicons
                           name={cat.icon}
                           size={15}
-                          color={active ? '#FFFFFF' : '#475569'}
+                          color={themeColor(active ? '#FFFFFF' : '#475569')}
                         />
                         <Text
                           style={[styles.categoryChipText, active && styles.categoryChipTextActive]}
@@ -843,7 +863,7 @@ export default function SearchScreen() {
                           setSelectedRating((prev) => (prev === rate.id ? null : rate.id))
                         }
                       >
-                        <Ionicons name="star" size={16} color="#F59E0B" />
+                        <Ionicons name="star" size={16} color={themeColor('#F59E0B')} />
                         <Text style={[styles.ratingLabel, active && styles.ratingLabelActive]}>
                           {rate.label}
                         </Text>
@@ -874,7 +894,7 @@ export default function SearchScreen() {
                         <Ionicons
                           name="location-outline"
                           size={14}
-                          color={active ? '#FFFFFF' : '#475569'}
+                          color={themeColor(active ? '#FFFFFF' : '#475569')}
                         />
                         <Text
                           style={[styles.distanceChipText, active && styles.distanceChipTextActive]}
@@ -902,7 +922,7 @@ export default function SearchScreen() {
                         <Ionicons
                           name={tag.icon}
                           size={14}
-                          color={active ? '#FFFFFF' : '#475569'}
+                          color={themeColor(active ? '#FFFFFF' : '#475569')}
                         />
                         <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
                           {tag.label}
@@ -933,7 +953,7 @@ export default function SearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#F8FAFC',
@@ -1417,4 +1437,11 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
+});
+
+const compactStyles = StyleSheet.create({
+  gridContainer: { flexDirection: 'column' },
+  largeCard: { height: 180 },
+  smallCard: { height: 140 },
+  sectionHeader: { flexWrap: 'wrap', gap: 8 },
 });

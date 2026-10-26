@@ -1,4 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
+import { createHmac } from 'crypto';
+import { BadRequestException, BadGatewayException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { PayosGateway } from './payos.gateway';
@@ -57,5 +58,53 @@ describe('PayosGateway webhook verification', () => {
       data: { ...documentedWebhook.data, amount: 999999 },
     };
     expect(() => gateway.verifyWebhook(tampered)).toThrow(BadRequestException);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('cancels the exact order and verifies the signed provider response', async () => {
+    const data = { id: 'provider-id', orderCode: 123, amount: 3000, status: 'CANCELLED' };
+    const canonical = Object.entries(data)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => k + '=' + v)
+      .join('&');
+    const signature = createHmac('sha256', checksumKey).update(canonical).digest('hex');
+    const request = jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValue(
+        new Response(JSON.stringify({ code: '00', data, signature }), { status: 200 }),
+      );
+    await expect(
+      gateway.cancelPaymentLink('123', 'Payment deadline reached'),
+    ).resolves.toMatchObject({ paymentLinkId: 'provider-id', status: 'CANCELLED' });
+    expect(request).toHaveBeenCalledWith(
+      'https://api-merchant.payos.vn/v2/payment-requests/123/cancel',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ cancellationReason: 'Payment deadline reached' }),
+      }),
+    );
+  });
+
+  it('rejects cancellation responses with a tampered signature', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: '00',
+          data: { id: 'provider-id', status: 'CANCELLED' },
+          signature: 'bad',
+        }),
+        { status: 200 },
+      ),
+    );
+    await expect(gateway.cancelPaymentLink('123', 'Expired')).rejects.toThrow(BadGatewayException);
+  });
+
+  it('distinguishes a definitive missing link from a provider outage', async () => {
+    jest
+      .spyOn(global, 'fetch')
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 503 }));
+    await expect(gateway.getPaymentLink('123')).rejects.toThrow(NotFoundException);
+    await expect(gateway.getPaymentLink('123')).rejects.toThrow(BadGatewayException);
   });
 });

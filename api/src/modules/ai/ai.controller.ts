@@ -15,6 +15,7 @@ import {
   Query,
   HttpCode,
   HttpStatus,
+  HttpException,
   Logger,
   Req,
   Res,
@@ -23,7 +24,11 @@ import type { Request, Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiTripPlannerService } from './ai-trip-planner.service';
 import { AiConversationService } from './ai-conversation.service';
-import { CreateTripSuggestionDto, UpdateSuggestionStatusDto } from './dto/trip-suggestion.dto';
+import {
+  CreateTripSuggestionDto,
+  UpdateSuggestionStatusDto,
+  UpdateTripSuggestionDto,
+} from './dto/trip-suggestion.dto';
 import { AddSuggestedPlacesDto } from './dto/add-suggested-places.dto';
 import { BuildTripDraftDto } from './dto/build-trip-draft.dto';
 import { SendMessageDto } from './dto/send-message.dto';
@@ -112,59 +117,130 @@ export class AiTripsController {
     const userId = user.id;
     const logger = new Logger('GenerateTrip');
 
-    // 0. In-flight concurrency check: Chống bấm dồn trừ trùng credit
-    const existingGeneratingTrip = await this.prisma.trip.findFirst({
-      where: {
-        userId,
-        status: 'GENERATING',
-        createdAt: { gte: new Date(Date.now() - 45_000) },
-      },
-    });
-    if (existingGeneratingTrip) {
-      throw new ConflictException({
-        statusCode: HttpStatus.CONFLICT,
-        code: 'TRIP_GENERATION_IN_PROGRESS',
-        message: 'Bạn đang có một lịch trình đang được tạo. Vui lòng chờ hoàn tất trong giây lát!',
-      });
+    // ID khóa phân tán riêng biệt cho khâu cấp slot AI trip (Advisory Lock Key)
+    const AI_ADMISSION_LOCK_ID = BigInt(7429101);
+    const MAX_ADMISSION_ATTEMPTS = 5;
+    const MAX_GLOBAL_CONCURRENT_AI_TRIPS = 10;
+
+    let trip: any = null;
+
+    for (let attempt = 1; attempt <= MAX_ADMISSION_ATTEMPTS; attempt++) {
+      try {
+        trip = await this.prisma.$transaction(
+          async (tx) => {
+            // 1. Cấp khóa phân tán nguyên tử bằng pg_try_advisory_xact_lock qua $queryRaw
+            const rows = await tx.$queryRaw<{ acquired: boolean }[]>`
+              SELECT pg_try_advisory_xact_lock(${AI_ADMISSION_LOCK_ID}::bigint) AS acquired
+            `;
+
+            const acquired = rows?.[0]?.acquired ?? false;
+            if (!acquired) {
+              // Khóa đang bị transaction khác giữ -> ném lỗi nội bộ để retry
+              throw new Error('LOCK_CONTENTION');
+            }
+
+            // 2. In-flight check theo user: Chống double-tap hoặc trùng lặp request
+            const existingGeneratingTrip = await tx.trip.findFirst({
+              where: {
+                userId,
+                status: 'GENERATING',
+              },
+            });
+            if (existingGeneratingTrip) {
+              throw new ConflictException({
+                statusCode: HttpStatus.CONFLICT,
+                code: 'TRIP_GENERATION_IN_PROGRESS',
+                message: 'Bạn đang có một lịch trình đang được tạo. Vui lòng chờ hoàn tất trong giây lát!',
+              });
+            }
+
+            // 3. Giới hạn concurrency toàn hệ thống: đếm chính xác trạng thái thực tế GENERATING
+            const globalActiveJobs = await tx.trip.count({
+              where: {
+                status: 'GENERATING',
+              },
+            });
+            if (globalActiveJobs >= MAX_GLOBAL_CONCURRENT_AI_TRIPS) {
+              throw new HttpException(
+                {
+                  statusCode: HttpStatus.TOO_MANY_REQUESTS,
+                  code: 'SYSTEM_AI_BUSY',
+                  message:
+                    'Hệ thống AI đang xử lý tối đa công suất cho các chuyến đi khác. Vui lòng thử lại sau 1-2 phút!',
+                },
+                HttpStatus.TOO_MANY_REQUESTS,
+              );
+            }
+
+            // 4. Trừ credit nguyên tử (chỉ thành công nếu remainingTrips >= 1)
+            const creditResult = await tx.user.updateMany({
+              where: { id: userId, remainingTrips: { gte: 1 } },
+              data: { remainingTrips: { decrement: 1 } },
+            });
+            if (creditResult.count === 0) {
+              throw new BadRequestException('Không đủ lượt tạo trip. Vui lòng nâng gói.');
+            }
+
+            // 5. Tính startDate & endDate
+            let startDate: Date | null = null;
+            let endDate: Date | null = null;
+            if (dto.startDate) {
+              startDate = new Date(dto.startDate);
+              endDate = new Date(startDate);
+              endDate.setDate(endDate.getDate() + (dto.numberOfDays ?? 3) - 1);
+            }
+
+            // 6. Tạo Trip GENERATING
+            return tx.trip.create({
+              data: {
+                userId,
+                title: `Chuyến đi ${dto.destination ?? 'mới'}`,
+                status: 'GENERATING',
+                numberOfPeople: dto.numberOfPeople ?? null,
+                estimatedBudget: dto.budget ?? null,
+                startDate,
+                endDate,
+                returnDepartureTime: dto.returnDepartureTime ?? null,
+                description: JSON.stringify({
+                  travelCompanion: dto.travelCompanion,
+                  transportations: dto.transportations,
+                  interests: dto.interests,
+                  arrivalTime: dto.arrivalTime,
+                  returnDepartureTime: dto.returnDepartureTime,
+                }),
+              },
+            });
+          },
+          {
+            maxWait: 2000, // Chờ lấy connection tối đa 2s
+            timeout: 5000, // Toàn bộ transaction không vượt quá 5s
+          },
+        );
+
+        // Transaction hoàn tất thành công -> thoát loop
+        break;
+      } catch (err: any) {
+        if (err?.message === 'LOCK_CONTENTION') {
+          if (attempt < MAX_ADMISSION_ATTEMPTS) {
+            // Chờ 30-60ms với jitter ngẫu nhiên rồi thử lại
+            await new Promise((res) => setTimeout(res, 30 * attempt + Math.random() * 20));
+            continue;
+          }
+          throw new HttpException(
+            {
+              statusCode: HttpStatus.TOO_MANY_REQUESTS,
+              code: 'AI_ADMISSION_BUSY',
+              message: 'Hệ thống AI đang tiếp nhận nhiều yêu cầu. Vui lòng bấm thử lại sau vài giây!',
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+        // Các lỗi nghiệp vụ (ConflictException, BadRequestException, SYSTEM_AI_BUSY) quăng thẳng
+        throw err;
+      }
     }
 
-    // 1. Trừ credit
-    const hasCredit = await this.aiTripPlannerService.holdCredit(userId, 'GENERATE_TRIP');
-    if (!hasCredit) {
-      throw new BadRequestException('Không đủ lượt tạo trip. Vui lòng nâng gói.');
-    }
-
-    // 2. Tính startDate & endDate
-    let startDate: Date | null = null;
-    let endDate: Date | null = null;
-    if (dto.startDate) {
-      startDate = new Date(dto.startDate);
-      endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + (dto.numberOfDays ?? 3) - 1);
-    }
-
-    // 3. Tạo Trip GENERATING
-    const trip = await this.prisma.trip.create({
-      data: {
-        userId,
-        title: `Chuyến đi ${dto.destination ?? 'mới'}`,
-        status: 'GENERATING',
-        numberOfPeople: dto.numberOfPeople ?? null,
-        estimatedBudget: dto.budget ?? null,
-        startDate,
-        endDate,
-        returnDepartureTime: dto.returnDepartureTime ?? null,
-        description: JSON.stringify({
-          travelCompanion: dto.travelCompanion,
-          transportations: dto.transportations,
-          interests: dto.interests,
-          arrivalTime: dto.arrivalTime,
-          returnDepartureTime: dto.returnDepartureTime,
-        }),
-      },
-    });
-
-    // 4. Fire-and-forget: Gọi AI sinh lịch trình (Prompt B)
+    // 7. Fire-and-forget: Gọi AI sinh lịch trình (Prompt B)
     this.aiTripPlannerService
       .generateTripItinerary(trip.id, dto)
       .then(() => logger.log(`Trip #${trip.id} → DRAFT (AI pipeline)`))
@@ -365,8 +441,8 @@ export class AiTripsController {
     const userId = user.id;
     const trip = await this.verifyTripMembership(tripId, userId);
 
-    if ((trip as any).status !== 'PLANNING') {
-      throw new BadRequestException('Chỉ góp ý được khi trip ở trạng thái PLANNING');
+    if ((trip as any).status !== 'PLANNING' && (trip as any).status !== 'DRAFT') {
+      throw new BadRequestException('Chỉ góp ý được khi trip ở trạng thái DRAFT hoặc PLANNING');
     }
 
     // Mutual exclusion: không được vừa có tripPlaceId vừa có placeCacheId
@@ -459,6 +535,33 @@ export class AiTripsController {
     }
 
     return this.prisma.tripSuggestion.delete({ where: { id } });
+  }
+
+  /** Author chỉnh sửa nội dung góp ý (chỉ khi còn PENDING). */
+  @Patch(':tripId/suggestions/:id')
+  async updateSuggestion(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('tripId', ParseIntPipe) tripId: number,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateTripSuggestionDto,
+  ) {
+    const userId = user.id;
+
+    const suggestion = await this.prisma.tripSuggestion.findUniqueOrThrow({ where: { id } });
+    if (suggestion.tripId !== tripId) {
+      throw new NotFoundException('Không tìm thấy góp ý trong chuyến đi này');
+    }
+    if (suggestion.userId !== userId) {
+      throw new ForbiddenException('Chỉ được sửa góp ý của chính mình');
+    }
+    if (suggestion.status !== 'PENDING') {
+      throw new BadRequestException('Chỉ chỉnh sửa được góp ý chưa xử lý (PENDING)');
+    }
+
+    return this.prisma.tripSuggestion.update({
+      where: { id },
+      data: { content: dto.content },
+    });
   }
 
   /** Owner đánh dấu góp ý đã xử lý (APPLIED / DISMISSED). */

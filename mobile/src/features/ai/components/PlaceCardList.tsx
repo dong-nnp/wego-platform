@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { PlaceCard, type PlaceCardItem } from './PlaceCard';
@@ -16,12 +17,15 @@ export const PlaceCardList: React.FC<PlaceCardListProps> = ({
   onToggleSelectPlace,
   onPressPlaceDetail,
 }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   if (!places || places.length === 0) return null;
 
   return (
     <View style={styles.container}>
       <View style={styles.headerRow}>
-        <Ionicons name="location-outline" size={15} color="#0060A9" />
+        <Ionicons name="location-outline" size={15} color={themeColor('#0060A9')} />
         <Text style={styles.headerTitle}>Địa điểm gợi ý ({places.length})</Text>
       </View>
 
@@ -56,7 +60,7 @@ export const PlaceCardList: React.FC<PlaceCardListProps> = ({
 
 export default PlaceCardList;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     marginTop: 8,
     marginBottom: 6,

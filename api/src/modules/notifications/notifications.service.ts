@@ -7,6 +7,7 @@ import {
   MarkAllNotificationsReadResponseDto,
   MarkNotificationReadResponseDto,
   NotificationListResponseDto,
+  UnreadCountResponseDto,
 } from './dto/notification-response.dto';
 
 const notificationSelect = Prisma.validator<Prisma.NotificationSelect>()({
@@ -89,4 +90,13 @@ export class NotificationsService {
 
     return { updatedCount: result.count };
   }
+
+  async getUnreadCount(userId: number): Promise<UnreadCountResponseDto> {
+    const unreadCount = await this.prisma.notification.count({
+      where: { userId, isRead: false },
+    });
+
+    return { unreadCount };
+  }
 }
+

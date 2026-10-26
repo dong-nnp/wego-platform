@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +28,9 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
   onToggleSelect,
   onPressDetail,
 }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   // Chỉ dùng rating từ WEGO reviews
   const hasWegoReviews =
     typeof place.wegoReviewCount === 'number' &&
@@ -60,7 +64,7 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
             <Ionicons
               name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
               size={22}
-              color={isSelected ? '#16A34A' : '#FFFFFF'}
+              color={themeColor(isSelected ? '#16A34A' : '#FFFFFF')}
             />
           </Pressable>
         )}
@@ -76,7 +80,7 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
         <View style={styles.ratingRow}>
           {hasWegoReviews ? (
             <View style={styles.wegoRatingBadge}>
-              <Ionicons name="star" size={13} color="#F59E0B" />
+              <Ionicons name="star" size={13} color={themeColor('#F59E0B')} />
               <Text style={styles.wegoRatingText}>{place.wegoRating!.toFixed(1)}</Text>
               <Text style={styles.reviewCountText}>({place.wegoReviewCount})</Text>
             </View>
@@ -89,7 +93,7 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
 
         {/* Địa chỉ ngắn gọn */}
         <View style={styles.addressRow}>
-          <Ionicons name="location-sharp" size={12} color="#94A3B8" />
+          <Ionicons name="location-sharp" size={12} color={themeColor('#94A3B8')} />
           <Text style={styles.addressText} numberOfLines={1}>
             {addressClean}
           </Text>
@@ -99,7 +103,7 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
         {onPressDetail && (
           <Pressable style={styles.detailBtn} onPress={() => onPressDetail(place)}>
             <Text style={styles.detailBtnText}>Xem chi tiết</Text>
-            <Ionicons name="chevron-forward" size={14} color="#0060A9" />
+            <Ionicons name="chevron-forward" size={14} color={themeColor('#0060A9')} />
           </Pressable>
         )}
       </View>
@@ -109,7 +113,7 @@ export const PlaceCard: React.FC<PlaceCardProps> = ({
 
 export default PlaceCard;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   cardContainer: {
     width: 200,
     backgroundColor: '#FFFFFF',

@@ -20,3 +20,11 @@ export class UpdateSuggestionStatusDto {
   @IsIn(['APPLIED', 'DISMISSED'])
   status: 'APPLIED' | 'DISMISSED';
 }
+
+export class UpdateTripSuggestionDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  content: string; // nội dung góp ý mới
+}
+

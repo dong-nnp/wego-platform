@@ -42,6 +42,7 @@ function UserStatusChart() {
   const { data, error, loading, refetch } = useAdminQuery(
     'dashboard:users-chart',
     getDashboardUserCounts,
+    { refreshOnMount: true },
   );
   const total = data?.reduce((sum, item) => sum + item.count, 0) ?? 0;
   const gradient = data
@@ -64,7 +65,7 @@ function UserStatusChart() {
           </TextLink>
         }
       />
-      {loading && <LoadingState label="Đang tải thống kê người dùng…" />}
+      {loading && <LoadingState variant="chart" label="Đang tải thống kê người dùng…" />}
       {!data && error && <ErrorState message={adminErrorMessage(error)} onRetry={refetch} />}
       {data && total === 0 && (
         <EmptyState
@@ -118,6 +119,7 @@ function PaymentStatusChart() {
   const { data, error, loading, refetch } = useAdminQuery(
     'dashboard:payments-chart',
     getDashboardPaymentCounts,
+    { refreshOnMount: true },
   );
   const total = data?.reduce((sum, item) => sum + item.count, 0) ?? 0;
   const max = Math.max(1, ...(data?.map((item) => item.count) ?? []));
@@ -133,7 +135,7 @@ function PaymentStatusChart() {
           </TextLink>
         }
       />
-      {loading && <LoadingState label="Đang tải thống kê thanh toán…" />}
+      {loading && <LoadingState variant="chart" label="Đang tải thống kê thanh toán…" />}
       {!data && error && <ErrorState message={adminErrorMessage(error)} onRetry={refetch} />}
       {data && total === 0 && (
         <EmptyState

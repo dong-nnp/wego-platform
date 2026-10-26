@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,6 +17,9 @@ const RATING_LABELS: Record<number, string> = {
 };
 
 export const PostRatingPicker: React.FC<PostRatingPickerProps> = ({ value, onChange }) => {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const handlePressStar = (star: number) => {
     if (value === star) {
       onChange(null); // Bấm lại vào sao đang chọn để hủy
@@ -46,7 +50,7 @@ export const PostRatingPicker: React.FC<PostRatingPickerProps> = ({ value, onCha
               <Ionicons
                 name={isSelected ? 'star' : 'star-outline'}
                 size={28}
-                color={isSelected ? '#F59E0B' : '#CBD5E1'}
+                color={themeColor(isSelected ? '#F59E0B' : '#CBD5E1')}
               />
             </Pressable>
           );
@@ -65,7 +69,7 @@ export const PostRatingPicker: React.FC<PostRatingPickerProps> = ({ value, onCha
   );
 };
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     marginVertical: 10,
     padding: 12,

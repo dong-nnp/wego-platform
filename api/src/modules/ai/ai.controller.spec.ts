@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  ConflictException,
+  HttpException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AiTripsController } from './ai.controller';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -21,6 +26,9 @@ describe('AiTripsController - Credit & Ownership Guard', () => {
       trip: {
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
+        findFirst: jest.fn(),
+        count: jest.fn(),
+        create: jest.fn(),
         update: jest.fn(),
         updateMany: jest.fn(),
       },
@@ -40,6 +48,7 @@ describe('AiTripsController - Credit & Ownership Guard', () => {
         findMany: jest.fn(),
         update: jest.fn(),
       },
+      $queryRaw: jest.fn().mockResolvedValue([{ acquired: true }]),
       $transaction: jest.fn((callback) => callback(prisma)),
     };
 
@@ -47,7 +56,10 @@ describe('AiTripsController - Credit & Ownership Guard', () => {
       controllers: [AiTripsController],
       providers: [
         { provide: PrismaService, useValue: prisma },
-        { provide: AiTripPlannerService, useValue: {} },
+        {
+          provide: AiTripPlannerService,
+          useValue: { generateTripItinerary: jest.fn().mockResolvedValue(undefined) },
+        },
         { provide: AiConversationService, useValue: { undoLatestTripEditMessage: jest.fn() } },
       ],
     }).compile();
@@ -173,6 +185,57 @@ describe('AiTripsController - Credit & Ownership Guard', () => {
           targetOrderIndex: 2,
         }),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('generateTrip', () => {
+    const dto = {
+      destination: 'Đà Lạt',
+      numberOfDays: 3,
+      startDate: '2026-11-01',
+    } as any;
+
+    it('should throw ConflictException if user already has an active GENERATING trip within 60s', async () => {
+      prisma.trip.findFirst.mockResolvedValue({ id: 99, status: 'GENERATING' });
+
+      await expect(controller.generateTrip(mockUser, dto)).rejects.toThrow(ConflictException);
+    });
+
+    it('should throw HttpException 429 SYSTEM_AI_BUSY when global active jobs reach limit', async () => {
+      prisma.trip.findFirst.mockResolvedValue(null);
+      prisma.trip.count.mockResolvedValue(10); // MAX_GLOBAL_CONCURRENT_AI_TRIPS reached
+
+      await expect(controller.generateTrip(mockUser, dto)).rejects.toThrow(HttpException);
+    });
+
+    it('should throw BadRequestException if user has insufficient credits', async () => {
+      prisma.trip.findFirst.mockResolvedValue(null);
+      prisma.trip.count.mockResolvedValue(2);
+      prisma.user.updateMany.mockResolvedValue({ count: 0 }); // no credit
+
+      await expect(controller.generateTrip(mockUser, dto)).rejects.toThrow(BadRequestException);
+    });
+
+    it('should deduct 1 credit atomically and create trip in GENERATING status', async () => {
+      prisma.trip.findFirst.mockResolvedValue(null);
+      prisma.trip.count.mockResolvedValue(2);
+      prisma.user.updateMany.mockResolvedValue({ count: 1 }); // credit deducted
+      prisma.trip.create.mockResolvedValue({ id: 101, status: 'GENERATING' });
+
+      const result = await controller.generateTrip(mockUser, dto);
+
+      expect(result).toEqual({ tripId: 101, status: 'GENERATING' });
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: mockUser.id, remainingTrips: { gte: 1 } },
+        data: { remainingTrips: { decrement: 1 } },
+      });
+      expect(prisma.trip.create).toHaveBeenCalled();
+    });
+
+    it('should throw HttpException 429 AI_ADMISSION_BUSY if advisory lock cannot be acquired after retries', async () => {
+      prisma.$queryRaw.mockResolvedValue([{ acquired: false }]);
+
+      await expect(controller.generateTrip(mockUser, dto)).rejects.toThrow(HttpException);
     });
   });
 });

@@ -45,36 +45,19 @@ export function sanitizeMediaFileInput(
 async function buildFormData(file: ImageFileInput): Promise<FormData> {
   const formData = new FormData();
 
-  try {
-    // Với React Native mới (RN 0.76+ / RN 0.85+ / Expo SDK) và Web:
-    // fetch local URI chuyển thành Blob/File để tuân thủ chuẩn WinterCG FormData,
-    // khắc phục lỗi "Unsupported FormDataPart implementation" trên Android.
-    const res = await fetch(file.uri);
-    const blob = await res.blob();
-
-    if (typeof File !== 'undefined') {
-      try {
-        const fileObj = new File([blob], file.name, {
-          type: file.type || blob.type || 'image/jpeg',
-        });
-        formData.append('file', fileObj);
-        return formData;
-      } catch {
-        // Fallback dùng blob nếu File constructor không hỗ trợ
-      }
-    }
-
-    formData.append('file', blob, file.name);
-    return formData;
-  } catch {
-    // Fallback cho môi trường React Native legacy cũ nếu fetch blob không hỗ trợ
-    formData.append('file', {
-      uri: file.uri,
-      name: file.name,
-      type: file.type || 'image/jpeg',
-    } as any);
+  if (Platform.OS !== 'web') {
+    // SDK 57 fetch serializes Blob/File bytes; a plain { uri, name, type }
+    // object throws "Unsupported FormDataPart implementation" before sending.
+    const { File } = await import('expo-file-system');
+    formData.append('file', new File(file.uri));
     return formData;
   }
+
+  const response = await fetch(file.uri);
+  if (!response.ok) throw new Error('Không thể đọc ảnh đã chọn.');
+  const blob = await response.blob();
+  formData.append('file', blob, file.name);
+  return formData;
 }
 
 export const uploadApi = {
@@ -84,10 +67,14 @@ export const uploadApi = {
   ): Promise<UploadImageResponse> {
     const formData = await buildFormData(file);
 
-    return apiFetch<UploadImageResponse>(`/api/v1/upload?purpose=${purpose}`, {
-      method: 'POST',
-      body: formData,
-    });
+    return apiFetch<UploadImageResponse>(
+      `/api/v1/upload?purpose=${purpose}`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+      { timeoutMs: 120_000 },
+    );
   },
 
   async uploadMedia(
@@ -106,9 +93,13 @@ export const uploadApi = {
       publicId?: string;
       mediaType?: 'IMAGE' | 'VIDEO';
       thumbnailUrl?: string;
-    }>(`/api/v1/upload/media?purpose=${purpose}`, {
-      method: 'POST',
-      body: formData,
-    });
+    }>(
+      `/api/v1/upload/media?purpose=${purpose}`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+      { timeoutMs: 120_000 },
+    );
   },
 };

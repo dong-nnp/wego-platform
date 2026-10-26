@@ -1,7 +1,8 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -15,11 +16,12 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WegoLogo } from '@/components/WegoLogo';
+import { MainTopBar } from '@/components/MainTopBar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
-import { UserAvatar } from '@/components/UserAvatar';
-import { NotificationBell } from '@/components/NotificationBell';
 import { placesApi } from '@/features/places/api/places.api';
+import { getHomeRecommendations } from '@/features/places/api/home-recommendations';
+import { useAuth } from '@/lib/auth-store';
+import { useResponsiveLayout } from '@/lib/responsive-layout';
 import { SmartImage } from '@/components/SmartImage';
 import type { DiscoveryPlaceItem, ExperienceActivityItem } from '@/lib/types/api.types';
 import {
@@ -36,9 +38,17 @@ import {
 } from '@/components/ui/SkeletonPlaceholder';
 
 export default function HomeScreen() {
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+  const layout = useResponsiveLayout();
+  const { user } = useAuth();
+  const userId = user?.id;
+
   const [discoveryPlaces, setDiscoveryPlaces] = useState<DiscoveryPlaceItem[]>([]);
-  const [isDiscoveryStale, setIsDiscoveryStale] = useState(false);
   const [activeCategory, setActiveCategory] = useState('all');
+  const activeCategoryRef = useRef('all');
+  const discoveryRequestRef = useRef(0);
+  const [loadingDiscovery, setLoadingDiscovery] = useState(true);
 
   // Trải nghiệm địa phương ("Ăn gì, chơi đâu?")
   const [experiences, setExperiences] = useState<ExperienceActivityItem[]>([]);
@@ -58,47 +68,90 @@ export default function HomeScreen() {
   );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+  const [discoveryFailed, setDiscoveryFailed] = useState(false);
+  const [experiencesFailed, setExperiencesFailed] = useState(false);
+  const fetchingRef = useRef(false);
+  const fetchReqSeqRef = useRef(0);
+  const lastFetchTimeRef = useRef(0);
+  const lastFetchUserRef = useRef<number | undefined>(undefined);
+  const error = [
+    discoveryFailed ? 'điểm đến' : '',
+    experiencesFailed ? 'trải nghiệm địa phương' : '',
+  ]
+    .filter(Boolean)
+    .join(' và ');
 
-  const fetchData = useCallback(async () => {
-    setError('');
-    try {
-      const [discoveryRes, expRes] = await Promise.all([
-        placesApi
-          .getDiscoveryPlaces({ limit: 20 })
-          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
-        placesApi
-          .getExperiences({ limit: 30 })
-          .catch(() => ({ data: [], isStale: false, updatedAt: null, expiresAt: null })),
-      ]);
+  const fetchDiscovery = useCallback(
+    async (category: string) => {
+      const requestId = ++discoveryRequestRef.current;
+      setLoadingDiscovery(true);
+      setDiscoveryFailed(false);
+      try {
+        const response = await getHomeRecommendations(Boolean(userId), category);
+        if (requestId !== discoveryRequestRef.current) return false;
+        setDiscoveryPlaces(response.data);
+        return true;
+      } catch {
+        if (requestId === discoveryRequestRef.current) setDiscoveryFailed(true);
+        return false;
+      } finally {
+        if (requestId === discoveryRequestRef.current) setLoadingDiscovery(false);
+      }
+    },
+    [userId],
+  );
 
-      setDiscoveryPlaces(discoveryRes?.data || []);
-      setIsDiscoveryStale(discoveryRes?.isStale || false);
+  const fetchData = useCallback(
+    async (isForceRefresh = false) => {
+      if (fetchingRef.current && !isForceRefresh) return;
+      fetchingRef.current = true;
+      const seq = ++fetchReqSeqRef.current;
+      setRefreshing(true);
+      try {
+        const [discoveryRes, expRes] = await Promise.allSettled([
+          fetchDiscovery(activeCategoryRef.current),
+          placesApi.getExperiences({ limit: 100 }),
+        ]);
 
-      setExperiences(expRes?.data || []);
-      setIsExperiencesStale(expRes?.isStale || false);
-    } catch {
-      setError('Không thể tải một số dữ liệu trang chủ. Hãy thử kéo xuống để làm mới.');
-    } finally {
-      setLoadingExp(false);
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+        if (seq !== fetchReqSeqRef.current) return;
+        setExperiencesFailed(expRes.status === 'rejected');
+        if (expRes.status === 'fulfilled') {
+          setExperiences(expRes.value.data || []);
+          setIsExperiencesStale(expRes.value.isStale || false);
+        }
+        if (
+          discoveryRes.status === 'fulfilled' &&
+          discoveryRes.value &&
+          expRes.status === 'fulfilled'
+        ) {
+          lastFetchTimeRef.current = Date.now();
+          lastFetchUserRef.current = userId;
+        } else {
+          lastFetchTimeRef.current = 0;
+        }
+      } finally {
+        if (seq === fetchReqSeqRef.current) {
+          fetchingRef.current = false;
+          setRefreshing(false);
+          setLoadingExp(false);
+          setLoading(false);
+        }
+      }
+    },
+    [fetchDiscovery, userId],
+  );
 
   useFocusEffect(
     useCallback(() => {
-      fetchData();
-    }, [fetchData]),
+      const isFresh = Date.now() - lastFetchTimeRef.current < 15_000;
+      const userChanged = lastFetchUserRef.current !== userId;
+      if (!userChanged && lastFetchTimeRef.current > 0 && isFresh) return;
+      void fetchData(userChanged);
+    }, [fetchData, userId]),
   );
 
   const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await fetchData();
-    setRefreshing(false);
+    await fetchData(true);
   }, [fetchData]);
 
   const handleDiscoveryPress = (place: DiscoveryPlaceItem) => {
@@ -132,7 +185,6 @@ export default function HomeScreen() {
         expBadge: exp.badge || undefined,
         expReason: exp.reason || undefined,
         expPhotoUrl: exp.primaryPhoto?.url || undefined,
-        expSources: exp.sources ? JSON.stringify(exp.sources) : undefined,
       },
     });
   };
@@ -148,22 +200,105 @@ export default function HomeScreen() {
       ? discoveryPlaces
       : discoveryPlaces.filter((p) => p.category === activeCategory);
 
-  const filteredExperiences = experiences.filter((exp) => {
+  const cityTabExperiences = experiences.filter((exp) => {
     const matchCity =
       activeExpCity === 'all' || exp.city?.toLowerCase().includes(activeExpCity.toLowerCase());
     const isFood = ['food', 'drink', 'dessert'].includes(exp.category?.toLowerCase());
     const matchTab = activeExpTab === 'food' ? isFood : !isFood;
-    if (!matchCity || !matchTab) return false;
+    return matchCity && matchTab;
+  });
 
+  const filteredExperiences = cityTabExperiences.filter((exp) => {
     if (activeExpTab === 'play') {
       if (activeExpPlayCategory !== 'all') {
+        const cat = (exp.category || '').toLowerCase();
+        const title = (exp.activityTitle || '').toLowerCase();
+        const reason = (exp.reason || '').toLowerCase();
+        const badge = (exp.badge || '').toLowerCase();
+
         if (activeExpPlayCategory === 'workshop') {
+          return cat === 'workshop' || title.includes('workshop') || badge.includes('workshop');
+        }
+        if (activeExpPlayCategory === 'cooking') {
           return (
-            exp.category?.toLowerCase() === 'workshop' ||
-            exp.activityTitle?.toLowerCase().includes('workshop')
+            cat === 'cooking' ||
+            title.includes('nấu') ||
+            title.includes('làm bánh') ||
+            title.includes('pha chế') ||
+            title.includes('ẩm thực') ||
+            reason.includes('nấu') ||
+            reason.includes('làm bánh')
           );
         }
-        return exp.category?.toLowerCase() === activeExpPlayCategory.toLowerCase();
+        if (activeExpPlayCategory === 'craft') {
+          return (
+            cat === 'craft' ||
+            title.includes('gốm') ||
+            title.includes('nến') ||
+            title.includes('thủ công') ||
+            title.includes('len') ||
+            title.includes('da') ||
+            title.includes('móc khóa') ||
+            title.includes('handmade') ||
+            reason.includes('thủ công')
+          );
+        }
+        if (activeExpPlayCategory === 'art') {
+          return (
+            cat === 'art' ||
+            title.includes('vẽ') ||
+            title.includes('tranh') ||
+            title.includes('tô tượng') ||
+            title.includes('cổ phục') ||
+            title.includes('nghệ thuật') ||
+            reason.includes('vẽ') ||
+            reason.includes('tranh')
+          );
+        }
+        if (activeExpPlayCategory === 'sport') {
+          return (
+            cat === 'sport' ||
+            title.includes('bắn cung') ||
+            title.includes('bida') ||
+            title.includes('board game') ||
+            title.includes('leo núi') ||
+            title.includes('vận động') ||
+            title.includes('thể thao') ||
+            badge.includes('vận động') ||
+            badge.includes('thể thao')
+          );
+        }
+        if (activeExpPlayCategory === 'outdoor') {
+          return (
+            cat === 'outdoor' ||
+            title.includes('dã ngoại') ||
+            title.includes('picnic') ||
+            title.includes('dâu') ||
+            title.includes('cắm trại') ||
+            title.includes('ngoài trời') ||
+            title.includes('hái dâu') ||
+            title.includes('sông') ||
+            title.includes('biển') ||
+            title.includes('sup') ||
+            title.includes('đạp xe') ||
+            title.includes('rừng') ||
+            reason.includes('dã ngoại') ||
+            reason.includes('picnic') ||
+            reason.includes('cắm trại')
+          );
+        }
+        if (activeExpPlayCategory === 'photobooth') {
+          return (
+            cat === 'photobooth' ||
+            title.includes('photobooth') ||
+            title.includes('chụp ảnh') ||
+            title.includes('studio') ||
+            title.includes('film') ||
+            reason.includes('photobooth') ||
+            reason.includes('chụp ảnh')
+          );
+        }
+        return cat === activeExpPlayCategory.toLowerCase();
       }
     } else {
       if (activeExpFoodCategory !== 'all') {
@@ -173,26 +308,27 @@ export default function HomeScreen() {
         const cat = (exp.category || '').toLowerCase();
 
         if (activeExpFoodCategory === 'trending') {
-          // Món mới & Xu hướng: Chỉ chọn món thực sự có xu hướng/viral (Đang được quan tâm, Hot trend, Sốt, Mới nổi)
-          // Không dùng từ 'mới' chung chung để tránh bắt trúng các món ăn hằng ngày có badge 'Món mới đáng thử'
           return (
             badge.includes('quan tâm') ||
             badge.includes('trend') ||
             badge.includes('mới nổi') ||
             badge.includes('hot') ||
+            badge.includes('mới') ||
             reason.includes('trend') ||
             reason.includes('mới nổi') ||
             reason.includes('sốt') ||
             reason.includes('xếp hàng') ||
             reason.includes('hot') ||
-            reason.includes('“hot”')
+            reason.includes('“hot”') ||
+            reason.includes('bùng nổ') ||
+            reason.includes('thu hút')
           );
         }
 
         if (activeExpFoodCategory === 'specialty') {
-          // Đặc sản & Ăn vặt: Món đặc sản vùng miền, ăn vặt đường phố, cà phê/trà đặc sắc, tráng miệng
           return (
             badge.includes('đặc sản') ||
+            badge.includes('vặt') ||
             title.includes('đặc sản') ||
             reason.includes('đặc sản') ||
             cat === 'dessert' ||
@@ -202,21 +338,22 @@ export default function HomeScreen() {
             title.includes('chè') ||
             title.includes('bánh tráng') ||
             badge.includes('ăn vặt') ||
+            title.includes('kem') ||
+            reason.includes('kem') ||
             reason.includes('đà lạt') ||
             reason.includes('xứ quảng') ||
-            reason.includes('miền trung')
+            reason.includes('miền trung') ||
+            reason.includes('sài gòn') ||
+            reason.includes('hà nội') ||
+            reason.includes('cổ truyền') ||
+            reason.includes('truyền thống') ||
+            badge.includes('truyền thống')
           );
         }
 
         if (activeExpFoodCategory === 'daily') {
-          // Bữa ăn hằng ngày: Món chính ăn no (phở, bún, mì, cơm, lẩu... phục vụ bữa chính)
-          const isSnack =
-            cat === 'dessert' ||
-            cat === 'drink' ||
-            title.includes('chè') ||
-            title.includes('ăn vặt') ||
-            title.includes('bánh tráng');
-          return cat === 'food' && !isSnack;
+          const isSweetOrDrink = cat === 'dessert' || cat === 'drink';
+          return cat === 'food' && !isSweetOrDrink;
         }
 
         return true;
@@ -225,32 +362,16 @@ export default function HomeScreen() {
     return true;
   });
 
-  const displayedExperiences = showAllExp ? filteredExperiences : filteredExperiences.slice(0, 4);
+  // Tự động dùng fallback danh sách trải nghiệm của thành phố/tab nếu bộ lọc chi tiết không có kết quả
+  const activeExperiences =
+    filteredExperiences.length > 0 ? filteredExperiences : cityTabExperiences;
+
+  const displayedExperiences = showAllExp ? activeExperiences : activeExperiences.slice(0, 6);
 
   return (
     <SafeAreaView style={styles.safe}>
       {/* Top Header */}
-      <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityLabel="Trò chuyện AI"
-            accessibilityRole="button"
-            onPress={goToChat}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
-          </Pressable>
-          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
-          <Pressable
-            accessibilityLabel="Hồ sơ cá nhân"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile' as never)}
-          >
-            <UserAvatar size={34} style={styles.avatar} />
-          </Pressable>
-        </View>
-      </View>
+      <MainTopBar />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -263,7 +384,7 @@ export default function HomeScreen() {
             <Ionicons
               name="search-outline"
               size={18}
-              color="#94A3B8"
+              color={themeColor('#94A3B8')}
               style={{ marginRight: Spacing.xs }}
             />
             <Text style={styles.searchPlaceholder}>Bạn muốn đi đâu hôm nay?</Text>
@@ -276,14 +397,27 @@ export default function HomeScreen() {
               hitSlop={8}
               accessibilityLabel="Trợ lý AI WeGo"
             >
-              <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+              <Ionicons name="sparkles" size={16} color={themeColor('#FFFFFF')} />
             </Pressable>
           </Pressable>
         </View>
 
         {error ? (
           <View style={styles.errorBox}>
-            <Text style={styles.errorText}>{error}</Text>
+            <Text style={styles.errorText} accessibilityLiveRegion="polite">
+              Không thể cập nhật {error}. Vui lòng kiểm tra kết nối và thử lại.
+              {discoveryPlaces.length > 0 || experiences.length > 0
+                ? ' Dữ liệu đã tải vẫn được giữ lại.'
+                : ''}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onRefresh}
+              disabled={refreshing}
+              style={styles.retryButton}
+            >
+              <Text style={styles.retryText}>{refreshing ? 'Đang thử lại…' : 'Thử lại'}</Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -292,167 +426,179 @@ export default function HomeScreen() {
         ) : (
           <>
             {/* Điểm đến đang được quan tâm (Gộp AI Suggestions + Popular Places) */}
-            {discoveryPlaces.length > 0 && (
-              <View style={styles.section}>
-                <View style={styles.discoveryHeader}>
-                  <View>
-                    <View style={styles.subTitleRow}>
-                      <Text style={styles.discoverySubTitle}>XU HƯỚNG DU LỊCH</Text>
-                      {!isDiscoveryStale && (
-                        <View style={styles.staleBadge}>
-                          <Text style={styles.staleText}>Mới cập nhật</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={styles.sectionTitle}>Điểm đến đang được quan tâm</Text>
+            <View style={styles.section}>
+              <View style={styles.discoveryHeader}>
+                <View>
+                  <View style={styles.subTitleRow}>
+                    <Text style={styles.discoverySubTitle}>DÀNH RIÊNG CHO BẠN</Text>
                   </View>
+                  <Text style={styles.sectionTitle}>Địa điểm gợi ý</Text>
                 </View>
+              </View>
 
-                {/* Category Filter Pills */}
+              {/* Category Filter Pills */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryScroll}
+              >
+                {DISCOVERY_CATEGORIES.map((cat) => {
+                  const isActive = activeCategory === cat.id;
+                  return (
+                    <Pressable
+                      key={cat.id}
+                      onPress={() => {
+                        if (activeCategoryRef.current === cat.id) return;
+                        activeCategoryRef.current = cat.id;
+                        setActiveCategory(cat.id);
+                        void fetchDiscovery(cat.id);
+                      }}
+                      style={[styles.catChip, isActive && styles.catChipActive]}
+                    >
+                      <Ionicons
+                        name={cat.icon as any}
+                        size={14}
+                        color={themeColor(isActive ? Colors.white : Colors.textPrimary)}
+                        style={{ marginRight: 4 }}
+                      />
+                      <Text style={[styles.catText, isActive && styles.catTextActive]}>
+                        {cat.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              {/* Cards List */}
+              {loadingDiscovery && filteredPlaces.length === 0 ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.categoryScroll}
+                  style={styles.horizontalScroll}
                 >
-                  {DISCOVERY_CATEGORIES.map((cat) => {
-                    const isActive = activeCategory === cat.id;
-                    return (
-                      <Pressable
-                        key={cat.id}
-                        onPress={() => setActiveCategory(cat.id)}
-                        style={[styles.catChip, isActive && styles.catChipActive]}
-                      >
-                        <Ionicons
-                          name={cat.icon as any}
-                          size={14}
-                          color={isActive ? Colors.white : Colors.textPrimary}
-                          style={{ marginRight: 4 }}
-                        />
-                        <Text style={[styles.catText, isActive && styles.catTextActive]}>
-                          {cat.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                  {[1, 2, 3].map((k) => (
+                    <DiscoveryCardSkeleton key={k} />
+                  ))}
                 </ScrollView>
+              ) : filteredPlaces.length === 0 ? (
+                <View style={styles.emptyCategoryWrap}>
+                  <Text style={styles.emptyText}>
+                    {discoveryFailed
+                      ? 'Không thể tải điểm đến. Bấm Thử lại ở trên hoặc kéo xuống để tải lại.'
+                      : 'Chưa có điểm đến phù hợp trong danh mục này.'}
+                  </Text>
+                </View>
+              ) : (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.horizontalScroll}
+                >
+                  {filteredPlaces.map((item) => (
+                    <Pressable
+                      key={item.id}
+                      style={styles.discoveryCard}
+                      onPress={() => handleDiscoveryPress(item)}
+                    >
+                      <SmartImage
+                        source={item.primaryPhoto?.url ? { uri: item.primaryPhoto.url } : null}
+                        categoryInfo={{
+                          name: item.name,
+                          primaryType: item.category,
+                        }}
+                        style={styles.cardImage}
+                        resizeMode="cover"
+                        showIllustrationBadge={true}
+                        badgePosition="bottom-left"
+                      />
 
-                {/* Cards List */}
-                {loading && discoveryPlaces.length === 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.horizontalScroll}
-                  >
-                    {[1, 2, 3].map((k) => (
-                      <DiscoveryCardSkeleton key={k} />
-                    ))}
-                  </ScrollView>
-                ) : filteredPlaces.length === 0 ? (
-                  <View style={styles.emptyCategoryWrap}>
-                    <Text style={styles.emptyText}>
-                      Chưa có điểm đến phù hợp trong danh mục này.
-                    </Text>
-                  </View>
-                ) : (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.horizontalScroll}
-                  >
-                    {filteredPlaces.map((item) => (
-                      <Pressable
-                        key={item.id}
-                        style={styles.discoveryCard}
-                        onPress={() => handleDiscoveryPress(item)}
-                      >
-                        <SmartImage
-                          source={item.primaryPhoto?.url ? { uri: item.primaryPhoto.url } : null}
-                          categoryInfo={{
-                            name: item.name,
-                            primaryType: item.category,
-                          }}
-                          style={styles.cardImage}
-                          resizeMode="cover"
-                          showIllustrationBadge={true}
-                          badgePosition="bottom-left"
-                        />
+                      {/* Top Badges */}
+                      <View style={styles.cardTopRow}>
+                        <View style={styles.badgeWrap}>
+                          <Ionicons
+                            name="flame"
+                            size={11}
+                            color={themeColor('#EF4444')}
+                            style={{ marginRight: 2 }}
+                          />
+                          <Text style={styles.badgeText}>{item.badge}</Text>
+                        </View>
 
-                        {/* Top Badges */}
-                        <View style={styles.cardTopRow}>
-                          <View style={styles.badgeWrap}>
-                            <Ionicons
-                              name="flame"
-                              size={11}
-                              color="#EF4444"
-                              style={{ marginRight: 2 }}
-                            />
-                            <Text style={styles.badgeText}>{item.badge}</Text>
+                        <View style={styles.topRightActions}>
+                          <View style={styles.typeBadge}>
+                            <Text style={styles.typeBadgeText}>
+                              {item.placeType === 'REGION' ? 'Khu vực' : 'Địa điểm'}
+                            </Text>
                           </View>
+                          {item.sources && item.sources.length > 0 && (
+                            <Pressable
+                              accessibilityLabel="Xem nguồn xu hướng"
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                setSelectedEvidencePlace(item);
+                              }}
+                              style={styles.infoBtn}
+                            >
+                              <Ionicons
+                                name="information-circle"
+                                size={16}
+                                color={themeColor('#FFFFFF')}
+                              />
+                            </Pressable>
+                          )}
+                        </View>
+                      </View>
 
-                          <View style={styles.topRightActions}>
-                            <View style={styles.typeBadge}>
-                              <Text style={styles.typeBadgeText}>
-                                {item.placeType === 'REGION' ? 'Khu vực' : 'Địa điểm'}
-                              </Text>
-                            </View>
-                            {item.sources && item.sources.length > 0 && (
-                              <Pressable
-                                accessibilityLabel="Xem nguồn xu hướng"
-                                onPress={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedEvidencePlace(item);
-                                }}
-                                style={styles.infoBtn}
-                              >
-                                <Ionicons name="information-circle" size={16} color="#FFFFFF" />
-                              </Pressable>
+                      {/* Card Content */}
+                      <View style={styles.cardInfo}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                        <Text style={styles.cardAddress} numberOfLines={1}>
+                          <Ionicons
+                            name="location-outline"
+                            size={12}
+                            color={themeColor(Colors.textMuted)}
+                          />{' '}
+                          {item.formattedAddress}
+                        </Text>
+                        <Text style={styles.cardReason} numberOfLines={2}>
+                          {item.reason}
+                        </Text>
+
+                        {/* Footer with WEGO only rating */}
+                        <View style={styles.cardFooter}>
+                          <View style={styles.ratingRow}>
+                            {item.wegoRating ? (
+                              <>
+                                <Ionicons name="star" size={12} color={themeColor('#F59E0B')} />
+                                <Text style={styles.ratingValue}>{item.wegoRating}</Text>
+                                <Text style={styles.reviewCount}>
+                                  ({item.wegoReviewCount} đánh giá WEGO)
+                                </Text>
+                              </>
+                            ) : (
+                              <Text style={styles.noReviewText}>Chưa có đánh giá WEGO</Text>
                             )}
                           </View>
-                        </View>
 
-                        {/* Card Content */}
-                        <View style={styles.cardInfo}>
-                          <Text style={styles.cardTitle} numberOfLines={1}>
-                            {item.name}
-                          </Text>
-                          <Text style={styles.cardAddress} numberOfLines={1}>
-                            <Ionicons name="location-outline" size={12} color={Colors.textMuted} />{' '}
-                            {item.formattedAddress}
-                          </Text>
-                          <Text style={styles.cardReason} numberOfLines={2}>
-                            {item.reason}
-                          </Text>
-
-                          {/* Footer with WEGO only rating */}
-                          <View style={styles.cardFooter}>
-                            <View style={styles.ratingRow}>
-                              {item.wegoRating ? (
-                                <>
-                                  <Ionicons name="star" size={12} color="#F59E0B" />
-                                  <Text style={styles.ratingValue}>{item.wegoRating}</Text>
-                                  <Text style={styles.reviewCount}>
-                                    ({item.wegoReviewCount} đánh giá WEGO)
-                                  </Text>
-                                </>
-                              ) : (
-                                <Text style={styles.noReviewText}>Chưa có đánh giá WEGO</Text>
-                              )}
-                            </View>
-
-                            <View style={styles.actionBtn}>
-                              <Text style={styles.actionBtnText}>
-                                {item.placeType === 'REGION' ? 'Khám phá' : 'Chi tiết'}
-                              </Text>
-                              <Ionicons name="chevron-forward" size={12} color={Colors.blue600} />
-                            </View>
+                          <View style={styles.actionBtn}>
+                            <Text style={styles.actionBtnText}>
+                              {item.placeType === 'REGION' ? 'Khám phá' : 'Chi tiết'}
+                            </Text>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={12}
+                              color={themeColor(Colors.blue600)}
+                            />
                           </View>
                         </View>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                )}
-              </View>
-            )}
+                      </View>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              )}
+            </View>
 
             {/* Mục "Ăn gì, chơi đâu?" - Local Experiences & Workshops (Danh sách dọc, thẻ ngang) */}
             <View style={styles.section}>
@@ -487,7 +633,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name="location-sharp"
                         size={12}
-                        color={isActive ? Colors.white : Colors.blue600}
+                        color={themeColor(isActive ? Colors.white : Colors.blue600)}
                         style={{ marginRight: 3 }}
                       />
                       <Text style={[styles.cityChipText, isActive && styles.cityChipTextActive]}>
@@ -511,7 +657,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name={tab.id === 'food' ? 'restaurant' : 'sparkles'}
                         size={14}
-                        color={isActive ? Colors.blue600 : Colors.textMuted}
+                        color={themeColor(isActive ? Colors.blue600 : Colors.textMuted)}
                         style={{ marginRight: 6 }}
                       />
                       <Text style={[styles.expTabText, isActive && styles.expTabTextActive]}>
@@ -547,7 +693,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name={cat.icon as any}
                         size={13}
-                        color={isActive ? Colors.white : Colors.textPrimary}
+                        color={themeColor(isActive ? Colors.white : Colors.textPrimary)}
                         style={{ marginRight: 4 }}
                       />
                       <Text style={[styles.catText, isActive && styles.catTextActive]}>
@@ -565,11 +711,12 @@ export default function HomeScreen() {
                     <ExperienceCardSkeleton key={k} />
                   ))}
                 </View>
-              ) : filteredExperiences.length === 0 ? (
+              ) : activeExperiences.length === 0 ? (
                 <View style={styles.emptyCategoryWrap}>
                   <Text style={styles.emptyText}>
-                    Chưa có {activeExpTab === 'food' ? 'món ngon' : 'hoạt động trải nghiệm'} phù hợp
-                    tại khu vực này.
+                    {experiencesFailed && experiences.length === 0
+                      ? 'Không thể tải trải nghiệm địa phương. Bấm Thử lại ở trên hoặc kéo xuống để tải lại.'
+                      : `Chưa có ${activeExpTab === 'food' ? 'món ngon' : 'hoạt động trải nghiệm'} phù hợp tại khu vực này.`}
                   </Text>
                 </View>
               ) : (
@@ -608,7 +755,7 @@ export default function HomeScreen() {
                                 <Ionicons
                                   name="flame"
                                   size={9}
-                                  color="#FFFFFF"
+                                  color={themeColor('#FFFFFF')}
                                   style={{ marginRight: 2 }}
                                 />
                               )}
@@ -638,7 +785,7 @@ export default function HomeScreen() {
                                 <Ionicons
                                   name="information-circle-outline"
                                   size={17}
-                                  color="#94A3B8"
+                                  color={themeColor('#94A3B8')}
                                 />
                               </Pressable>
                             )}
@@ -649,10 +796,13 @@ export default function HomeScreen() {
                             <Ionicons
                               name={isFoodItem ? 'storefront-outline' : 'business-outline'}
                               size={12}
-                              color={isFoodItem ? '#EA580C' : Colors.blue600}
+                              color={themeColor(isFoodItem ? '#EA580C' : Colors.blue600)}
                             />
                             <Text
-                              style={[styles.expItemVenue, isFoodItem && { color: '#EA580C' }]}
+                              style={[
+                                styles.expItemVenue,
+                                isFoodItem && { color: themeColor('#EA580C') },
+                              ]}
                               numberOfLines={1}
                             >
                               {exp.venueName}
@@ -685,7 +835,7 @@ export default function HomeScreen() {
                               <Ionicons
                                 name="location-outline"
                                 size={11}
-                                color={Colors.textMuted}
+                                color={themeColor(Colors.textMuted)}
                               />
                               <Text style={styles.expItemMetaText} numberOfLines={1}>
                                 {exp.district || exp.city}
@@ -694,8 +844,14 @@ export default function HomeScreen() {
 
                             {exp.duration ? (
                               <View style={styles.expMetaItem}>
-                                <Ionicons name="time-outline" size={11} color="#4338CA" />
-                                <Text style={[styles.expItemMetaText, { color: '#4338CA' }]}>
+                                <Ionicons
+                                  name="time-outline"
+                                  size={11}
+                                  color={themeColor('#4338CA')}
+                                />
+                                <Text
+                                  style={[styles.expItemMetaText, { color: themeColor('#4338CA') }]}
+                                >
                                   {exp.duration}
                                 </Text>
                               </View>
@@ -729,7 +885,7 @@ export default function HomeScreen() {
                   })}
 
                   {/* Nút Xem tất cả / Thu gọn */}
-                  {filteredExperiences.length > 4 && (
+                  {activeExperiences.length > 6 && (
                     <Pressable
                       style={styles.seeMoreExpBtn}
                       onPress={() => setShowAllExp(!showAllExp)}
@@ -737,12 +893,12 @@ export default function HomeScreen() {
                       <Text style={styles.seeMoreExpText}>
                         {showAllExp
                           ? 'Thu gọn bớt'
-                          : `Xem tất cả ${filteredExperiences.length} ${activeExpTab === 'food' ? 'món ngon' : 'trải nghiệm'}`}
+                          : `Xem tất cả ${activeExperiences.length} ${activeExpTab === 'food' ? 'món ngon' : 'trải nghiệm'}`}
                       </Text>
                       <Ionicons
                         name={showAllExp ? 'chevron-up' : 'chevron-down'}
                         size={14}
-                        color={Colors.textPrimary}
+                        color={themeColor(Colors.textPrimary)}
                       />
                     </Pressable>
                   )}
@@ -773,7 +929,7 @@ export default function HomeScreen() {
                 onPress={() => setSelectedEvidencePlace(null)}
                 style={styles.modalCloseBtn}
               >
-                <Ionicons name="close" size={20} color={Colors.textPrimary} />
+                <Ionicons name="close" size={20} color={themeColor(Colors.textPrimary)} />
               </Pressable>
             </View>
 
@@ -808,7 +964,7 @@ export default function HomeScreen() {
                     </Text>
                     <View style={styles.sourceLinkWrap}>
                       <Text style={styles.sourceLinkText}>Xem nguồn</Text>
-                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
+                      <Ionicons name="open-outline" size={12} color={themeColor(Colors.blue600)} />
                     </View>
                   </View>
                 </Pressable>
@@ -829,85 +985,77 @@ export default function HomeScreen() {
         transparent
         onRequestClose={() => setSelectedEvidenceExp(null)}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.modalSubTitle}>XÁC MINH TRẢI NGHIỆM THỰC TẾ</Text>
-                <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
-              </View>
-              <Pressable onPress={() => setSelectedEvidenceExp(null)} style={styles.modalCloseBtn}>
-                <Ionicons name="close" size={20} color={Colors.textPrimary} />
-              </Pressable>
-            </View>
-
-            <View style={styles.modalVenueBadgeWrap}>
-              <Ionicons name="business" size={13} color={Colors.blue600} />
-              <Text style={styles.modalVenueText}>{selectedEvidenceExp?.venueName}</Text>
-              <Text style={styles.modalVenueCity}>• {selectedEvidenceExp?.city}</Text>
-            </View>
-
-            <Text style={styles.modalReason}>{selectedEvidenceExp?.reason}</Text>
-
-            <Text style={styles.sourcesHeader}>
-              Nguồn bài viết/thông báo chứng minh cơ sở có hoạt động này:
-            </Text>
-
-            <ScrollView style={styles.sourcesList} showsVerticalScrollIndicator={false}>
-              {selectedEvidenceExp?.sources?.map((src, idx) => (
+        <View
+          style={[
+            styles.modalBackdrop,
+            {
+              paddingLeft: layout.insets.left + layout.gutter,
+              paddingRight: layout.insets.right + layout.gutter,
+              paddingTop: layout.insets.top + 12,
+              paddingBottom: layout.insets.bottom + 12,
+            },
+          ]}
+        >
+          <View
+            testID="experience-dialog"
+            style={[
+              styles.modalContent,
+              {
+                width: layout.modalWidth,
+                maxHeight: layout.modalMaxHeight,
+                padding: 0,
+                overflow: 'hidden',
+              },
+            ]}
+          >
+            <ScrollView
+              style={{ flexGrow: 0, flexShrink: 1, width: '100%' }}
+              contentContainerStyle={{ padding: layout.modalPadding }}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={styles.modalHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.modalSubTitle}>XÁC MINH TRẢI NGHIỆM THỰC TẾ</Text>
+                  <Text style={styles.modalTitle}>{selectedEvidenceExp?.activityTitle}</Text>
+                </View>
                 <Pressable
-                  key={idx}
-                  onPress={() => {
-                    if (src.url) Linking.openURL(src.url).catch(() => {});
-                  }}
-                  style={styles.sourceItem}
+                  onPress={() => setSelectedEvidenceExp(null)}
+                  style={styles.modalCloseBtn}
                 >
-                  <View style={styles.sourceItemTop}>
-                    <Text style={styles.sourceTitle} numberOfLines={2}>
-                      {src.title || 'Thông tin workshop / hoạt động'}
-                    </Text>
-                    {src.isRecent && (
-                      <View style={styles.recentSourceBadge}>
-                        <Text style={styles.recentSourceText}>Mới</Text>
-                      </View>
-                    )}
-                  </View>
-                  <View style={styles.sourceItemBottom}>
-                    <Text style={styles.sourceDate}>
-                      {src.publishedDate
-                        ? new Date(src.publishedDate).toLocaleDateString('vi-VN')
-                        : 'Bài viết/bài đăng cơ sở'}
-                    </Text>
-                    <View style={styles.sourceLinkWrap}>
-                      <Text style={styles.sourceLinkText}>Mở liên kết</Text>
-                      <Ionicons name="open-outline" size={12} color={Colors.blue600} />
-                    </View>
-                  </View>
+                  <Ionicons name="close" size={20} color={themeColor(Colors.textPrimary)} />
                 </Pressable>
-              ))}
-            </ScrollView>
+              </View>
 
-            <View style={styles.modalActionButtonsRow}>
-              <Pressable
-                style={styles.modalGoDetailBtn}
-                onPress={() => {
-                  const targetExp = selectedEvidenceExp;
-                  setSelectedEvidenceExp(null);
-                  if (targetExp) {
-                    handleExperiencePress(targetExp);
-                  }
-                }}
-              >
-                <Text style={styles.modalGoDetailText}>Xem chi tiết địa điểm này</Text>
-                <Ionicons name="arrow-forward" size={14} color="#FFFFFF" />
-              </Pressable>
-              <Pressable
-                style={styles.modalCloseSimpleBtn}
-                onPress={() => setSelectedEvidenceExp(null)}
-              >
-                <Text style={styles.modalCloseSimpleText}>Đóng</Text>
-              </Pressable>
-            </View>
+              <View style={styles.modalVenueBadgeWrap}>
+                <Ionicons name="business" size={13} color={themeColor(Colors.blue600)} />
+                <Text style={styles.modalVenueText}>{selectedEvidenceExp?.venueName}</Text>
+                <Text style={styles.modalVenueCity}>• {selectedEvidenceExp?.city}</Text>
+              </View>
+
+              <Text style={styles.modalReason}>{selectedEvidenceExp?.reason}</Text>
+
+              <View style={styles.modalActionButtonsRow}>
+                <Pressable
+                  style={styles.modalGoDetailBtn}
+                  onPress={() => {
+                    const targetExp = selectedEvidenceExp;
+                    setSelectedEvidenceExp(null);
+                    if (targetExp) {
+                      handleExperiencePress(targetExp);
+                    }
+                  }}
+                >
+                  <Text style={styles.modalGoDetailText}>Xem chi tiết địa điểm này</Text>
+                  <Ionicons name="arrow-forward" size={14} color={themeColor('#FFFFFF')} />
+                </Pressable>
+                <Pressable
+                  style={styles.modalCloseSimpleBtn}
+                  onPress={() => setSelectedEvidenceExp(null)}
+                >
+                  <Text style={styles.modalCloseSimpleText}>Đóng</Text>
+                </Pressable>
+              </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
@@ -920,7 +1068,7 @@ export default function HomeScreen() {
           end={{ x: 1, y: 0 }}
           style={styles.fabGradient}
         >
-          <Ionicons name="sparkles" size={15} color="#FFFFFF" />
+          <Ionicons name="sparkles" size={15} color={themeColor('#FFFFFF')} />
           <Text style={styles.fabText}>Trợ lý Wego</Text>
         </LinearGradient>
       </Pressable>
@@ -928,7 +1076,7 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   scrollContent: {
     paddingBottom: Spacing.lg,
@@ -982,7 +1130,7 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: {
     flex: 1,
-    color: Colors.blue200,
+    color: Colors.textMuted,
     fontSize: FontSize.base,
   },
   aiSparklesBtn: {
@@ -1009,6 +1157,17 @@ const styles = StyleSheet.create({
     color: '#B91C1C',
     textAlign: 'center',
   },
+  retryButton: {
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  retryText: {
+    color: '#B91C1C',
+    fontWeight: '700',
+  },
   loadingContainer: {
     paddingVertical: Spacing.xxl * 2,
     alignItems: 'center',
@@ -1023,6 +1182,8 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   discoveryHeader: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
@@ -1085,6 +1246,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.xs,
   },
   discoveryCard: {
+    maxWidth: '100%',
     width: 260,
     backgroundColor: Colors.white,
     borderRadius: BorderRadius.lg,
@@ -1221,6 +1383,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   aiHeader: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-end',
@@ -1343,6 +1507,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   expItemRight: {
+    minWidth: 0,
     flex: 1,
     marginLeft: Spacing.sm,
     justifyContent: 'space-between',
@@ -1354,6 +1519,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   expItemTitle: {
+    minWidth: 0,
     flex: 1,
     fontSize: 13,
     fontWeight: '700',
@@ -1364,6 +1530,7 @@ const styles = StyleSheet.create({
     padding: 2,
   },
   expItemSubRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -1385,6 +1552,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   expItemMetaRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1531,6 +1699,8 @@ const styles = StyleSheet.create({
   },
   modalVenueBadgeWrap: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    maxWidth: '100%',
     alignItems: 'center',
     gap: 4,
     backgroundColor: '#F0F9FF',
@@ -1541,6 +1711,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   modalVenueText: {
+    flexShrink: 1,
     fontSize: 12,
     fontWeight: '700',
     color: Colors.blue700,
@@ -1633,6 +1804,7 @@ const styles = StyleSheet.create({
   },
 
   expReasonPressWrap: {
+    minHeight: 48,
     marginTop: 3,
   },
   expReadMoreText: {
@@ -1647,6 +1819,8 @@ const styles = StyleSheet.create({
     marginTop: Spacing.md,
   },
   modalGoDetailBtn: {
+    minHeight: 48,
+    paddingHorizontal: 12,
     backgroundColor: '#0060A9',
     borderRadius: BorderRadius.md,
     paddingVertical: 12,
@@ -1656,11 +1830,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   modalGoDetailText: {
+    flexShrink: 1,
+    textAlign: 'center',
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: FontSize.sm,
   },
   modalCloseSimpleBtn: {
+    minHeight: 48,
     paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1670,4 +1847,10 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '600',
   },
+});
+
+const compactStyles = StyleSheet.create({
+  header: { paddingHorizontal: 16 },
+  section: { paddingHorizontal: 16 },
+  expThumbWrap: { width: 72, height: 80 },
 });

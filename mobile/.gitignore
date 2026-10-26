@@ -4,3 +4,11 @@
 
 expo-env.d.ts
 # @end expo-cli
+
+# Local documentation
+/EAS_DEPLOY_AND_UI_FIX_PLAN.md
+/AI_TRIP_FIX_NOTES.md
+/RESPONSIVE_ACCESSIBILITY_PLAN.md
+/PAYMENT_RETURN_AND_24H_PLAN.md
+/.local-backups/
+/scripts/

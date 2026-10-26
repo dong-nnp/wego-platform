@@ -1,9 +1,10 @@
+import { useAppStyles } from '@/lib/theme-provider';
 import { Image, ImageStyle, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 
 interface WegoLogoProps {
-  /** 'white' for dark backgrounds, 'blue' for default/light backgrounds */
-  variant?: 'white' | 'blue';
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  /** 'white' for dark backgrounds, 'blue' for default/light backgrounds, 'brand' for official brand colors */
+  variant?: 'white' | 'blue' | 'brand';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'splash';
   style?: StyleProp<ViewStyle>;
   imageStyle?: StyleProp<ImageStyle>;
 }
@@ -13,14 +14,19 @@ const SIZES = {
   md: { height: 28, width: 82 },
   lg: { height: 40, width: 118 },
   xl: { height: 54, width: 159 },
+  splash: { height: 75, width: 200 },
 };
 
 export function WegoLogo({ variant = 'blue', size = 'md', style, imageStyle }: WegoLogoProps) {
+  const styles = useAppStyles(baseStyles);
+
   const dimensions = SIZES[size] || SIZES.md;
   const source =
-    variant === 'white'
-      ? require('../../assets/images/wego-logo-white.png')
-      : require('../../assets/images/wego-logo.png');
+    variant === 'brand'
+      ? require('../../assets/images/wego-logo-brand.png')
+      : variant === 'white'
+        ? require('../../assets/images/wego-logo-white.png')
+        : require('../../assets/images/wego-logo.png');
 
   return (
     <View style={[styles.container, style]}>
@@ -39,7 +45,7 @@ export function WegoLogo({ variant = 'blue', size = 'md', style, imageStyle }: W
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     justifyContent: 'center',
     alignItems: 'center',

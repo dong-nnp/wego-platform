@@ -1,12 +1,15 @@
+import { getTripPlaceDetailHref } from '@/lib/place-navigation';
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -25,12 +28,18 @@ import { communityApi } from '@/features/community/api/community.api';
 import type { CommentItem, CommunityPostDetail } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
 import { toast } from '@/components/ui/Toast';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { useAuth } from '@/lib/auth-store';
 import { SmartImage } from '@/components/SmartImage';
+import { PostMediaViewer } from '@/features/community/components/PostMediaViewer';
+import { PostRatingPicker } from '@/features/community/components/PostRatingPicker';
 
 const SAVED_POSTS_STORAGE_KEY = '@saved_community_posts';
 
 export default function CommunityPlanDetailScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     id?: string;
     title?: string;
@@ -55,6 +64,91 @@ export default function CommunityPlanDetailScreen() {
   const [isSaved, setIsSaved] = useState(false);
   const [cloning, setCloning] = useState(false);
 
+  // Custom modals
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    onConfirm: () => void;
+  } | null>(null);
+  const [optionsModalVisible, setOptionsModalVisible] = useState(false);
+  const [deleteConfirmVisible, setDeleteConfirmVisible] = useState(false);
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editContent, setEditContent] = useState('');
+  const [editRating, setEditRating] = useState<number | null>(null);
+  const [savingPost, setSavingPost] = useState(false);
+  const savingPostRef = useRef(false);
+  const [deletingPost, setDeletingPost] = useState(false);
+  const deletingPostRef = useRef(false);
+  const isPostOwner = Boolean(user && postDetail?.userId === user.id);
+
+  const handleOpenEditPost = () => {
+    if (!isPostOwner || !postDetail || deletingPostRef.current || savingPostRef.current) return;
+    setEditTitle(postDetail.title ?? '');
+    setEditContent(postDetail.content);
+    setEditRating(postDetail.experienceRating ?? null);
+    setOptionsModalVisible(false);
+    setEditModalVisible(true);
+  };
+
+  const handleSavePost = async () => {
+    if (!postId || !isPostOwner || savingPostRef.current || deletingPostRef.current) return;
+    if (!editContent.trim()) {
+      toast.warning('Vui lòng nhập nội dung bài viết.');
+      return;
+    }
+    savingPostRef.current = true;
+    setSavingPost(true);
+    try {
+      const updated = await communityApi.updatePost(postId, {
+        title: editTitle.trim(),
+        content: editContent.trim(),
+        experienceRating: editRating,
+      });
+      setPostDetail((current) =>
+        current
+          ? {
+              ...current,
+              title: updated.title,
+              content: updated.content,
+              experienceRating: updated.experienceRating,
+              updatedAt: updated.updatedAt,
+            }
+          : current,
+      );
+      setEditModalVisible(false);
+      toast.success('Đã cập nhật bài viết.');
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err), 'Không thể sửa bài viết');
+    } finally {
+      savingPostRef.current = false;
+      setSavingPost(false);
+    }
+  };
+
+  const handleDeletePost = async () => {
+    if (!postId || !isPostOwner || deletingPostRef.current || savingPostRef.current) return;
+    deletingPostRef.current = true;
+    setDeletingPost(true);
+    try {
+      await communityApi.deletePost(postId);
+      setDeleteConfirmVisible(false);
+      setOptionsModalVisible(false);
+      toast.success('Đã xóa bài viết.');
+      router.back('/(main)/community');
+    } catch (err) {
+      toast.error(getFriendlyErrorMessage(err), 'Không thể xóa bài viết');
+    } finally {
+      deletingPostRef.current = false;
+      setDeletingPost(false);
+    }
+  };
+
   // Check saved state from AsyncStorage
   useEffect(() => {
     if (!postId) return;
@@ -63,7 +157,7 @@ export default function CommunityPlanDetailScreen() {
         if (raw) {
           try {
             const list = JSON.parse(raw);
-            if (Array.isArray(list) && list.includes(postId)) {
+            if (Array.isArray(list) && list.some((id: any) => String(id) === String(postId))) {
               setIsSaved(true);
             }
           } catch {}
@@ -82,7 +176,8 @@ export default function CommunityPlanDetailScreen() {
       setPostDetail(detail);
       setIsLiked(detail.isLiked);
       setLikesCountNum(detail.likeCount);
-      const totalComments = detail.commentCount ?? commentsRes.total ?? commentsRes.data?.length ?? 0;
+      const totalComments =
+        detail.commentCount ?? commentsRes.total ?? commentsRes.data?.length ?? 0;
       setCommentCount(totalComments);
       setComments(commentsRes.data || []);
       setCommentPage(1);
@@ -102,7 +197,11 @@ export default function CommunityPlanDetailScreen() {
 
   const tourTitle = postDetail?.title || params.title || 'Hành trình khám phá';
   const authorName = postDetail?.user?.fullName || params.author || 'Thành viên WEGO';
-  const heroImage = postDetail?.coverImage || params.image || null;
+  const heroImage =
+    postDetail?.coverImage ||
+    postDetail?.media?.find((m) => m.mediaType === 'IMAGE')?.url ||
+    params.image ||
+    null;
   const authorAvatar = postDetail?.user?.avatarUrl || null;
 
   const realPlacePhotos = useMemo(() => {
@@ -126,14 +225,19 @@ export default function CommunityPlanDetailScreen() {
   const handleToggleLike = async () => {
     if (!postId) return;
     if (!user) {
-      Alert.alert(
-        'Yêu cầu đăng nhập',
-        'Vui lòng đăng nhập để bày tỏ cảm xúc với bài viết này.',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập tài khoản WEGO để bày tỏ cảm xúc với bài viết này.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'heart-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -155,10 +259,20 @@ export default function CommunityPlanDetailScreen() {
   const handleAddComment = async () => {
     if (!postId) return;
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập tài khoản để có thể để lại bình luận.', [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-      ]);
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message:
+          'Vui lòng đăng nhập tài khoản WEGO để có thể bình luận và giao lưu cùng cộng đồng.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'chatbubble-ellipses-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -206,16 +320,16 @@ export default function CommunityPlanDetailScreen() {
     setIsSaved(nextSaved);
     try {
       const raw = await AsyncStorage.getItem(SAVED_POSTS_STORAGE_KEY);
-      let list: number[] = raw ? JSON.parse(raw) : [];
+      let list: (number | string)[] = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(list)) list = [];
       if (nextSaved) {
-        if (!list.includes(postId)) list.push(postId);
+        if (!list.some((id) => String(id) === String(postId))) list.push(postId);
         toast.success(
           `Bài viết "${tourTitle}" đã được lưu vào bộ sưu tập của bạn!`,
           'Đã lưu bài viết',
         );
       } else {
-        list = list.filter((id) => id !== postId);
+        list = list.filter((id) => String(id) !== String(postId));
         toast.info(`Đã bỏ lưu bài viết "${tourTitle}".`, 'Đã bỏ lưu');
       }
       await AsyncStorage.setItem(SAVED_POSTS_STORAGE_KEY, JSON.stringify(list));
@@ -225,14 +339,19 @@ export default function CommunityPlanDetailScreen() {
   const handleCloneTrip = async () => {
     if (!postId) return;
     if (!user) {
-      Alert.alert(
-        'Yêu cầu đăng nhập',
-        'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
-        [
-          { text: 'Hủy', style: 'cancel' },
-          { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập để sao chép lịch trình này về tài khoản của bạn.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'copy-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
@@ -275,24 +394,23 @@ export default function CommunityPlanDetailScreen() {
       {/* 1. Header */}
       <View style={styles.header}>
         <Pressable style={styles.headerBtn} onPress={() => router.back()} hitSlop={10}>
-          <Ionicons name="arrow-back" size={24} color="#0058A8" />
+          <Ionicons name="arrow-back" size={24} color={themeColor('#0058A8')} />
         </Pressable>
 
         <Text style={styles.headerBrandTitle}>WEGO</Text>
 
-        <Pressable
-          style={styles.headerBtn}
-          onPress={() => {
-            Alert.alert('Tùy chọn bài viết', tourTitle, [
-              { text: isSaved ? 'Bỏ lưu bài viết' : 'Lưu bài viết', onPress: handleSavePlan },
-              { text: 'Chia sẻ bài viết', onPress: handleShare },
-              { text: 'Đóng', style: 'cancel' },
-            ]);
-          }}
-          hitSlop={10}
-        >
-          <Ionicons name="ellipsis-vertical" size={22} color="#0058A8" />
-        </Pressable>
+        {isPostOwner ? (
+          <Pressable
+            accessibilityLabel="Tùy chọn bài viết"
+            style={styles.headerBtn}
+            onPress={() => setOptionsModalVisible(true)}
+            hitSlop={10}
+          >
+            <Ionicons name="ellipsis-vertical" size={22} color={themeColor('#0058A8')} />
+          </Pressable>
+        ) : (
+          <View style={styles.headerBtn} />
+        )}
       </View>
 
       {/* Main Scroll Content */}
@@ -310,12 +428,36 @@ export default function CommunityPlanDetailScreen() {
               <CommunityCardSkeleton />
             </View>
           ) : !postDetail ? (
-            <View style={{ paddingVertical: Spacing.xxl * 2, alignItems: 'center', paddingHorizontal: Spacing.lg }}>
-              <Ionicons name="document-text-outline" size={48} color={Colors.textMuted} />
-              <Text style={{ marginTop: Spacing.md, fontSize: 16, fontWeight: '700', color: Colors.textPrimary }}>
+            <View
+              style={{
+                paddingVertical: Spacing.xxl * 2,
+                alignItems: 'center',
+                paddingHorizontal: Spacing.lg,
+              }}
+            >
+              <Ionicons
+                name="document-text-outline"
+                size={48}
+                color={themeColor(Colors.textMuted)}
+              />
+              <Text
+                style={{
+                  marginTop: Spacing.md,
+                  fontSize: 16,
+                  fontWeight: '700',
+                  color: themeColor(Colors.textPrimary),
+                }}
+              >
                 Không tìm thấy bài viết
               </Text>
-              <Text style={{ marginTop: 6, fontSize: 13, color: Colors.textMuted, textAlign: 'center' }}>
+              <Text
+                style={{
+                  marginTop: 6,
+                  fontSize: 13,
+                  color: themeColor(Colors.textMuted),
+                  textAlign: 'center',
+                }}
+              >
                 Bài viết này không tồn tại hoặc đã bị gỡ bỏ.
               </Text>
               <Pressable
@@ -323,12 +465,14 @@ export default function CommunityPlanDetailScreen() {
                   marginTop: Spacing.lg,
                   paddingHorizontal: 20,
                   paddingVertical: 10,
-                  backgroundColor: Colors.blue600,
+                  backgroundColor: themeColor(Colors.blue600, 'background'),
                   borderRadius: 10,
                 }}
                 onPress={() => router.back()}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 14 }}>Quay lại</Text>
+                <Text style={{ color: themeColor('#FFFFFF'), fontWeight: '700', fontSize: 14 }}>
+                  Quay lại
+                </Text>
               </Pressable>
             </View>
           ) : (
@@ -354,6 +498,7 @@ export default function CommunityPlanDetailScreen() {
                   <Text style={styles.heroTitle}>{tourTitle}</Text>
                   <View style={styles.creatorRow}>
                     <UserAvatar
+                      userId={postDetail?.user?.id ?? null}
                       url={authorAvatar}
                       name={authorName}
                       size={36}
@@ -375,7 +520,7 @@ export default function CommunityPlanDetailScreen() {
                     <Ionicons
                       name={isLiked ? 'heart' : 'heart-outline'}
                       size={22}
-                      color={isLiked ? '#EF4444' : '#1E293B'}
+                      color={themeColor(isLiked ? '#EF4444' : '#1E293B')}
                     />
                     <Text style={styles.statText}>{likesCountNum} Yêu thích</Text>
                   </Pressable>
@@ -384,7 +529,7 @@ export default function CommunityPlanDetailScreen() {
 
                   {/* Comments Col */}
                   <View style={styles.statCol}>
-                    <Ionicons name="chatbubble-outline" size={20} color="#0066CC" />
+                    <Ionicons name="chatbubble-outline" size={20} color={themeColor('#0066CC')} />
                     <Text style={styles.statText}>{commentCount} Bình luận</Text>
                   </View>
 
@@ -392,18 +537,32 @@ export default function CommunityPlanDetailScreen() {
 
                   {/* Share Col */}
                   <Pressable style={styles.statCol} onPress={handleShare}>
-                    <Ionicons name="share-social-outline" size={20} color="#0066CC" />
+                    <Ionicons name="share-social-outline" size={20} color={themeColor('#0066CC')} />
                     <Text style={styles.statText}>Chia sẻ</Text>
                   </Pressable>
                 </View>
               </View>
 
-              {/* 4. Post Content / Description */}
+              {/* 4. Post Content / Description & Media */}
               <View style={styles.contentSection}>
                 <Text style={styles.contentHeading}>Nội dung chia sẻ</Text>
                 <Text style={styles.contentText}>
                   {postDetail?.content || 'Chưa có nội dung chi tiết cho bài viết này.'}
                 </Text>
+
+                {/* Album ảnh & Video hoặc Đánh giá trải nghiệm */}
+                {((postDetail?.media && postDetail.media.length > 0) ||
+                  (postDetail?.experienceRating != null && postDetail.experienceRating > 0)) && (
+                  <View style={styles.mediaSection}>
+                    {postDetail?.media && postDetail.media.length > 0 && (
+                      <Text style={styles.mediaHeading}>Hình ảnh & Video trải nghiệm</Text>
+                    )}
+                    <PostMediaViewer
+                      media={postDetail?.media}
+                      experienceRating={postDetail?.experienceRating}
+                    />
+                  </View>
+                )}
               </View>
 
               {/* 5. Linked Trip Days (Lịch trình chi tiết của chuyến đi) */}
@@ -411,7 +570,7 @@ export default function CommunityPlanDetailScreen() {
                 <View style={styles.tripSection}>
                   <View style={styles.tripHeaderRow}>
                     <View style={styles.tripHeaderIcon}>
-                      <Ionicons name="map" size={16} color="#0058A8" />
+                      <Ionicons name="map" size={16} color={themeColor('#0058A8')} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.tripHeading}>Lịch trình: {postDetail.trip.title}</Text>
@@ -465,29 +624,14 @@ export default function CommunityPlanDetailScreen() {
                                   key={pIdx}
                                   style={({ pressed }) => [
                                     styles.placeItemRow,
-                                    pressed && { opacity: 0.88, backgroundColor: '#F8FAFC' },
+                                    pressed && {
+                                      opacity: 0.88,
+                                      backgroundColor: themeColor('#F8FAFC', 'background'),
+                                    },
                                   ]}
                                   onPress={() => {
-                                    const googlePlaceId = place.placeCache?.googlePlaceId;
-                                    if (googlePlaceId) {
-                                      router.push({
-                                        pathname: '/place-detail',
-                                        params: {
-                                          googlePlaceId,
-                                          id: place.placeCacheId
-                                            ? String(place.placeCacheId)
-                                            : undefined,
-                                          name: pName,
-                                        },
-                                      });
-                                    } else {
-                                      router.push({
-                                        pathname: '/(main)/search',
-                                        params: {
-                                          query: pName,
-                                        },
-                                      });
-                                    }
+                                    const href = getTripPlaceDetailHref(place);
+                                    if (href) router.push(href);
                                   }}
                                 >
                                   <SmartImage
@@ -542,7 +686,7 @@ export default function CommunityPlanDetailScreen() {
               {/* 6. Comments Section */}
               <View style={styles.commentsSection}>
                 <View style={styles.commentsHeaderRow}>
-                  <Ionicons name="chatbubbles-outline" size={20} color="#0066CC" />
+                  <Ionicons name="chatbubbles-outline" size={20} color={themeColor('#0066CC')} />
                   <Text style={styles.commentsHeading}>Bình luận ({commentCount})</Text>
                 </View>
 
@@ -551,7 +695,7 @@ export default function CommunityPlanDetailScreen() {
                   <TextInput
                     style={styles.commentTextInput}
                     placeholder="Viết bình luận của bạn..."
-                    placeholderTextColor="#94A3B8"
+                    placeholderTextColor={themeColor(Colors.textMuted)}
                     value={newComment}
                     onChangeText={setNewComment}
                   />
@@ -561,9 +705,9 @@ export default function CommunityPlanDetailScreen() {
                     onPress={handleAddComment}
                   >
                     {submittingComment ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
+                      <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                     ) : (
-                      <Ionicons name="send" size={16} color="#FFFFFF" />
+                      <Ionicons name="send" size={16} color={themeColor('#FFFFFF')} />
                     )}
                   </Pressable>
                 </View>
@@ -578,7 +722,8 @@ export default function CommunityPlanDetailScreen() {
                     {comments.map((comment) => (
                       <View key={comment.id} style={styles.commentItem}>
                         <UserAvatar
-                          url={comment.user?.avatarUrl}
+                          userId={comment.user?.id ?? null}
+                          url={comment.user?.avatarUrl ?? null}
                           name={comment.user?.fullName}
                           size={32}
                           style={styles.commentAvatar}
@@ -598,7 +743,7 @@ export default function CommunityPlanDetailScreen() {
                         disabled={loadingMoreComments}
                       >
                         {loadingMoreComments ? (
-                          <ActivityIndicator size="small" color="#0058A8" />
+                          <ActivityIndicator size="small" color={themeColor('#0058A8')} />
                         ) : (
                           <Text style={styles.loadMoreCommentsText}>Xem thêm bình luận</Text>
                         )}
@@ -622,10 +767,10 @@ export default function CommunityPlanDetailScreen() {
           disabled={cloning}
         >
           {cloning ? (
-            <ActivityIndicator size="small" color="#FFFFFF" />
+            <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
           ) : (
             <>
-              <Ionicons name="copy-outline" size={17} color="#FFFFFF" />
+              <Ionicons name="copy-outline" size={17} color={themeColor('#FFFFFF')} />
               <Text style={styles.cloneBtnText}>Sao chép lịch trình này</Text>
             </>
           )}
@@ -638,19 +783,184 @@ export default function CommunityPlanDetailScreen() {
           <Ionicons
             name={isSaved ? 'bookmark' : 'bookmark-outline'}
             size={20}
-            color={isSaved ? '#10B981' : '#64748B'}
+            color={themeColor(isSaved ? '#10B981' : '#64748B')}
           />
         </Pressable>
 
         <Pressable style={styles.shareBtn} onPress={handleShare}>
-          <Ionicons name="share-social-outline" size={20} color="#0058A8" />
+          <Ionicons name="share-social-outline" size={20} color={themeColor('#0058A8')} />
         </Pressable>
       </View>
+
+      {/* Options Modal */}
+      <Modal
+        visible={optionsModalVisible && isPostOwner}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setOptionsModalVisible(false)}
+      >
+        <View style={styles.editorOverlay}>
+          <View style={styles.editorSheet}>
+            <Text style={styles.editorTitle}>Tùy chọn bài viết</Text>
+            <Pressable style={styles.optionRow} onPress={handleOpenEditPost}>
+              <Ionicons name="create-outline" size={20} color={themeColor('#0058A8')} />
+              <Text style={styles.optionLabel}>Chỉnh sửa bài viết</Text>
+            </Pressable>
+            <Pressable
+              style={styles.optionRow}
+              onPress={() => {
+                setOptionsModalVisible(false);
+                setDeleteConfirmVisible(true);
+              }}
+            >
+              <Ionicons name="trash-outline" size={20} color={themeColor('#DC2626')} />
+              <Text style={[styles.optionLabel, { color: themeColor('#DC2626') }]}>
+                Xóa bài viết
+              </Text>
+            </Pressable>
+            <Pressable style={styles.editorCancelBtn} onPress={() => setOptionsModalVisible(false)}>
+              <Text style={styles.optionLabel}>Đóng</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={editModalVisible && isPostOwner}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          if (!savingPostRef.current) setEditModalVisible(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          style={styles.editorOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.editorSheet}>
+            <Text style={styles.editorTitle}>Chỉnh sửa bài viết</Text>
+            <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }}>
+              <Text style={styles.editorLabel}>Tiêu đề</Text>
+              <TextInput
+                accessibilityLabel="Tiêu đề bài viết"
+                style={styles.editorInput}
+                value={editTitle}
+                onChangeText={setEditTitle}
+                maxLength={255}
+                editable={!savingPost}
+                placeholder="Tiêu đề bài viết"
+              />
+              <Text style={styles.editorLabel}>Nội dung</Text>
+              <TextInput
+                accessibilityLabel="Nội dung bài viết"
+                style={[styles.editorInput, styles.editorContent]}
+                value={editContent}
+                onChangeText={setEditContent}
+                editable={!savingPost}
+                multiline
+                placeholder="Chia sẻ trải nghiệm của bạn..."
+                textAlignVertical="top"
+              />
+              <View pointerEvents={savingPost ? 'none' : 'auto'}>
+                <PostRatingPicker value={editRating} onChange={setEditRating} />
+              </View>
+            </ScrollView>
+            <View style={styles.editorActions}>
+              <Pressable
+                style={styles.editorCancelBtn}
+                disabled={savingPost}
+                onPress={() => setEditModalVisible(false)}
+              >
+                <Text style={styles.optionLabel}>Hủy</Text>
+              </Pressable>
+              <Pressable
+                style={styles.editorSaveBtn}
+                disabled={savingPost}
+                onPress={() => void handleSavePost()}
+              >
+                {savingPost ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <Text style={styles.editorSaveText}>Lưu thay đổi</Text>
+                )}
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <ConfirmModal
+        visible={deleteConfirmVisible && isPostOwner}
+        title="Xóa bài viết?"
+        message={`Bạn có chắc muốn xóa bài viết "${tourTitle}" khỏi cộng đồng?`}
+        confirmText="Xóa bài viết"
+        cancelText="Hủy"
+        variant="danger"
+        icon="trash-outline"
+        loading={deletingPost}
+        onConfirm={() => void handleDeletePost()}
+        onCancel={() => {
+          if (!deletingPostRef.current) setDeleteConfirmVisible(false);
+        }}
+      />
+
+      {/* Global Confirm Modal */}
+      {confirmModal && (
+        <ConfirmModal
+          visible={confirmModal.visible}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          cancelText={confirmModal.cancelText}
+          variant={confirmModal.variant}
+          icon={confirmModal.icon}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={() => setConfirmModal(null)}
+        />
+      )}
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
+  editorOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.45)',
+  },
+  editorSheet: {
+    backgroundColor: '#FFFFFF',
+    padding: Spacing.lg,
+    paddingBottom: Spacing.xl,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '90%',
+    gap: Spacing.md,
+  },
+  editorTitle: { fontSize: FontSize.lg, fontWeight: '700', color: '#0F172A' },
+  optionRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  optionLabel: { fontSize: FontSize.sm, fontWeight: '600', color: '#0F172A' },
+  editorLabel: { fontSize: FontSize.sm, color: '#475569', marginBottom: 6 },
+  editorInput: {
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: Spacing.md,
+    color: '#0F172A',
+    fontSize: FontSize.sm,
+  },
+  editorContent: { minHeight: 140 },
+  editorActions: { flexDirection: 'row', gap: Spacing.md },
+  editorCancelBtn: { flexGrow: 1, padding: 12, alignItems: 'center', borderRadius: 12 },
+  editorSaveBtn: {
+    flex: 1,
+    padding: 12,
+    alignItems: 'center',
+    borderRadius: 12,
+    backgroundColor: '#0058A8',
+  },
+  editorSaveText: { color: '#FFFFFF', fontSize: FontSize.sm, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   header: {
     flexDirection: 'row',
@@ -731,6 +1041,18 @@ const styles = StyleSheet.create({
   },
   contentHeading: { fontSize: 16, fontWeight: '800', color: '#1E293B' },
   contentText: { fontSize: 14, color: '#334155', lineHeight: 24 },
+  mediaSection: {
+    marginTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingTop: 12,
+  },
+  mediaHeading: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1E293B',
+    marginBottom: 8,
+  },
   tripSection: {
     marginHorizontal: Spacing.lg,
     marginTop: 16,

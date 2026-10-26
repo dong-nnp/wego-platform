@@ -1,3 +1,4 @@
+import { useAppStyles } from '@/lib/theme-provider';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -13,14 +14,58 @@ interface ChatBubbleContentProps {
  * - Hỗ trợ danh sách có thứ tự (1. 2.) và gạch đầu dòng (- / * / •)
  * - Hỗ trợ trích dẫn / mẹo (> Tip)
  */
+function sanitizeAiMessageContent(rawContent: string): string {
+  if (!rawContent) return '';
+  let text = rawContent;
+
+  // 1. Loại bỏ các khối code block ```json ... ``` hoặc ``` ... ```
+  text = text.replace(/```(?:json)?\s*[\s\S]*?```/gi, '');
+
+  // 2. Loại bỏ các khối thẻ :::place-card ... ::: hoặc :::...:::
+  text = text.replace(/:::[a-zA-Z0-9_-]+\s*[\s\S]*?:::/gi, '');
+
+  // 3. Loại bỏ bất kỳ khối JSON thô { ... }
+  const firstBrace = text.indexOf('{');
+  const lastBrace = text.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const candidateJson = text.substring(firstBrace, lastBrace + 1);
+    if (
+      candidateJson.includes('":') ||
+      candidateJson.includes('dayPlanOptions') ||
+      candidateJson.includes('days') ||
+      candidateJson.includes('places') ||
+      candidateJson.includes('isOffTopic') ||
+      candidateJson.includes('queries') ||
+      candidateJson.includes('destination') ||
+      candidateJson.includes('directAnswer') ||
+      candidateJson.includes('activities') ||
+      candidateJson.includes('items') ||
+      candidateJson.includes('optionNumber') ||
+      candidateJson.includes('paceBadge')
+    ) {
+      text = text.substring(0, firstBrace) + text.substring(lastBrace + 1);
+    }
+  }
+
+  // 4. Dọn dẹp dòng trống thừa
+  text = text.replace(/\n{3,}/g, '\n\n').trim();
+  return text;
+}
+
 export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
   content,
   isUser = false,
 }) => {
+  const styles = useAppStyles(baseStyles);
+
   if (!content) return null;
 
+  // Nếu là tin nhắn của AI: Lọc sạch 100% JSON thô và code block rò rỉ cho TẤT CẢ các cuộc trò chuyện
+  const safeContent = isUser ? content : sanitizeAiMessageContent(content);
+  if (!safeContent) return null;
+
   // Tách nội dung thành các dòng để xử lý block-level elements
-  const lines = content.split('\n');
+  const lines = safeContent.split('\n');
 
   const renderInlineFormattedText = (rawText: string, baseStyle: any, keyPrefix: string) => {
     // Regex khớp: **bold**, *italic*, `code`
@@ -194,7 +239,7 @@ export const ChatBubbleContent: React.FC<ChatBubbleContentProps> = ({
 
 export default ChatBubbleContent;
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   container: {
     width: '100%',
   },

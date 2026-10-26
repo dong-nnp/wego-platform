@@ -24,6 +24,7 @@ export interface PayosPaymentLink {
   qrCode: string;
   amountPaid?: number;
   amountRemaining?: number;
+  cancellationReason?: string;
 }
 
 export interface PayosWebhookData {

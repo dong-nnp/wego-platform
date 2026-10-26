@@ -1,20 +1,25 @@
 import { createHash, randomBytes } from 'node:crypto';
 
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Platform, Prisma, User, UserStatus } from '@prisma/client';
+import { NotificationType, Platform, Prisma, User, UserStatus } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import type { OAuth2Client } from 'google-auth-library';
 
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { AuthResponseDto } from './dto/auth-response.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { GoogleCallbackQueryDto } from './dto/google-callback-query.dto';
 import { GoogleLinkCallbackQueryDto } from './dto/google-link-callback-query.dto';
 import { GoogleLinkResponseDto } from './dto/google-link-response.dto';
@@ -23,6 +28,7 @@ import { GoogleLoginDto } from './dto/google-login.dto';
 import { GOOGLE_OAUTH_CLIENT } from './google-oauth-client.provider';
 import { LoginResponseDto } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
+import { MessageResponseDto } from './dto/message-response.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
 import { RegisterDto } from './dto/register.dto';
 import { TokenPairResponseDto } from './dto/token-pair-response.dto';
@@ -46,11 +52,14 @@ const DUMMY_PASSWORD_HASH = bcrypt.hashSync(randomBytes(32).toString('hex'), SAL
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     @Inject(GOOGLE_OAUTH_CLIENT) private readonly googleClient: OAuth2Client,
+    @Optional() private readonly notificationDispatcher?: NotificationDispatcherService,
   ) {}
 
   async register(dto: RegisterDto): Promise<AuthResponseDto> {
@@ -64,6 +73,21 @@ export class AuthService {
           passwordHash,
         },
       });
+
+      if (this.notificationDispatcher) {
+        try {
+          await this.notificationDispatcher.dispatch({
+            userId: user.id,
+            senderId: null,
+            type: NotificationType.SYSTEM,
+            title: 'Chào mừng bạn đến với WEGO! 🎉',
+            content: 'Khám phá các điểm đến hấp dẫn và lên kế hoạch cho chuyến đi đầu tiên của bạn ngay hôm nay.',
+            eventKey: `WELCOME:${user.id}`,
+          });
+        } catch (err) {
+          this.logger.warn(`Failed to dispatch welcome notification for user ${user.id}: ${err}`);
+        }
+      }
 
       const tokens = await this.issueTokens(user);
       return this.toAuthResponse(tokens, user);
@@ -134,6 +158,54 @@ export class AuthService {
 
     const tokens = await this.issueTokens(user, existing.platform ?? undefined);
     return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+  }
+
+  async changePassword(userId: number, dto: ChangePasswordDto): Promise<MessageResponseDto> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) {
+      throw new UnauthorizedException('Invalid or expired session');
+    }
+    this.assertActive(user);
+
+    if (!user.passwordHash) {
+      throw new BadRequestException('This account does not have a password. Use password reset.');
+    }
+    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+    if (await bcrypt.compare(dto.newPassword, user.passwordHash)) {
+      throw new BadRequestException('New password must be different from the current password');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.newPassword, SALT_ROUNDS);
+
+    await this.prisma.$transaction(async (tx) => {
+      // Compare-and-swap prevents concurrent changes from overwriting a newer password.
+      const updated = await tx.user.updateMany({
+        where: {
+          id: user.id,
+          status: UserStatus.ACTIVE,
+          passwordHash: user.passwordHash,
+          authVersion: user.authVersion,
+        },
+        data: { passwordHash, authVersion: { increment: 1 } },
+      });
+      if (updated.count !== 1) {
+        throw new UnauthorizedException('Account credentials changed. Please log in again.');
+      }
+
+      await tx.refreshToken.updateMany({
+        where: { userId: user.id, revoked: false },
+        data: { revoked: true },
+      });
+      // Previously issued OTPs/reset tokens must not overwrite the new password later.
+      await tx.passwordResetOtp.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+    });
+
+    return { message: 'Mật khẩu đã được cập nhật.' };
   }
 
   async logout(userId: number, dto: RefreshTokenDto): Promise<void> {
@@ -306,7 +378,7 @@ export class AuthService {
     const byEmail = await this.prisma.user.findUnique({ where: { email: profile.email } });
 
     if (!byEmail) {
-      return this.prisma.user.create({
+      const newUser = await this.prisma.user.create({
         data: {
           email: profile.email,
           fullName: profile.name,
@@ -315,6 +387,23 @@ export class AuthService {
           passwordHash: null,
         },
       });
+
+      if (this.notificationDispatcher) {
+        try {
+          await this.notificationDispatcher.dispatch({
+            userId: newUser.id,
+            senderId: null,
+            type: NotificationType.SYSTEM,
+            title: 'Chào mừng bạn đến với WEGO! 🎉',
+            content: 'Khám phá các điểm đến hấp dẫn và lên kế hoạch cho chuyến đi đầu tiên của bạn ngay hôm nay.',
+            eventKey: `WELCOME:${newUser.id}`,
+          });
+        } catch (err) {
+          this.logger.warn(`Failed to dispatch welcome notification for user ${newUser.id}: ${err}`);
+        }
+      }
+
+      return newUser;
     }
 
     if (byEmail.isVerified) {

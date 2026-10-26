@@ -1,13 +1,18 @@
+import { useResponsiveStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
 import { router } from '@/lib/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { parseTripInviteToken } from '@/lib/trip-invite';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
   KeyboardAvoidingView,
+  Keyboard,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -16,22 +21,44 @@ import {
   Text,
   TextInput,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { WegoLogo } from '@/components/WegoLogo';
+import { MainTopBar } from '@/components/MainTopBar';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { useAuth } from '@/lib/auth-store';
 import { tripsApi } from '@/features/trips/api/trips.api';
 import { toast } from '@/components/ui/Toast';
 import { placesApi } from '@/features/places/api/places.api';
-import { usersApi } from '@/features/profile/api/users.api';
 import { SmartImage } from '@/components/SmartImage';
-import { UserAvatar } from '@/components/UserAvatar';
-import { NotificationBell } from '@/components/NotificationBell';
 import type { PlaceSearchResultItem, TripSummaryItem } from '@/lib/types/api.types';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
+import { RequestTimeoutError } from '@/lib/request-timeout';
 import { TRAVEL_NEEDS, TRAVEL_COMPANIONS, TRANSPORTATION_OPTIONS } from './data';
 import { TripListSkeleton } from '@/components/ui/SkeletonPlaceholder';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
+import { InviteQrScanner } from '@/features/trips/components/InviteQrScanner';
+import type { TripLoadingParams } from '@/features/trips/lib/trip-form-navigation';
+
+const TRIP_FORM_PARAMS = [
+  'destination',
+  'tripName',
+  'googlePlaceId',
+  'placeCacheId',
+  'days',
+  'budget',
+  'numberOfPeople',
+  'travelCompanion',
+  'transportations',
+  'arrivalTime',
+  'returnDepartureTime',
+  'interests',
+  'startDate',
+  'selectedPlaceIds',
+  'suggestedPlaceNames',
+  'failed',
+  'failReason',
+] as const;
 
 function formatDisplayDate(dateStr: string): string {
   try {
@@ -105,10 +132,21 @@ export interface SelectedTripPlace {
 }
 
 export default function TripScreen() {
-  const { user, updateUser } = useAuth();
+  const styles = useResponsiveStyles(baseStyles, compactStyles);
+  const themeColor = useThemeColor();
+  const { height: windowHeight } = useWindowDimensions();
+
+  const { user, updateUser, refreshProfile } = useAuth();
+  const userId = user?.id;
+  const navigation = useNavigation<{
+    setParams(params: Record<string, string | undefined>): void;
+  }>();
   const params = useLocalSearchParams<{
     destination?: string;
     tripName?: string;
+    transportations?: string;
+    arrivalTime?: string;
+    returnDepartureTime?: string;
     googlePlaceId?: string;
     placeCacheId?: string;
     days?: string;
@@ -120,6 +158,8 @@ export default function TripScreen() {
     startDate?: string;
     selectedPlaceIds?: string;
     suggestedPlaceNames?: string;
+    failed?: string;
+    failReason?: string;
   }>();
 
   const [viewMode, setViewMode] = useState<'my-trips' | 'create'>('my-trips');
@@ -131,10 +171,43 @@ export default function TripScreen() {
   const [refreshingTrips, setRefreshingTrips] = useState(false);
   const [tripsError, setTripsError] = useState('');
 
+  // --- FAILURE BANNER STATE ---
+  const [failedTripNotice, setFailedTripNotice] = useState<{
+    destination?: string;
+    reason?: string;
+  } | null>(null);
+  const prevGeneratingIdsRef = useRef<number[]>([]);
+
   // --- JOIN TRIP STATE ---
   const [joinModalVisible, setJoinModalVisible] = useState(false);
   const [joinInput, setJoinInput] = useState('');
   const [joiningTrip, setJoiningTrip] = useState(false);
+  const [scanQrVisible, setScanQrVisible] = useState(false);
+  const joinInFlightRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        setScanQrVisible(false);
+        setJoinModalVisible(false);
+      },
+      [],
+    ),
+  );
+
+  // --- CUSTOM CONFIRM MODAL ---
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    loading?: boolean;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+  const [confirmModalLoading, setConfirmModalLoading] = useState(false);
 
   // --- CREATE TRIP STATE ---
   const [tripName, setTripName] = useState('');
@@ -144,6 +217,65 @@ export default function TripScreen() {
   const [calendarMonthOffset, setCalendarMonthOffset] = useState(0);
   const [peopleCount, setPeopleCount] = useState(2);
   const [budget, setBudget] = useState(10); // 10 Million VNĐ
+  const [sliderWidth, setSliderWidth] = useState(300);
+  const sliderWidthRef = useRef(300);
+  const safeBudget =
+    typeof budget === 'number' && !isNaN(budget) && budget >= 1
+      ? Math.min(30, Math.round(budget))
+      : 10;
+
+  const updateBudgetFromX = useCallback((clientXOrLocationX: number) => {
+    const width = sliderWidthRef.current > 0 ? sliderWidthRef.current : 300;
+    const ratio = Math.max(0, Math.min(1, clientXOrLocationX / width));
+    const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
+    if (!isNaN(val)) {
+      setBudget(val);
+    }
+  }, []);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: (evt) => {
+        const ne = evt.nativeEvent as any;
+        const x = typeof ne.locationX === 'number' ? ne.locationX : ne.offsetX;
+        if (typeof x === 'number' && !isNaN(x)) {
+          updateBudgetFromX(x);
+        }
+      },
+      onPanResponderMove: (evt) => {
+        const ne = evt.nativeEvent as any;
+        const x = typeof ne.locationX === 'number' ? ne.locationX : ne.offsetX;
+        if (typeof x === 'number' && !isNaN(x)) {
+          updateBudgetFromX(x);
+        }
+      },
+    }),
+  ).current;
+
+  const handleSliderPress = (e: any) => {
+    let clickX: number | undefined;
+
+    // Hỗ trợ Web: lấy tọa độ chuẩn từ getBoundingClientRect
+    if (Platform.OS === 'web') {
+      const rect = e.currentTarget?.getBoundingClientRect?.();
+      const clientX = e.nativeEvent?.clientX ?? e.clientX;
+      if (rect && typeof clientX === 'number' && !isNaN(clientX)) {
+        clickX = clientX - rect.left;
+      }
+    }
+
+    // Fallback cho native hoặc khi không lấy được rect
+    if (clickX === undefined || isNaN(clickX)) {
+      const ne = e.nativeEvent || {};
+      clickX = typeof ne.locationX === 'number' ? ne.locationX : ne.offsetX;
+    }
+
+    if (typeof clickX === 'number' && !isNaN(clickX)) {
+      updateBudgetFromX(clickX);
+    }
+  };
   const [selectedPlaces, setSelectedPlaces] = useState<SelectedTripPlace[]>([]);
   const [selectedNeeds, setSelectedNeeds] = useState<string[]>([]);
   const [selectedCompanion, setSelectedCompanion] = useState<string>('COUPLE');
@@ -152,12 +284,66 @@ export default function TripScreen() {
   const [returnDepartureTime, setReturnDepartureTime] = useState('');
   const [showAdvancedTimes, setShowAdvancedTimes] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingPlanRef = useRef(false);
+  const [submittedTripParams, setSubmittedTripParams] = useState<TripLoadingParams | null>(null);
 
   // Search Places Modal state
   const [searchModalVisible, setSearchModalVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PlaceSearchResultItem[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
+  const searchDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchReqSeqRef = useRef<number>(0);
+
+  const resetSubmittedForm = () => {
+    searchReqSeqRef.current++;
+    if (searchDebounceTimerRef.current) clearTimeout(searchDebounceTimerRef.current);
+    searchDebounceTimerRef.current = null;
+    setTripName('');
+    setNumberOfDays(3);
+    setStartDateStr(getTodayStr());
+    setShowDatePicker(false);
+    setCalendarMonthOffset(0);
+    setPeopleCount(2);
+    setBudget(10);
+    setSelectedPlaces([]);
+    setSelectedNeeds([]);
+    setSelectedCompanion('COUPLE');
+    setSelectedTransports(['PLANE']);
+    setArrivalTime('');
+    setReturnDepartureTime('');
+    setShowAdvancedTimes(false);
+    setSearchModalVisible(false);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchLoading(false);
+    setFailedTripNotice(null);
+    setViewMode('my-trips');
+    // Clear old AI/retry params as well, so returning to this route cannot refill the form.
+    const clearedParams: Record<string, string | undefined> = { view: 'my-trips' };
+    for (const key of TRIP_FORM_PARAMS) clearedParams[key] = undefined;
+    navigation.setParams(clearedParams);
+  };
+
+  const hasPrefillParams = TRIP_FORM_PARAMS.some((key) => Boolean(params[key]));
+  useEffect(() => {
+    if (!submittedTripParams || params.view !== 'my-trips' || hasPrefillParams) return;
+    // Let the cleared route commit to navigation history before opening the loading screen.
+    const timer = setTimeout(() => {
+      setSubmittedTripParams(null);
+      router.push({ pathname: '/trip-loading', params: submittedTripParams });
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [submittedTripParams, params.view, hasPrefillParams]);
+
+  useEffect(() => {
+    return () => {
+      searchReqSeqRef.current++;
+      if (searchDebounceTimerRef.current) {
+        clearTimeout(searchDebounceTimerRef.current);
+      }
+    };
+  }, []);
 
   // Pre-fill from navigation params (e.g., from AI Chatbot draft)
   useEffect(() => {
@@ -180,7 +366,7 @@ export default function TripScreen() {
         setTripName((prev) => (prev.trim() ? prev : `Chuyến đi ${params.destination}`));
       }
       if (params.days && !isNaN(Number(params.days))) {
-        setNumberOfDays(Math.max(1, Math.min(14, Number(params.days))));
+        setNumberOfDays(Math.max(1, Math.min(7, Number(params.days))));
       }
       if (params.budget && !isNaN(Number(params.budget))) {
         setBudget(Math.max(1, Number(params.budget)));
@@ -191,6 +377,16 @@ export default function TripScreen() {
       if (params.startDate) {
         setStartDateStr(params.startDate);
       }
+      if (params.transportations) {
+        const available = new Set(TRANSPORTATION_OPTIONS.map((item) => item.id));
+        const transports = params.transportations
+          .split(',')
+          .filter((value) => available.has(value));
+        if (transports.length > 0) setSelectedTransports(transports);
+      }
+      if (params.arrivalTime !== undefined) setArrivalTime(params.arrivalTime);
+      if (params.returnDepartureTime !== undefined)
+        setReturnDepartureTime(params.returnDepartureTime);
       if (params.travelCompanion) {
         const comp = params.travelCompanion.toLowerCase();
         if (
@@ -200,8 +396,22 @@ export default function TripScreen() {
           comp.includes('couple')
         ) {
           setSelectedCompanion('COUPLE');
-        } else if (comp.includes('gia đình') || comp.includes('con') || comp.includes('family')) {
-          setSelectedCompanion('FAMILY');
+        } else if (
+          comp.includes('già') ||
+          comp.includes('lớn tuổi') ||
+          comp.includes('cao tuổi') ||
+          comp.includes('elderly')
+        ) {
+          setSelectedCompanion('FAMILY_WITH_ELDERLY');
+        } else if (
+          comp.includes('trẻ') ||
+          comp.includes('con') ||
+          comp.includes('kids') ||
+          comp.includes('nhỏ')
+        ) {
+          setSelectedCompanion('FAMILY_WITH_KIDS');
+        } else if (comp.includes('gia đình') || comp.includes('family')) {
+          setSelectedCompanion('FAMILY_WITH_KIDS');
         } else if (
           comp.includes('bạn') ||
           comp.includes('nhóm') ||
@@ -285,6 +495,10 @@ export default function TripScreen() {
     }
   }, [
     params.destination,
+    params.tripName,
+    params.transportations,
+    params.arrivalTime,
+    params.returnDepartureTime,
     params.days,
     params.budget,
     params.view,
@@ -408,42 +622,124 @@ export default function TripScreen() {
     setTripsError('');
     try {
       const res = await tripsApi.getMyTrips({ role: roleFilter });
-      setMyTrips(res.data || []);
+      const currentTrips = res.data || [];
+
+      // Kiểm tra nếu có chuyến đi đang GENERATING ở lần tải trước nhưng biến mất khỏi danh sách
+      const currentGenerating = currentTrips.filter((t) => t.status === 'GENERATING');
+      const currentGeneratingIds = currentGenerating.map((t) => t.id);
+
+      const missingGeneratingIds = prevGeneratingIdsRef.current.filter(
+        (id) => !currentTrips.some((t) => t.id === id),
+      );
+
+      if (missingGeneratingIds.length > 0) {
+        for (const missingId of missingGeneratingIds) {
+          try {
+            const statusRes = await tripsApi.getGenerateTripStatus(missingId);
+            const status = (
+              statusRes?.status ||
+              (statusRes as any)?.data?.status ||
+              ''
+            ).toUpperCase();
+
+            if (status === 'GENERATION_FAILED') {
+              setFailedTripNotice({
+                reason:
+                  'Hệ thống AI gặp sự cố kết nối hoặc quá tải tạm thời. WEGO đã tự động hoàn lại 1 lượt tạo vào tài khoản của bạn.',
+              });
+              if (userId) {
+                void refreshProfile();
+              }
+              break;
+            }
+          } catch {
+            // non-blocking
+          }
+        }
+      }
+
+      prevGeneratingIdsRef.current = currentGeneratingIds;
+      setMyTrips(currentTrips);
     } catch (err) {
       setTripsError(getFriendlyErrorMessage(err));
     }
-  }, [roleFilter]);
+  }, [roleFilter, userId, refreshProfile]);
+
+  // Bắt thông báo lỗi chuyển hướng từ màn hình trip-loading
+  useEffect(() => {
+    if (params.failed === '1') {
+      setFailedTripNotice({
+        destination: params.destination,
+        reason:
+          params.failReason ||
+          'Hệ thống AI gặp sự cố kết nối hoặc quá tải tạm thời. WEGO đã tự động hoàn lại 1 lượt tạo vào tài khoản của bạn.',
+      });
+      if (userId) {
+        void refreshProfile();
+      }
+    }
+  }, [params.failed, params.destination, params.failReason, userId, refreshProfile]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (userId) void refreshProfile();
+    }, [userId, refreshProfile]),
+  );
 
   useEffect(() => {
-    if (user) {
-      usersApi
-        .getMyProfile()
-        .then((p) => {
-          if (p && typeof p.remainingTrips === 'number') {
-            updateUser({ remainingTrips: p.remainingTrips });
-          }
-        })
-        .catch(() => {});
-    }
     if (viewMode === 'my-trips') {
       setLoadingTrips(true);
       fetchTrips().finally(() => setLoadingTrips(false));
     }
-  }, [viewMode, fetchTrips, user?.id]);
+  }, [viewMode, fetchTrips]);
 
   const onRefreshTrips = useCallback(async () => {
     setRefreshingTrips(true);
-    await fetchTrips();
+    await Promise.all([fetchTrips(), refreshProfile()]);
     setRefreshingTrips(false);
-  }, [fetchTrips]);
+  }, [fetchTrips, refreshProfile]);
 
-  const handleJoinTrip = async () => {
-    const raw = joinInput.trim();
+  // Tự động làm mới khi app active trở lại
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && viewMode === 'my-trips') {
+        fetchTrips();
+      }
+    });
+    return () => sub.remove();
+  }, [viewMode, fetchTrips]);
+
+  // Polling nhẹ (8s) tự động cập nhật nếu trong danh sách có chuyến đi đang GENERATING
+  useEffect(() => {
+    const hasGenerating = myTrips.some((t) => t.status === 'GENERATING');
+    if (!hasGenerating || viewMode !== 'my-trips') return;
+
+    const interval = setInterval(() => {
+      fetchTrips();
+    }, 8000);
+
+    return () => clearInterval(interval);
+  }, [myTrips, viewMode, fetchTrips]);
+
+  const handleJoinTrip = async (input = joinInput) => {
+    if (joinInFlightRef.current) return;
+    const raw = input.trim();
     if (!raw) {
       toast.warning('Vui lòng nhập mã mời hoặc dán liên kết mời.');
       return;
     }
-    const token = raw.replace(/^.*\/join\//, '').trim();
+    const token = parseTripInviteToken(raw);
+    if (!token) {
+      toast.warning('Mã mời hoặc liên kết mời không hợp lệ.');
+      return;
+    }
+    if (!user) {
+      setJoinModalVisible(false);
+      setScanQrVisible(false);
+      router.push({ pathname: '/(auth)/login', params: { inviteToken: token } });
+      return;
+    }
+    joinInFlightRef.current = true;
     try {
       setJoiningTrip(true);
       const res = await tripsApi.acceptInvite(token);
@@ -453,41 +749,39 @@ export default function TripScreen() {
       fetchTrips();
       router.push({
         pathname: '/trip-plan-detail' as any,
-        params: { tripId: String(res.tripId) },
+        params: { id: String(res.tripId) },
       });
-    } catch (err: any) {
-      const msg =
-        err?.response?.data?.message || err?.message || 'Mã mời không đúng hoặc đã hết hạn.';
-      toast.error(
-        typeof msg === 'string' ? msg : 'Không thể tham gia chuyến đi.',
-        'Không thể tham gia',
-      );
+    } catch (err: unknown) {
+      toast.error(getFriendlyErrorMessage(err), 'Không thể tham gia');
     } finally {
+      joinInFlightRef.current = false;
       setJoiningTrip(false);
     }
   };
 
   const handleDeleteTrip = (tripId: number, title: string) => {
-    Alert.alert(
-      'Xóa chuyến đi?',
-      `Bạn có chắc chắn muốn xóa chuyến đi "${title}"? Thao tác này không thể hoàn tác.`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xác nhận xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await tripsApi.deleteTrip(tripId);
-              setMyTrips((prev) => prev.filter((t) => t.id !== tripId));
-              toast.success('Đã xóa chuyến đi thành công!');
-            } catch (err) {
-              toast.error(getFriendlyErrorMessage(err));
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Xóa chuyến đi?',
+      message: `Bạn có chắc chắn muốn xóa chuyến đi "${title}"? Thao tác này không thể hoàn tác.`,
+      confirmText: 'Xác nhận xóa',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'trash-outline',
+      onConfirm: async () => {
+        try {
+          setConfirmModalLoading(true);
+          await tripsApi.deleteTrip(tripId);
+          setMyTrips((prev) => prev.filter((t) => t.id !== tripId));
+          toast.success('Đã xóa chuyến đi thành công!');
+          setConfirmModal(null);
+        } catch (err) {
+          toast.error(getFriendlyErrorMessage(err));
+        } finally {
+          setConfirmModalLoading(false);
+        }
+      },
+    });
   };
 
   const removePlace = (id: string | number) => {
@@ -518,23 +812,54 @@ export default function TripScreen() {
     );
   };
 
-  const handleSearchPlaces = async (queryText: string) => {
-    setSearchQuery(queryText);
-    const trimmed = queryText.trim();
-    if (!trimmed) {
+  const executeSearchPlaces = async (text: string, seq = ++searchReqSeqRef.current) => {
+    const trimmed = text.trim();
+    if (trimmed.length < 2) {
       setSearchResults([]);
+      setSearchLoading(false);
       return;
     }
 
+    setSearchLoading(true);
     try {
-      setSearchLoading(true);
       const results = await placesApi.searchPlaces(trimmed, 15);
-      setSearchResults(results);
+      // Chỉ cập nhật kết quả nếu đây là request mới nhất (tránh race condition)
+      if (seq === searchReqSeqRef.current) {
+        setSearchResults(Array.isArray(results) ? results : []);
+      }
     } catch {
-      setSearchResults([]);
+      if (seq === searchReqSeqRef.current) {
+        setSearchResults([]);
+      }
     } finally {
-      setSearchLoading(false);
+      if (seq === searchReqSeqRef.current) {
+        setSearchLoading(false);
+      }
     }
+  };
+
+  const handleSearchPlaces = (queryText: string) => {
+    setSearchQuery(queryText);
+    const seq = ++searchReqSeqRef.current;
+
+    // Hủy timer debounce trước đó
+    if (searchDebounceTimerRef.current) {
+      clearTimeout(searchDebounceTimerRef.current);
+      searchDebounceTimerRef.current = null;
+    }
+
+    const trimmed = queryText.trim();
+    if (trimmed.length < 2) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+
+    // Đặt lịch tìm kiếm sau 400ms không gõ thêm
+    setSearchLoading(true);
+    searchDebounceTimerRef.current = setTimeout(() => {
+      void executeSearchPlaces(trimmed, seq);
+    }, 400);
   };
 
   const handleAddPlace = () => {
@@ -542,7 +867,7 @@ export default function TripScreen() {
     const dest = tripName.trim() || params.destination || '';
     if (dest && searchResults.length === 0) {
       setSearchQuery(dest);
-      handleSearchPlaces(dest);
+      void executeSearchPlaces(dest);
     }
   };
 
@@ -578,6 +903,8 @@ export default function TripScreen() {
   };
 
   const handleSubmitPlan = async () => {
+    if (isSubmittingPlanRef.current) return;
+
     const destination = tripName.trim() || selectedPlaces[0]?.name;
     if (!destination) {
       toast.warning('Vui lòng nhập tên điểm đến hoặc chọn ít nhất một địa điểm.');
@@ -585,32 +912,50 @@ export default function TripScreen() {
     }
 
     if (!user) {
-      Alert.alert('Yêu cầu đăng nhập', 'Vui lòng đăng nhập để tạo chuyến đi bằng AI.', [
-        { text: 'Hủy', style: 'cancel' },
-        { text: 'Đăng nhập', onPress: () => router.push('/(auth)/login' as never) },
-      ]);
+      setConfirmModal({
+        visible: true,
+        title: 'Yêu cầu đăng nhập',
+        message: 'Vui lòng đăng nhập tài khoản WEGO để tạo chuyến đi tự động bằng AI.',
+        confirmText: 'Đăng nhập ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/(auth)/login' as never);
+        },
+      });
       return;
     }
 
     if ((user.remainingTrips ?? 0) <= 0) {
-      Alert.alert(
-        'Hết lượt tạo chuyến đi AI',
-        'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt tạo chuyến đi AI',
+        message:
+          'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
+        confirmText: 'Xem gói dịch vụ',
+        cancelText: 'Để sau',
+        variant: 'warning',
+        icon: 'flash-outline',
+        onConfirm: () => {
+          setConfirmModal(null);
+          router.push('/pricing' as never);
+        },
+      });
       return;
     }
 
+    isSubmittingPlanRef.current = true;
     setIsSubmitting(true);
     try {
       const companionMap: Record<string, string> = {
         SOLO: 'Đi một mình',
         COUPLE: 'Cặp đôi',
-        FAMILY: 'Gia đình',
         FRIENDS: 'Bạn bè',
+        FAMILY_WITH_KIDS: 'Gia đình có trẻ nhỏ',
+        FAMILY_WITH_ELDERLY: 'Gia đình có người cao tuổi',
+        FAMILY: 'Gia đình',
       };
       const companion = companionMap[selectedCompanion] || selectedCompanion || 'Cặp đôi';
 
@@ -628,8 +973,8 @@ export default function TripScreen() {
         numberOfDays,
         startDate: startDateStr,
         numberOfPeople: peopleCount,
-        budget: budget * 1000000,
-        travelCompanion: companion,
+        budget: safeBudget * 1000000,
+        travelCompanion: selectedCompanion,
         transportations: selectedTransports.length > 0 ? selectedTransports : undefined,
         arrivalTime: arrivalTime.trim() || undefined,
         returnDepartureTime: returnDepartureTime.trim() || undefined,
@@ -637,35 +982,60 @@ export default function TripScreen() {
         selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds : undefined,
       });
 
-      router.push({
-        pathname: '/trip-loading' as any,
-        params: {
-          tripId: String(res.tripId),
-          destination,
-          peopleCount: peopleCount.toString(),
-          days: numberOfDays.toString(),
-          budget: budget.toString(),
-          companion,
-          interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : '',
-          startDate: startDateStr,
-          selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds.join(',') : '',
-        },
-      });
+      // The accepted request has already consumed one credit on BE.
+      updateUser({ remainingTrips: Math.max(0, (user.remainingTrips ?? 0) - 1) });
+      void refreshProfile();
+
+      // Snapshot before resetting: the loading route can restore this form if generation fails.
+      const loadingParams = {
+        tripId: String(res.tripId),
+        destination,
+        tripName: tripName.trim() || destination,
+        peopleCount: peopleCount.toString(),
+        days: numberOfDays.toString(),
+        budget: safeBudget.toString(),
+        companion,
+        travelCompanion: selectedCompanion,
+        transportations: selectedTransports.join(','),
+        arrivalTime,
+        returnDepartureTime,
+        interests: selectedInterests.length > 0 ? selectedInterests.join(', ') : '',
+        startDate: startDateStr,
+        selectedPlaceIds: selectedPlaceIds.length > 0 ? selectedPlaceIds.join(',') : '',
+      };
+      resetSubmittedForm();
+      setSubmittedTripParams(loadingParams);
     } catch (err) {
       const msg = getFriendlyErrorMessage(err);
-      if (msg.includes('Không đủ lượt tạo trip') || msg.includes('credit')) {
-        Alert.alert(
-          'Hết lượt tạo chuyến đi AI',
-          'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục!',
-          [
-            { text: 'Để sau', style: 'cancel' },
-            { text: 'Mua gói ngay', onPress: () => router.push('/pricing' as never) },
-          ],
+      if (err instanceof RequestTimeoutError) {
+        void refreshProfile();
+        toast.warning(
+          'Chưa xác định được yêu cầu đã được tiếp nhận hay chưa. Vui lòng kiểm tra mục Chuyến đi trước khi tạo lại.',
+          'Máy chủ phản hồi quá lâu',
         );
+        return;
+      }
+      if (msg.includes('Không đủ lượt tạo trip') || msg.includes('credit')) {
+        void refreshProfile();
+        setConfirmModal({
+          visible: true,
+          title: 'Hết lượt tạo chuyến đi AI',
+          message:
+            'Bạn đã sử dụng hết số lượt tạo chuyến đi có sẵn. Mua thêm gói để tiếp tục trải nghiệm tính năng này!',
+          confirmText: 'Xem gói dịch vụ',
+          cancelText: 'Để sau',
+          variant: 'warning',
+          icon: 'flash-outline',
+          onConfirm: () => {
+            setConfirmModal(null);
+            router.push('/pricing' as never);
+          },
+        });
       } else {
         toast.error(msg, 'Không thể tạo chuyến đi');
       }
     } finally {
+      isSubmittingPlanRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -673,44 +1043,93 @@ export default function TripScreen() {
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'DRAFT':
-        return { label: 'Bản thảo', bg: '#FEF3C7', color: '#92400E' };
+        return { label: 'Bản nháp', bg: '#FEF3C7', color: themeColor('#92400E') };
       case 'PLANNING':
-        return { label: 'Đang lên kế hoạch', bg: '#DBEAFE', color: '#1E40AF' };
+        return { label: 'Đang lên kế hoạch', bg: '#DBEAFE', color: themeColor('#1E40AF') };
       case 'CONFIRMED':
-        return { label: 'Đã chốt', bg: '#D1FAE5', color: '#065F46' };
+        return { label: 'Đã chốt', bg: '#D1FAE5', color: themeColor('#065F46') };
       case 'COMPLETED':
-        return { label: 'Đã hoàn thành', bg: '#DCFCE7', color: '#15803D' };
+        return { label: 'Đã hoàn thành', bg: '#DCFCE7', color: themeColor('#15803D') };
       case 'CANCELLED':
-        return { label: 'Đã hủy', bg: '#FEE2E2', color: '#991B1B' };
+        return { label: 'Đã hủy', bg: '#FEE2E2', color: themeColor('#991B1B') };
       default:
-        return { label: status, bg: '#F1F5F9', color: '#475569' };
+        return { label: status, bg: '#F1F5F9', color: themeColor('#475569') };
     }
+  };
+
+  const renderFailureBanner = () => {
+    if (!failedTripNotice) return null;
+
+    return (
+      <View
+        style={{
+          marginHorizontal: Spacing.lg,
+          marginBottom: Spacing.md,
+          backgroundColor: '#FEF2F2',
+          borderRadius: 12,
+          padding: Spacing.md,
+          borderWidth: 1.5,
+          borderColor: '#FECACA',
+          gap: 10,
+        }}
+      >
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+          }}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              flex: 1,
+              paddingRight: 8,
+            }}
+          >
+            <Ionicons name="alert-circle" size={22} color="#DC2626" />
+            <Text style={{ fontSize: 14, fontWeight: '700', color: '#991B1B', flex: 1 }}>
+              Tạo lịch trình AI chưa thành công
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setFailedTripNotice(null)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <Ionicons name="close" size={18} color="#991B1B" />
+          </Pressable>
+        </View>
+
+        <Text style={{ fontSize: 12.5, color: '#B91C1C', lineHeight: 18 }}>
+          {failedTripNotice.reason ||
+            'Hệ thống AI gặp sự cố kết nối hoặc quá tải tạm thời. WEGO đã tự động hoàn lại 1 lượt tạo vào tài khoản của bạn.'}
+        </Text>
+
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginTop: 2,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Ionicons name="shield-checkmark" size={15} color="#15803D" />
+            <Text style={{ fontSize: 12, color: '#15803D', fontWeight: '600' }}>
+              Đã hoàn 1 lượt tạo
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
   };
 
   return (
     <SafeAreaView style={styles.safe}>
       {/* Top Header */}
-      <View style={styles.header}>
-        <WegoLogo variant="blue" size="md" />
-        <View style={styles.headerRight}>
-          <Pressable
-            accessibilityLabel="Trò chuyện AI"
-            accessibilityRole="button"
-            onPress={() => router.push('/chat')}
-            style={styles.iconBtn}
-          >
-            <Ionicons name="chatbox-outline" size={18} color="#1E293B" />
-          </Pressable>
-          <NotificationBell size={18} color="#1E293B" style={styles.iconBtn} />
-          <Pressable
-            accessibilityLabel="Hồ sơ cá nhân"
-            accessibilityRole="button"
-            onPress={() => router.push('/(main)/profile' as never)}
-          >
-            <UserAvatar size={34} style={styles.avatar} />
-          </Pressable>
-        </View>
-      </View>
+      <MainTopBar />
 
       {/* Top View Mode Switcher: My Trips vs Create Trip */}
       <View style={styles.modeSwitcher}>
@@ -721,7 +1140,7 @@ export default function TripScreen() {
           <Ionicons
             name="map-outline"
             size={16}
-            color={viewMode === 'my-trips' ? '#FFFFFF' : '#475569'}
+            color={themeColor(viewMode === 'my-trips' ? '#FFFFFF' : '#475569')}
           />
           <Text style={[styles.modeTabText, viewMode === 'my-trips' && styles.modeTabTextActive]}>
             Chuyến đi của tôi
@@ -735,7 +1154,7 @@ export default function TripScreen() {
           <Ionicons
             name="sparkles-outline"
             size={16}
-            color={viewMode === 'create' ? '#FFFFFF' : '#475569'}
+            color={themeColor(viewMode === 'create' ? '#FFFFFF' : '#475569')}
           />
           <Text style={[styles.modeTabText, viewMode === 'create' && styles.modeTabTextActive]}>
             + Tạo chuyến mới
@@ -789,10 +1208,12 @@ export default function TripScreen() {
                 setJoinModalVisible(true);
               }}
             >
-              <Ionicons name="key-outline" size={13} color="#0058A8" />
+              <Ionicons name="key-outline" size={13} color={themeColor('#0058A8')} />
               <Text style={styles.joinTripHeaderBtnText}>+ Nhập mã mời</Text>
             </Pressable>
           </View>
+
+          {renderFailureBanner()}
 
           {loadingTrips ? (
             <TripListSkeleton count={3} />
@@ -804,8 +1225,14 @@ export default function TripScreen() {
                 paddingHorizontal: Spacing.lg,
               }}
             >
-              <Ionicons name="alert-circle-outline" size={40} color={Colors.error} />
-              <Text style={{ marginTop: Spacing.sm, color: Colors.error, textAlign: 'center' }}>
+              <Ionicons name="alert-circle-outline" size={40} color={themeColor(Colors.error)} />
+              <Text
+                style={{
+                  marginTop: Spacing.sm,
+                  color: themeColor(Colors.error),
+                  textAlign: 'center',
+                }}
+              >
                 {tripsError}
               </Text>
               <Pressable
@@ -813,12 +1240,12 @@ export default function TripScreen() {
                   marginTop: Spacing.md,
                   paddingVertical: 8,
                   paddingHorizontal: 16,
-                  backgroundColor: Colors.blue600,
+                  backgroundColor: themeColor(Colors.blue600, 'background'),
                   borderRadius: 8,
                 }}
                 onPress={fetchTrips}
               >
-                <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>Thử lại</Text>
+                <Text style={{ color: themeColor('#FFFFFF'), fontWeight: '600' }}>Thử lại</Text>
               </Pressable>
             </View>
           ) : myTrips.length === 0 ? (
@@ -829,13 +1256,13 @@ export default function TripScreen() {
                 paddingHorizontal: Spacing.xl,
               }}
             >
-              <Ionicons name="compass-outline" size={54} color="#CBD5E1" />
+              <Ionicons name="compass-outline" size={54} color={themeColor('#CBD5E1')} />
               <Text
                 style={{
                   marginTop: Spacing.md,
                   fontSize: 17,
                   fontWeight: '700',
-                  color: Colors.textPrimary,
+                  color: themeColor(Colors.textPrimary),
                 }}
               >
                 {roleFilter === 'MEMBER'
@@ -845,7 +1272,7 @@ export default function TripScreen() {
               <Text
                 style={{
                   marginTop: 6,
-                  color: Colors.textMuted,
+                  color: themeColor(Colors.textMuted),
                   textAlign: 'center',
                   lineHeight: 20,
                 }}
@@ -862,6 +1289,97 @@ export default function TripScreen() {
           ) : (
             <View style={{ paddingHorizontal: Spacing.lg, gap: Spacing.md, marginTop: Spacing.sm }}>
               {myTrips.map((trip) => {
+                if (trip.status === 'GENERATING') {
+                  return (
+                    <Pressable
+                      key={trip.id}
+                      style={[
+                        styles.tripCard,
+                        {
+                          borderColor: '#93C5FD',
+                          borderWidth: 1.5,
+                          backgroundColor: '#F8FAFC',
+                          padding: Spacing.md,
+                        },
+                      ]}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/trip-loading',
+                          params: {
+                            tripId: String(trip.id),
+                            destination: (trip as any).destination || trip.title,
+                          },
+                        })
+                      }
+                    >
+                      <View style={{ gap: 10 }}>
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                          }}
+                        >
+                          <View
+                            style={[
+                              styles.badgePill,
+                              {
+                                backgroundColor: '#EFF6FF',
+                                borderColor: '#BFDBFE',
+                                borderWidth: 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.badgePillText,
+                                { color: '#1D4ED8', fontWeight: '700' },
+                              ]}
+                            >
+                              ⏳ Đang tạo lịch trình...
+                            </Text>
+                          </View>
+                          <ActivityIndicator size="small" color="#0052B4" />
+                        </View>
+
+                        <Text style={styles.tripCardTitle} numberOfLines={1}>
+                          {trip.title || `Chuyến đi ${(trip as any).destination || ''}`}
+                        </Text>
+
+                        <Text
+                          style={{
+                            fontSize: FontSize.xs + 1,
+                            color: '#64748B',
+                            lineHeight: 18,
+                          }}
+                        >
+                          AI đang lên kế hoạch cho chuyến đi. Bấm vào đây để tiếp tục theo dõi tiến
+                          trình.
+                        </Text>
+
+                        <View
+                          style={{
+                            height: 4,
+                            backgroundColor: '#DBEAFE',
+                            borderRadius: 2,
+                            overflow: 'hidden',
+                            marginTop: 4,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: '60%',
+                              height: '100%',
+                              backgroundColor: '#0052B4',
+                              borderRadius: 2,
+                            }}
+                          />
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                }
+
                 const statusBadge = getStatusBadge(trip.status);
 
                 return (
@@ -894,21 +1412,33 @@ export default function TripScreen() {
                           gap: 8,
                         }}
                       >
-                        <View style={[styles.badgePill, { backgroundColor: statusBadge.bg }]}>
-                          <Text style={[styles.badgePillText, { color: statusBadge.color }]}>
+                        <View
+                          style={[
+                            styles.badgePill,
+                            { backgroundColor: themeColor(statusBadge.bg, 'background') },
+                          ]}
+                        >
+                          <Text
+                            style={[styles.badgePillText, { color: themeColor(statusBadge.color) }]}
+                          >
                             {statusBadge.label}
                           </Text>
                         </View>
                         <View
                           style={[
                             styles.badgePill,
-                            { backgroundColor: trip.isOwner ? '#EFF6FF' : '#F1F5F9' },
+                            {
+                              backgroundColor: themeColor(
+                                trip.isOwner ? '#EFF6FF' : '#F1F5F9',
+                                'background',
+                              ),
+                            },
                           ]}
                         >
                           <Text
                             style={[
                               styles.badgePillText,
-                              { color: trip.isOwner ? '#1D4ED8' : '#475569' },
+                              { color: themeColor(trip.isOwner ? '#1D4ED8' : '#475569') },
                             ]}
                           >
                             {trip.isOwner ? 'Chủ chuyến đi' : 'Thành viên'}
@@ -922,17 +1452,25 @@ export default function TripScreen() {
 
                       <View style={styles.tripCardMetaRow}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons name="calendar-outline" size={13} color="#64748B" />
+                          <Ionicons
+                            name="calendar-outline"
+                            size={13}
+                            color={themeColor('#64748B')}
+                          />
                           <Text style={styles.tripCardMetaText}>{trip.totalDays} ngày</Text>
                         </View>
 
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons name="location-outline" size={13} color="#64748B" />
+                          <Ionicons
+                            name="location-outline"
+                            size={13}
+                            color={themeColor('#64748B')}
+                          />
                           <Text style={styles.tripCardMetaText}>{trip.totalPlaces} địa điểm</Text>
                         </View>
 
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Ionicons name="people-outline" size={13} color="#64748B" />
+                          <Ionicons name="people-outline" size={13} color={themeColor('#64748B')} />
                           <Text style={styles.tripCardMetaText}>{trip.memberCount} thành viên</Text>
                         </View>
                       </View>
@@ -944,8 +1482,18 @@ export default function TripScreen() {
                             hitSlop={8}
                             onPress={() => handleDeleteTrip(trip.id, trip.title)}
                           >
-                            <Ionicons name="trash-outline" size={15} color="#EF4444" />
-                            <Text style={{ fontSize: 12, color: '#EF4444', fontWeight: '600' }}>
+                            <Ionicons
+                              name="trash-outline"
+                              size={15}
+                              color={themeColor('#EF4444')}
+                            />
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                color: themeColor('#EF4444'),
+                                fontWeight: '600',
+                              }}
+                            >
                               Xóa chuyến đi
                             </Text>
                           </Pressable>
@@ -982,25 +1530,31 @@ export default function TripScreen() {
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    backgroundColor: (user.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
+                    backgroundColor: themeColor(
+                      (user.remainingTrips ?? 0) > 0 ? '#EFF6FF' : '#FEF2F2',
+                      'background',
+                    ),
                     paddingHorizontal: 10,
                     paddingVertical: 5,
                     borderRadius: 16,
                     borderWidth: 1,
-                    borderColor: (user.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
+                    borderColor: themeColor(
+                      (user.remainingTrips ?? 0) > 0 ? '#BFDBFE' : '#FECACA',
+                      'border',
+                    ),
                     gap: 4,
                   }}
                 >
                   <Ionicons
                     name="flash"
                     size={13}
-                    color={(user.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626'}
+                    color={themeColor((user.remainingTrips ?? 0) > 0 ? '#2563EB' : '#DC2626')}
                   />
                   <Text
                     style={{
                       fontSize: 12,
                       fontWeight: '700',
-                      color: (user.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626',
+                      color: themeColor((user.remainingTrips ?? 0) > 0 ? '#1D4ED8' : '#DC2626'),
                     }}
                   >
                     {(user.remainingTrips ?? 0) > 0
@@ -1014,26 +1568,28 @@ export default function TripScreen() {
                   style={{
                     flexDirection: 'row',
                     alignItems: 'center',
-                    backgroundColor: '#F1F5F9',
+                    backgroundColor: themeColor('#F1F5F9', 'background'),
                     paddingHorizontal: 10,
                     paddingVertical: 5,
                     borderRadius: 16,
                     borderWidth: 1,
-                    borderColor: '#CBD5E1',
+                    borderColor: themeColor('#CBD5E1', 'border'),
                     gap: 4,
                   }}
                 >
-                  <Ionicons name="log-in-outline" size={13} color="#475569" />
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: '#475569' }}>
+                  <Ionicons name="log-in-outline" size={13} color={themeColor('#475569')} />
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: themeColor('#475569') }}>
                     Đăng nhập
                   </Text>
                 </Pressable>
               )}
             </View>
-            <Text style={{ color: Colors.textMuted, fontSize: 13, marginTop: 2 }}>
+            <Text style={{ color: themeColor(Colors.textMuted), fontSize: 13, marginTop: 2 }}>
               Điền nhu cầu để AI tối ưu hóa lịch trình và điểm đến cho bạn
             </Text>
           </View>
+
+          {renderFailureBanner()}
 
           {/* Out of Credits Alert Banner */}
           {user && (user.remainingTrips ?? 0) <= 0 && (
@@ -1042,39 +1598,39 @@ export default function TripScreen() {
               style={{
                 marginHorizontal: Spacing.lg,
                 marginBottom: Spacing.md,
-                backgroundColor: '#FFFBEB',
+                backgroundColor: themeColor('#FFFBEB', 'background'),
                 borderRadius: 12,
                 padding: Spacing.md,
                 borderWidth: 1,
-                borderColor: '#FDE68A',
+                borderColor: themeColor('#FDE68A', 'border'),
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 10,
               }}
             >
-              <Ionicons name="information-circle" size={24} color="#D97706" />
+              <Ionicons name="information-circle" size={24} color={themeColor('#D97706')} />
               <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 13, fontWeight: '700', color: '#92400E' }}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: themeColor('#92400E') }}>
                   Bạn đã sử dụng hết lượt tạo chuyến đi AI
                 </Text>
-                <Text style={{ fontSize: 12, color: '#B45309', marginTop: 2 }}>
+                <Text style={{ fontSize: 12, color: themeColor('#B45309'), marginTop: 2 }}>
                   Nhấn vào đây để xem các gói dịch vụ và mua thêm lượt tạo.
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={16} color="#D97706" />
+              <Ionicons name="chevron-forward" size={16} color={themeColor('#D97706')} />
             </Pressable>
           )}
 
           {/* Basic Info Form */}
           <View style={styles.section}>
             <View style={styles.formGroup}>
-              <Text style={styles.label}>Điểm đến hoặc Tên chuyến đi</Text>
+              <Text style={styles.label}>Điểm đến (Tỉnh / Thành phố)</Text>
               <TextInput
                 style={styles.input}
                 value={tripName}
                 onChangeText={setTripName}
-                placeholder="Ví dụ: Đà Lạt, Phú Quốc, Hạ Long..."
-                placeholderTextColor={Colors.blue200}
+                placeholder="Ví dụ: Đà Lạt, Phú Quốc, Đà Nẵng, Hà Nội..."
+                placeholderTextColor={themeColor(Colors.textMuted)}
               />
             </View>
 
@@ -1093,13 +1649,13 @@ export default function TripScreen() {
                     <Ionicons
                       name="calendar-outline"
                       size={15}
-                      color="#1E293B"
+                      color={themeColor('#1E293B')}
                       style={{ marginRight: 4 }}
                     />
                     <Text style={styles.stepperValue}>{numberOfDays} ngày</Text>
                   </View>
                   <Pressable
-                    onPress={() => setNumberOfDays((d) => Math.min(10, d + 1))}
+                    onPress={() => setNumberOfDays((d) => Math.min(7, d + 1))}
                     style={styles.stepperBtn}
                     hitSlop={6}
                   >
@@ -1122,7 +1678,7 @@ export default function TripScreen() {
                     <Ionicons
                       name="people-outline"
                       size={15}
-                      color="#1E293B"
+                      color={themeColor('#1E293B')}
                       style={{ marginRight: 4 }}
                     />
                     <Text style={styles.stepperValue}>{peopleCount}</Text>
@@ -1149,7 +1705,7 @@ export default function TripScreen() {
                 }}
               >
                 <Text style={styles.label}>Ngày khởi hành</Text>
-                <Text style={{ fontSize: 11, color: '#0052B4', fontWeight: '600' }}>
+                <Text style={{ fontSize: 11, color: themeColor('#0052B4'), fontWeight: '600' }}>
                   {formatDisplayDate(startDateStr)}
                 </Text>
               </View>
@@ -1193,8 +1749,10 @@ export default function TripScreen() {
                   style={[styles.quickDateChip, styles.customDateBtn]}
                   onPress={() => setShowDatePicker(true)}
                 >
-                  <Ionicons name="calendar-outline" size={12} color="#0052B4" />
-                  <Text style={[styles.quickDateChipText, { color: '#0052B4' }]}>Chọn ngày</Text>
+                  <Ionicons name="calendar-outline" size={12} color={themeColor('#0052B4')} />
+                  <Text style={[styles.quickDateChipText, { color: themeColor('#0052B4') }]}>
+                    Chọn ngày
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -1206,7 +1764,11 @@ export default function TripScreen() {
               <Text style={styles.sectionTitle}>Địa điểm gợi ý</Text>
               <Pressable style={styles.addBtn} onPress={handleAddPlace} hitSlop={6}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  <Ionicons name="add-circle-outline" size={16} color={Colors.blue500} />
+                  <Ionicons
+                    name="add-circle-outline"
+                    size={16}
+                    color={themeColor(Colors.blue500)}
+                  />
                   <Text style={styles.addBtnText}>Thêm mới</Text>
                 </View>
               </Pressable>
@@ -1215,7 +1777,7 @@ export default function TripScreen() {
             {selectedPlaces.length === 0 ? (
               <Pressable style={styles.emptyPlacesCard} onPress={handleAddPlace}>
                 <View style={styles.emptyPlacesIconWrap}>
-                  <Ionicons name="location-outline" size={20} color="#0052B4" />
+                  <Ionicons name="location-outline" size={20} color={themeColor('#0052B4')} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.emptyPlacesTitle}>Chưa có địa điểm ưu tiên</Text>
@@ -1223,7 +1785,7 @@ export default function TripScreen() {
                     {'Nhấn "Thêm mới" để tìm và gắn địa điểm chắc chắn có trong lịch trình'}
                   </Text>
                 </View>
-                <Ionicons name="add-circle" size={22} color="#0052B4" />
+                <Ionicons name="add-circle" size={22} color={themeColor('#0052B4')} />
               </Pressable>
             ) : (
               <ScrollView
@@ -1247,7 +1809,7 @@ export default function TripScreen() {
                       style={styles.deleteBtn}
                       hitSlop={6}
                     >
-                      <Ionicons name="close" size={13} color="#FFFFFF" />
+                      <Ionicons name="close" size={13} color={themeColor('#FFFFFF')} />
                     </Pressable>
                     <Text style={styles.placeName} numberOfLines={1}>
                       {place.name}
@@ -1280,7 +1842,7 @@ export default function TripScreen() {
                         <Ionicons
                           name={need.icon}
                           size={17}
-                          color={checked ? '#0066CC' : '#64748B'}
+                          color={themeColor(checked ? '#0066CC' : '#64748B')}
                         />
                       </View>
                       <View style={{ flex: 1 }}>
@@ -1305,7 +1867,9 @@ export default function TripScreen() {
                     </View>
 
                     <View style={[styles.checkbox, checked && styles.checkboxChecked]}>
-                      {checked && <Ionicons name="checkmark" size={12} color="#FFFFFF" />}
+                      {checked && (
+                        <Ionicons name="checkmark" size={12} color={themeColor('#FFFFFF')} />
+                      )}
                     </View>
                   </Pressable>
                 );
@@ -1328,7 +1892,7 @@ export default function TripScreen() {
                     <Ionicons
                       name={item.icon}
                       size={15}
-                      color={selected ? '#FFFFFF' : '#475569'}
+                      color={themeColor(selected ? '#FFFFFF' : '#475569')}
                       style={{ marginRight: 5 }}
                     />
                     <Text style={[styles.styleChipText, selected && styles.styleChipTextSelected]}>
@@ -1342,7 +1906,12 @@ export default function TripScreen() {
 
           {/* 2b. Phương tiện di chuyển */}
           <View style={styles.cardSection}>
-            <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
+            <View style={{ marginBottom: Spacing.xs }}>
+              <Text style={styles.cardSectionTitle}>Phương tiện di chuyển</Text>
+              <Text style={styles.cardSectionSubtitle}>
+                Có thể chọn nhiều (VD: Máy bay đến nơi + Xe máy đi lại)
+              </Text>
+            </View>
             <View style={styles.stylesWrap}>
               {TRANSPORTATION_OPTIONS.map((item) => {
                 const selected = selectedTransports.includes(item.id);
@@ -1355,7 +1924,7 @@ export default function TripScreen() {
                     <Ionicons
                       name={item.icon}
                       size={15}
-                      color={selected ? '#FFFFFF' : '#475569'}
+                      color={themeColor(selected ? '#FFFFFF' : '#475569')}
                       style={{ marginRight: 5 }}
                     />
                     <Text style={[styles.styleChipText, selected && styles.styleChipTextSelected]}>
@@ -1375,7 +1944,7 @@ export default function TripScreen() {
             >
               <View style={{ flex: 1 }}>
                 <View style={styles.advancedTitleRow}>
-                  <Ionicons name="time" size={17} color="#0052B4" />
+                  <Ionicons name="time" size={17} color={themeColor('#0052B4')} />
                   <Text style={styles.cardSectionTitle}>Khung giờ di chuyển (Tùy chọn)</Text>
                 </View>
                 <Text style={styles.advancedSubtitle}>
@@ -1387,7 +1956,7 @@ export default function TripScreen() {
               <Ionicons
                 name={showAdvancedTimes ? 'chevron-up' : 'chevron-down'}
                 size={18}
-                color="#64748B"
+                color={themeColor('#64748B')}
               />
             </Pressable>
 
@@ -1401,7 +1970,7 @@ export default function TripScreen() {
                       value={arrivalTime}
                       onChangeText={setArrivalTime}
                       placeholder="VD: 10:30"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={themeColor(Colors.textMuted)}
                     />
                     <View style={styles.quickTimeRow}>
                       {['08:00', '10:30', '13:00'].map((t) => (
@@ -1433,7 +2002,7 @@ export default function TripScreen() {
                       value={returnDepartureTime}
                       onChangeText={setReturnDepartureTime}
                       placeholder="VD: 16:00"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={themeColor(Colors.textMuted)}
                     />
                     <View style={styles.quickTimeRow}>
                       {['14:00', '16:00', '19:00'].map((t) => (
@@ -1468,27 +2037,106 @@ export default function TripScreen() {
           {/* 3. Ngân sách dự kiến */}
           <View style={styles.cardSection}>
             <View style={styles.budgetHeader}>
-              <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
-              <Text style={styles.budgetValue}>{budget}tr VNĐ</Text>
+              <View>
+                <Text style={styles.cardSectionTitle}>Ngân sách dự kiến</Text>
+                {(() => {
+                  const perPersonPerDay = Math.round(
+                    (safeBudget * 1000000) / (numberOfDays * peopleCount),
+                  );
+                  const perPersonText =
+                    perPersonPerDay >= 1000000
+                      ? `${(perPersonPerDay / 1000000).toFixed(1)}tr`
+                      : `${Math.round(perPersonPerDay / 1000)}k`;
+                  const tierLabel =
+                    perPersonPerDay < 600000
+                      ? 'Tiết kiệm'
+                      : perPersonPerDay <= 1500000
+                        ? 'Tiêu chuẩn'
+                        : 'Cao cấp';
+                  return (
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        color: '#0066CC',
+                        fontWeight: '600',
+                        marginTop: 2,
+                      }}
+                    >
+                      ~{perPersonText}/người/ngày • {tierLabel}
+                    </Text>
+                  );
+                })()}
+              </View>
+              <Text style={styles.budgetValue}>{safeBudget}tr VNĐ</Text>
             </View>
 
-            <View style={styles.sliderTrackContainer}>
+            <View
+              style={styles.sliderTrackContainer}
+              onLayout={(e) => {
+                const w = e.nativeEvent.layout.width;
+                if (w > 0) {
+                  setSliderWidth(w);
+                  sliderWidthRef.current = w;
+                }
+              }}
+              {...(Platform.OS !== 'web' ? panResponder.panHandlers : {})}
+            >
               <View style={styles.sliderTrack} />
-              <View style={[styles.sliderActiveTrack, { width: `${(budget / 30) * 100}%` }]} />
-              <View style={[styles.sliderThumb, { left: `${(budget / 30) * 100}%` }]} />
-              <Pressable
-                style={StyleSheet.absoluteFill}
-                onPress={(e) => {
-                  const clickX = e.nativeEvent.locationX;
-                  const ratio = clickX / 300;
-                  const val = Math.max(1, Math.min(30, Math.round(ratio * 30)));
-                  setBudget(val);
-                }}
-              />
+              <View style={[styles.sliderActiveTrack, { width: `${(safeBudget / 30) * 100}%` }]} />
+              <View style={[styles.sliderThumb, { left: `${(safeBudget / 30) * 100}%` }]} />
+              {Platform.OS === 'web' ? (
+                React.createElement('input', {
+                  type: 'range',
+                  min: 1,
+                  max: 30,
+                  step: 1,
+                  value: safeBudget,
+                  onChange: (e: any) => {
+                    const val = Number(e.target.value);
+                    if (!isNaN(val)) setBudget(val);
+                  },
+                  style: {
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    width: '100%',
+                    height: '100%',
+                    opacity: 0,
+                    cursor: 'ew-resize',
+                    zIndex: 10,
+                    margin: 0,
+                    padding: 0,
+                  },
+                })
+              ) : (
+                <Pressable style={StyleSheet.absoluteFill} onPress={handleSliderPress} />
+              )}
             </View>
             <View style={styles.sliderLabels}>
               <Text style={styles.sliderLabelText}>TIẾT KIỆM (1tr)</Text>
               <Text style={styles.sliderLabelText}>SANG CHẢNH (30tr+)</Text>
+            </View>
+
+            {/* Quick budget chips */}
+            <View style={styles.budgetChipsContainer}>
+              {[2, 5, 10, 15, 20, 30].map((presetVal) => {
+                const isSelected = safeBudget === presetVal;
+                return (
+                  <Pressable
+                    key={presetVal}
+                    style={[styles.budgetChip, isSelected && styles.budgetChipActive]}
+                    onPress={() => setBudget(presetVal)}
+                  >
+                    <Text
+                      style={[styles.budgetChipText, isSelected && styles.budgetChipTextActive]}
+                    >
+                      {presetVal}tr
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           </View>
 
@@ -1500,11 +2148,11 @@ export default function TripScreen() {
               onPress={handleSubmitPlan}
             >
               {isSubmitting ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
               ) : (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                   <Text style={styles.submitBtnText}>Khởi tạo lịch trình AI</Text>
-                  <Ionicons name="sparkles" size={16} color="#FFFFFF" />
+                  <Ionicons name="sparkles" size={16} color={themeColor('#FFFFFF')} />
                 </View>
               )}
             </Pressable>
@@ -1535,22 +2183,22 @@ export default function TripScreen() {
                 onPress={() => setSearchModalVisible(false)}
                 hitSlop={8}
               >
-                <Ionicons name="close" size={22} color="#0F172A" />
+                <Ionicons name="close" size={22} color={themeColor('#0F172A')} />
               </Pressable>
             </View>
 
             <View style={styles.searchBar}>
-              <Ionicons name="search-outline" size={18} color="#64748B" />
+              <Ionicons name="search-outline" size={18} color={themeColor('#64748B')} />
               <TextInput
                 style={styles.searchBarInput}
                 placeholder="Tìm địa điểm (vd: Cầu Vàng, Bà Nà Hills)..."
-                placeholderTextColor="#94A3B8"
+                placeholderTextColor={themeColor(Colors.textMuted)}
                 value={searchQuery}
                 onChangeText={handleSearchPlaces}
                 autoCorrect={false}
                 clearButtonMode="while-editing"
               />
-              {searchLoading && <ActivityIndicator size="small" color="#0052B4" />}
+              {searchLoading && <ActivityIndicator size="small" color={themeColor('#0052B4')} />}
             </View>
           </View>
 
@@ -1563,7 +2211,7 @@ export default function TripScreen() {
             ListEmptyComponent={
               !searchLoading ? (
                 <View style={styles.emptySearchContainer}>
-                  <Ionicons name="map-outline" size={44} color="#CBD5E1" />
+                  <Ionicons name="map-outline" size={44} color={themeColor('#CBD5E1')} />
                   <Text style={styles.emptySearchTitle}>
                     {searchQuery.trim()
                       ? 'Không tìm thấy địa điểm phù hợp'
@@ -1604,7 +2252,7 @@ export default function TripScreen() {
                     </Text>
                     {item.formattedAddress ? (
                       <View style={styles.searchResultAddressRow}>
-                        <Ionicons name="location-outline" size={12} color="#64748B" />
+                        <Ionicons name="location-outline" size={12} color={themeColor('#64748B')} />
                         <Text style={styles.searchResultAddress} numberOfLines={1}>
                           {item.formattedAddress}
                         </Text>
@@ -1612,7 +2260,7 @@ export default function TripScreen() {
                     ) : null}
                     {item.rating ? (
                       <View style={styles.searchResultRatingRow}>
-                        <Ionicons name="star" size={12} color="#F59E0B" />
+                        <Ionicons name="star" size={12} color={themeColor('#F59E0B')} />
                         <Text style={styles.searchResultRatingText}>{item.rating.toFixed(1)}</Text>
                       </View>
                     ) : null}
@@ -1621,7 +2269,7 @@ export default function TripScreen() {
                     <Ionicons
                       name={isSelected ? 'checkmark-circle' : 'add-circle-outline'}
                       size={24}
-                      color={isSelected ? '#0052B4' : '#94A3B8'}
+                      color={themeColor(isSelected ? '#0052B4' : '#94A3B8')}
                     />
                   </View>
                 </Pressable>
@@ -1632,7 +2280,9 @@ export default function TripScreen() {
           <View style={styles.searchModalFooter}>
             <Text style={styles.selectedCountText}>
               Đã chọn:{' '}
-              <Text style={{ fontWeight: '700', color: '#0052B4' }}>{selectedPlaces.length}</Text>
+              <Text style={{ fontWeight: '700', color: themeColor('#0052B4') }}>
+                {selectedPlaces.length}
+              </Text>
               /10 địa điểm
             </Text>
             <Pressable
@@ -1660,7 +2310,7 @@ export default function TripScreen() {
                 disabled={calendarMonthOffset === 0}
                 style={[styles.calendarNavBtn, calendarMonthOffset === 0 && { opacity: 0.3 }]}
               >
-                <Ionicons name="chevron-back" size={18} color="#0052B4" />
+                <Ionicons name="chevron-back" size={18} color={themeColor('#0052B4')} />
               </Pressable>
               <Text style={styles.calendarMonthTitle}>
                 {getCalendarMonthTitle(calendarMonthOffset)}
@@ -1669,7 +2319,7 @@ export default function TripScreen() {
                 onPress={() => setCalendarMonthOffset((m) => Math.min(11, m + 1))}
                 style={styles.calendarNavBtn}
               >
-                <Ionicons name="chevron-forward" size={18} color="#0052B4" />
+                <Ionicons name="chevron-forward" size={18} color={themeColor('#0052B4')} />
               </Pressable>
             </View>
 
@@ -1707,7 +2357,8 @@ export default function TripScreen() {
                       style={[
                         styles.calendarDayText,
                         isSelected && styles.calendarDayTextSelected,
-                        dayObj.isToday && !isSelected && { color: '#0052B4', fontWeight: '700' },
+                        dayObj.isToday &&
+                          !isSelected && { color: themeColor('#0052B4'), fontWeight: '700' },
                       ]}
                     >
                       {dayObj.dayNum}
@@ -1729,7 +2380,12 @@ export default function TripScreen() {
         visible={joinModalVisible}
         transparent
         animationType="fade"
-        onRequestClose={() => setJoinModalVisible(false)}
+        onRequestClose={() => {
+          if (!joinInFlightRef.current) {
+            setScanQrVisible(false);
+            setJoinModalVisible(false);
+          }
+        }}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -1738,65 +2394,144 @@ export default function TripScreen() {
           <View style={styles.joinModalCard}>
             <View style={styles.joinModalHeader}>
               <View style={styles.joinModalIconCircle}>
-                <Ionicons name="key" size={20} color="#0052B4" />
+                <Ionicons name="key" size={20} color={themeColor('#0052B4')} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.joinModalTitle}>Tham gia chuyến đi</Text>
                 <Text style={styles.joinModalSubtitle}>Nhập mã mời hoặc dán liên kết</Text>
               </View>
-              <Pressable onPress={() => setJoinModalVisible(false)} hitSlop={8}>
-                <Ionicons name="close" size={22} color="#64748B" />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Đóng nhập mã mời"
+                disabled={joiningTrip}
+                onPress={() => {
+                  setScanQrVisible(false);
+                  setJoinModalVisible(false);
+                }}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={22} color={themeColor('#64748B')} />
               </Pressable>
             </View>
 
-            <View style={styles.joinModalBody}>
-              <Text style={styles.joinInputLabel}>Mã mời (Token) hoặc Liên kết</Text>
-              <TextInput
-                style={styles.joinTextInput}
-                value={joinInput}
-                onChangeText={setJoinInput}
-                placeholder="Ví dụ: d83c21a4-921d... hoặc link /join/..."
-                placeholderTextColor="#94A3B8"
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <Text style={styles.joinInputHint}>
-                {'💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".'}
-              </Text>
+            <ScrollView
+              style={{ maxHeight: Math.max(160, windowHeight - 180) }}
+              contentContainerStyle={styles.joinModalBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              {scanQrVisible ? (
+                <>
+                  <InviteQrScanner
+                    onInvite={(token) => {
+                      setJoinInput(token);
+                      setScanQrVisible(false);
+                      void handleJoinTrip(token);
+                    }}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    style={styles.scanQrButton}
+                    onPress={() => setScanQrVisible(false)}
+                  >
+                    <Ionicons name="key-outline" size={20} color="#0058A8" />
+                    <Text style={styles.scanQrButtonText}>Quay lại nhập mã mời</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.joinInputLabel}>Mã mời (Token) hoặc Liên kết</Text>
+                  <TextInput
+                    style={styles.joinTextInput}
+                    value={joinInput}
+                    onChangeText={setJoinInput}
+                    placeholder="Ví dụ: d83c21a4-921d... hoặc link /join/..."
+                    placeholderTextColor={themeColor(Colors.textMuted)}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  <Text style={styles.joinInputHint}>
+                    {'💡 Mã mời được người tạo chuyến đi chia sẻ trong mục "Mời bạn bè".'}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Quét QR mời tham gia chuyến đi"
+                    disabled={joiningTrip}
+                    style={styles.scanQrButton}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setScanQrVisible(true);
+                    }}
+                  >
+                    <Ionicons name="qr-code-outline" size={22} color="#0058A8" />
+                    <Text style={styles.scanQrButtonText}>Quét QR</Text>
+                  </Pressable>
 
-              <View style={styles.joinModalActions}>
-                <Pressable
-                  style={styles.joinCancelBtn}
-                  onPress={() => setJoinModalVisible(false)}
-                  disabled={joiningTrip}
-                >
-                  <Text style={styles.joinCancelBtnText}>Hủy</Text>
-                </Pressable>
+                  <View style={styles.joinModalActions}>
+                    <Pressable
+                      style={styles.joinCancelBtn}
+                      onPress={() => setJoinModalVisible(false)}
+                      disabled={joiningTrip}
+                    >
+                      <Text style={styles.joinCancelBtnText}>Hủy</Text>
+                    </Pressable>
 
-                <Pressable
-                  style={[styles.joinSubmitBtn, joiningTrip && styles.joinSubmitBtnDisabled]}
-                  onPress={handleJoinTrip}
-                  disabled={joiningTrip}
-                >
-                  {joiningTrip ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <>
-                      <Ionicons name="enter-outline" size={16} color="#FFFFFF" />
-                      <Text style={styles.joinSubmitBtnText}>Tham gia ngay</Text>
-                    </>
-                  )}
-                </Pressable>
-              </View>
-            </View>
+                    <Pressable
+                      style={[styles.joinSubmitBtn, joiningTrip && styles.joinSubmitBtnDisabled]}
+                      onPress={() => void handleJoinTrip()}
+                      disabled={joiningTrip}
+                    >
+                      {joiningTrip ? (
+                        <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
+                      ) : (
+                        <>
+                          <Ionicons name="enter-outline" size={16} color={themeColor('#FFFFFF')} />
+                          <Text style={styles.joinSubmitBtnText}>Tham gia ngay</Text>
+                        </>
+                      )}
+                    </Pressable>
+                  </View>
+                </>
+              )}
+            </ScrollView>
           </View>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Global Confirm Modal */}
+      {confirmModal && (
+        <ConfirmModal
+          visible={confirmModal.visible}
+          title={confirmModal.title}
+          message={confirmModal.message}
+          confirmText={confirmModal.confirmText}
+          cancelText={confirmModal.cancelText}
+          variant={confirmModal.variant}
+          icon={confirmModal.icon}
+          loading={confirmModalLoading}
+          onConfirm={confirmModal.onConfirm}
+          onCancel={() => {
+            if (!confirmModalLoading) setConfirmModal(null);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
+  scanQrButton: {
+    minHeight: 44,
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderRadius: 10,
+    backgroundColor: '#EFF6FF',
+  },
+  scanQrButtonText: { color: '#0058A8', fontSize: FontSize.sm, fontWeight: '700' },
   safe: { flex: 1, backgroundColor: Colors.background },
   scrollContent: {
     paddingBottom: Spacing.lg,
@@ -1861,6 +2596,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   roleFilterRow: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     paddingHorizontal: Spacing.lg,
     justifyContent: 'space-between',
@@ -2028,9 +2765,10 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   tripCardMetaRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 16,
+    gap: 8,
   },
   tripCardMetaText: {
     fontSize: 12,
@@ -2233,6 +2971,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F0F7FF',
   },
   needCardLeft: {
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -2250,6 +2989,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#E0F2FE',
   },
   needCardText: {
+    flexShrink: 1,
     fontSize: 13,
     fontWeight: '600',
     color: '#1E293B',
@@ -2259,6 +2999,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   needCardSubtext: {
+    flexShrink: 1,
     fontSize: 10,
     color: '#64748B',
     marginTop: 1,
@@ -2353,6 +3094,33 @@ const styles = StyleSheet.create({
     fontSize: FontSize.xs,
     fontWeight: '600',
     color: Colors.blue300,
+  },
+  budgetChipsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 12,
+  },
+  budgetChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  budgetChipActive: {
+    backgroundColor: '#E0F2FE',
+    borderColor: '#0284C7',
+  },
+  budgetChipText: {
+    fontSize: FontSize.xs,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  budgetChipTextActive: {
+    color: '#0058A8',
+    fontWeight: '700',
   },
 
   footer: {
@@ -2631,6 +3399,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F8FAFC',
   },
   quickTimeRow: {
+    flexWrap: 'wrap',
     flexDirection: 'row',
     gap: 4,
     marginTop: 6,
@@ -2698,7 +3467,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   calendarWeekDayText: {
-    width: 38,
+    width: '14.28%',
     textAlign: 'center',
     fontSize: 11,
     fontWeight: '700',
@@ -2740,4 +3509,14 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#475569',
   },
+});
+
+const compactStyles = StyleSheet.create({
+  header: { paddingHorizontal: 16 },
+  row: { flexDirection: 'column' },
+  timeInputsRow: { flexDirection: 'column' },
+  needCard: { width: '100%' },
+  cardSection: { marginHorizontal: 16 },
+  modeSwitcher: { marginHorizontal: 16 },
+  budgetHeader: { flexDirection: 'column', alignItems: 'flex-start', gap: 8 },
 });

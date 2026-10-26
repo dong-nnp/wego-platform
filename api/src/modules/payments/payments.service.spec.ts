@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PaymentStatus } from '@prisma/client';
 
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PayosGateway } from './payos.gateway';
 import { PaymentsService } from './payments.service';
@@ -106,6 +107,46 @@ describe('PaymentsService webhook processing', () => {
     expect(prisma.payment.updateMany).not.toHaveBeenCalled();
     expect(prisma.user.update).not.toHaveBeenCalled();
     expect(prisma.tripQuotaLog.create).not.toHaveBeenCalled();
+  });
+
+  it('enqueues transactional outbox notification with PAYMENT:id:SUCCESS key', async () => {
+    const mockDispatcher = { enqueueOutbox: jest.fn().mockResolvedValue({}) };
+    const serviceWithDispatcher = new PaymentsService(
+      prisma as unknown as PrismaService,
+      payos as unknown as PayosGateway,
+      {
+        getOrThrow: jest.fn().mockReturnValue({
+          returnUrl: 'http://localhost/success',
+          cancelUrl: 'http://localhost/cancel',
+          paymentTtlMinutes: 15,
+        }),
+      } as unknown as ConfigService,
+      mockDispatcher as unknown as NotificationDispatcherService,
+    );
+
+    prisma.payment.findUnique
+      .mockResolvedValueOnce({ providerPaymentId: 'payos-link-id' })
+      .mockResolvedValueOnce({
+        ...pendingPayment,
+        tripPackage: { name: 'Gói 5 chuyến đi', tripCount: 5 },
+      });
+
+    await expect(serviceWithDispatcher.handleWebhook(webhook)).resolves.toEqual({
+      success: true,
+      processed: true,
+    });
+
+    expect(mockDispatcher.enqueueOutbox).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventKey: 'PAYMENT:7:SUCCESS',
+        eventType: 'PAYMENT_SUCCESS',
+        payload: expect.objectContaining({
+          userId: 2,
+          eventKey: 'PAYMENT:7:SUCCESS',
+        }),
+      }),
+      expect.anything(),
+    );
   });
 
   it('rejects a signed webhook whose amount differs from the database order', async () => {
@@ -252,7 +293,7 @@ describe('PaymentsService administrator reconciliation', () => {
     });
     expect(payos.getPaymentLink).toHaveBeenCalledWith('12345678901234');
     expect(prisma.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: 7, status: { not: PaymentStatus.SUCCESS } },
+      where: { id: 7, status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] } },
       data: {
         status: PaymentStatus.CANCELLED,
         providerPaymentId: 'payos-link-id',

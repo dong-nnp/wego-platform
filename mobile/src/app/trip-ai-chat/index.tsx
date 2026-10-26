@@ -1,10 +1,10 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   KeyboardAvoidingView,
   Platform,
@@ -22,9 +22,10 @@ import { placesApi } from '@/features/places/api/places.api';
 import { SmartImage } from '@/components/SmartImage';
 import { toast } from '@/components/ui/Toast';
 import { ChatBubbleContent, DayPlanOptionCard, DayPlanDetailModal } from '@/features/ai/components';
+import { ConfirmModal, type ConfirmVariant } from '@/components/ui/ConfirmModal';
 import { router } from '@/lib/navigation';
 import { getFriendlyErrorMessage } from '@/lib/api-client';
-import { FontSize, Spacing } from '@/lib/theme';
+import { Colors, FontSize, Spacing } from '@/lib/theme';
 import type {
   ConversationMessageItem,
   DayPlanOption,
@@ -106,8 +107,7 @@ function parseItineraryAndSuggestions(
   outroText: string;
   suggestions: ParsedSuggestionCard[];
 } {
-  const hasBackendPlaces =
-    Array.isArray(suggestedPlaces) && suggestedPlaces.length > 0;
+  const hasBackendPlaces = Array.isArray(suggestedPlaces) && suggestedPlaces.length > 0;
   if (!content && !hasBackendPlaces) {
     return { itinerary: null, introText: '', outroText: '', suggestions: [] };
   }
@@ -115,9 +115,28 @@ function parseItineraryAndSuggestions(
   const safeContent = content || '';
 
   if (hasDayPlanOptions) {
+    let cleanIntro = safeContent;
+    cleanIntro = cleanIntro.replace(/```(?:json)?\s*[\s\S]*?```/g, '');
+    const firstBrace = cleanIntro.indexOf('{');
+    const lastBrace = cleanIntro.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      const jsonSub = cleanIntro.substring(firstBrace, lastBrace + 1);
+      if (
+        jsonSub.includes('dayPlanOptions') ||
+        jsonSub.includes('days') ||
+        jsonSub.includes('places') ||
+        jsonSub.includes('optionNumber')
+      ) {
+        cleanIntro = (
+          cleanIntro.substring(0, firstBrace) + cleanIntro.substring(lastBrace + 1)
+        ).trim();
+      }
+    }
     return {
       itinerary: null,
-      introText: safeContent.trim(),
+      introText:
+        cleanIntro.trim() ||
+        'Dưới đây là một số phương án thay thế, bạn có thể lựa chọn hoặc điều chỉnh thêm:',
       outroText: '',
       suggestions: [],
     };
@@ -158,9 +177,19 @@ function parseItineraryAndSuggestions(
           .replace(/```(?:json)?\s*[\s\S]*?\s*```/g, '')
           .replace(jsonStr, '')
           .trim();
+      } else if (parsed && Array.isArray(parsed.dayPlanOptions)) {
+        remainingText = content
+          .replace(/```(?:json)?\s*[\s\S]*?```/g, '')
+          .replace(jsonStr, '')
+          .trim();
       }
     } catch {
-      // not valid json
+      if (jsonStr.includes('dayPlanOptions') || jsonStr.includes('days')) {
+        remainingText = content
+          .replace(/```(?:json)?\s*[\s\S]*?```/g, '')
+          .replace(jsonStr, '')
+          .trim();
+      }
     }
   }
 
@@ -612,7 +641,8 @@ function parseItineraryAndSuggestions(
         dayNumber: dayNum,
         mealType: meal,
         badge,
-        description: sp.description || sp.formattedAddress || 'Địa điểm hấp dẫn được gợi ý cho chuyến đi.',
+        description:
+          sp.description || sp.formattedAddress || 'Địa điểm hấp dẫn được gợi ý cho chuyến đi.',
         rating: sp.rating || 4.8,
         imageUrl: sp.photoUrl,
         applyPrompt: `Áp dụng quán ${sp.name} vào lịch trình`,
@@ -647,9 +677,8 @@ function parseItineraryAndSuggestions(
     .trim();
 
   if (introText === '---' || introText === '***' || /^[\s\-\*\_]{3,}$/.test(introText)) {
-    introText = suggestions.length > 0
-      ? 'Dưới đây là các gợi ý địa điểm phù hợp cho yêu cầu của bạn:'
-      : '';
+    introText =
+      suggestions.length > 0 ? 'Dưới đây là các gợi ý địa điểm phù hợp cho yêu cầu của bạn:' : '';
   }
   if (outroText === '---' || outroText === '***' || /^[\s\-\*\_]{3,}$/.test(outroText)) {
     outroText = '';
@@ -753,6 +782,9 @@ function SuggestionCard({
   isApplied?: boolean;
   isExpired?: boolean;
 }) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const displayBadge =
     compactBadge && item.badge ? item.badge.replace(/^NGÀY\s*\d+\s*•\s*/i, '').trim() : item.badge;
 
@@ -763,7 +795,10 @@ function SuggestionCard({
       style={[
         styles.suggestionCard,
         isSelected && styles.suggestionCardActive,
-        isApplied && { borderColor: '#A7F3D0', backgroundColor: '#F0FDF4' },
+        isApplied && {
+          borderColor: themeColor('#A7F3D0', 'border'),
+          backgroundColor: themeColor('#F0FDF4', 'background'),
+        },
         isExpired && { opacity: 0.65 },
       ]}
     >
@@ -784,12 +819,12 @@ function SuggestionCard({
           badgePosition="top-left"
         />
         <View style={styles.suggestionRatingBadge}>
-          <Ionicons name="star" size={11} color="#EAB308" />
+          <Ionicons name="star" size={11} color={themeColor('#EAB308')} />
           <Text style={styles.suggestionRatingText}>{item.rating?.toFixed(1) || '4.8'}</Text>
         </View>
         <View style={styles.suggestionDetailChip}>
           <Text style={styles.suggestionDetailChipText}>Xem chi tiết</Text>
-          <Ionicons name="chevron-forward" size={11} color="#FFFFFF" />
+          <Ionicons name="chevron-forward" size={11} color={themeColor('#FFFFFF')} />
         </View>
       </Pressable>
 
@@ -797,7 +832,7 @@ function SuggestionCard({
         <Pressable onPress={() => !isDisabled && onToggleSelect(item)}>
           <View style={styles.suggestionTitleRow}>
             <Text
-              style={[styles.suggestionTitle, isExpired && { color: '#64748B' }]}
+              style={[styles.suggestionTitle, isExpired && { color: themeColor('#64748B') }]}
               numberOfLines={1}
             >
               {item.title}
@@ -806,10 +841,19 @@ function SuggestionCard({
               <View
                 style={[
                   styles.suggestionBadge,
-                  { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 },
+                  {
+                    backgroundColor: themeColor('#ECFDF5', 'background'),
+                    borderColor: themeColor('#A7F3D0', 'border'),
+                    borderWidth: 1,
+                  },
                 ]}
               >
-                <Text style={[styles.suggestionBadgeText, { color: '#059669', fontWeight: '700' }]}>
+                <Text
+                  style={[
+                    styles.suggestionBadgeText,
+                    { color: themeColor('#059669'), fontWeight: '700' },
+                  ]}
+                >
                   ĐÃ ÁP DỤNG
                 </Text>
               </View>
@@ -825,17 +869,22 @@ function SuggestionCard({
           <View style={styles.suggestionMetaRow}>
             {item.time ? (
               <View style={styles.suggestionMetaChip}>
-                <Ionicons name="time-outline" size={11} color="#0284C7" />
+                <Ionicons name="time-outline" size={11} color={themeColor('#0284C7')} />
                 <Text style={styles.suggestionMetaChipText} numberOfLines={1}>
                   {item.time}
                 </Text>
               </View>
             ) : null}
             {item.replaceTarget ? (
-              <View style={[styles.suggestionMetaChip, { backgroundColor: '#FEF3C7' }]}>
-                <Ionicons name="swap-horizontal" size={11} color="#B45309" />
+              <View
+                style={[
+                  styles.suggestionMetaChip,
+                  { backgroundColor: themeColor('#FEF3C7', 'background') },
+                ]}
+              >
+                <Ionicons name="swap-horizontal" size={11} color={themeColor('#B45309')} />
                 <Text
-                  style={[styles.suggestionMetaChipText, { color: '#B45309' }]}
+                  style={[styles.suggestionMetaChipText, { color: themeColor('#B45309') }]}
                   numberOfLines={1}
                 >
                   Thay: {item.replaceTarget}
@@ -846,7 +895,7 @@ function SuggestionCard({
         ) : null}
 
         <Text
-          style={[styles.suggestionDescription, isExpired && { color: '#94A3B8' }]}
+          style={[styles.suggestionDescription, isExpired && { color: themeColor('#94A3B8') }]}
           numberOfLines={2}
         >
           {item.description}
@@ -854,14 +903,14 @@ function SuggestionCard({
 
         {item.price ? (
           <View style={styles.suggestionPriceRow}>
-            <Ionicons name="cash-outline" size={12} color="#059669" />
+            <Ionicons name="cash-outline" size={12} color={themeColor('#059669')} />
             <Text style={styles.suggestionPriceText}>{item.price}</Text>
           </View>
         ) : null}
 
         <View style={styles.suggestionActionsRow}>
           <Pressable style={styles.suggestionDetailBtn} onPress={() => onViewDetail(item)}>
-            <Ionicons name="information-circle-outline" size={13} color="#0052B4" />
+            <Ionicons name="information-circle-outline" size={13} color={themeColor('#0052B4')} />
             <Text style={styles.suggestionDetailBtnText}>Chi tiết</Text>
           </Pressable>
 
@@ -869,12 +918,19 @@ function SuggestionCard({
             <View
               style={[
                 styles.suggestionSelectBtn,
-                { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', borderWidth: 1 },
+                {
+                  backgroundColor: themeColor('#ECFDF5', 'background'),
+                  borderColor: themeColor('#A7F3D0', 'border'),
+                  borderWidth: 1,
+                },
               ]}
             >
-              <Ionicons name="checkmark-circle" size={14} color="#059669" />
+              <Ionicons name="checkmark-circle" size={14} color={themeColor('#059669')} />
               <Text
-                style={[styles.suggestionSelectBtnText, { color: '#059669', fontWeight: '700' }]}
+                style={[
+                  styles.suggestionSelectBtnText,
+                  { color: themeColor('#059669'), fontWeight: '700' },
+                ]}
               >
                 Đã áp dụng
               </Text>
@@ -883,11 +939,15 @@ function SuggestionCard({
             <View
               style={[
                 styles.suggestionSelectBtn,
-                { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0', borderWidth: 1 },
+                {
+                  backgroundColor: themeColor('#F1F5F9', 'background'),
+                  borderColor: themeColor('#E2E8F0', 'border'),
+                  borderWidth: 1,
+                },
               ]}
             >
-              <Ionicons name="ban-outline" size={14} color="#94A3B8" />
-              <Text style={[styles.suggestionSelectBtnText, { color: '#94A3B8' }]}>
+              <Ionicons name="ban-outline" size={14} color={themeColor('#94A3B8')} />
+              <Text style={[styles.suggestionSelectBtnText, { color: themeColor('#94A3B8') }]}>
                 Hết hiệu lực
               </Text>
             </View>
@@ -904,7 +964,7 @@ function SuggestionCard({
               <Ionicons
                 name={isSelected ? 'checkmark-circle' : 'radio-button-off'}
                 size={14}
-                color={isSelected ? '#FFFFFF' : '#0060A9'}
+                color={themeColor(isSelected ? '#FFFFFF' : '#0060A9')}
               />
               <Text
                 style={[
@@ -944,6 +1004,9 @@ function ItineraryPreviewCard({
   isApplying?: boolean;
   onViewDetail: () => void;
 }) {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const [expandedDay, setExpandedDay] = useState<number | null>(itinerary.days[0]?.dayNumber ?? 1);
 
   return (
@@ -958,7 +1021,7 @@ function ItineraryPreviewCard({
           <Ionicons
             name={isApplied ? 'checkmark-done-circle' : 'sparkles'}
             size={16}
-            color="#FFFFFF"
+            color={themeColor('#FFFFFF')}
           />
         </View>
         <View style={{ flex: 1 }}>
@@ -985,7 +1048,10 @@ function ItineraryPreviewCard({
                 onPress={() => setExpandedDay(isExpanded ? null : dayNum)}
               >
                 <View
-                  style={[styles.itineraryDayBadge, isApplied && { backgroundColor: '#059669' }]}
+                  style={[
+                    styles.itineraryDayBadge,
+                    isApplied && { backgroundColor: themeColor('#059669', 'background') },
+                  ]}
                 >
                   <Text style={styles.itineraryDayBadgeText}>Ngày {dayNum}</Text>
                 </View>
@@ -996,7 +1062,7 @@ function ItineraryPreviewCard({
                 <Ionicons
                   name={isExpanded ? 'chevron-up' : 'chevron-down'}
                   size={15}
-                  color="#64748B"
+                  color={themeColor('#64748B')}
                 />
               </Pressable>
 
@@ -1054,13 +1120,15 @@ function ItineraryPreviewCard({
                             <View
                               style={[
                                 styles.itineraryPlaceBullet,
-                                isApplied && { backgroundColor: '#ECFDF5' },
+                                isApplied && {
+                                  backgroundColor: themeColor('#ECFDF5', 'background'),
+                                },
                               ]}
                             >
                               <Ionicons
                                 name="location"
                                 size={12}
-                                color={isApplied ? '#059669' : '#0052B4'}
+                                color={themeColor(isApplied ? '#059669' : '#0052B4')}
                               />
                             </View>
                             <View style={{ flex: 1 }}>
@@ -1073,8 +1141,8 @@ function ItineraryPreviewCard({
                                     style={[
                                       styles.itineraryPlaceTime,
                                       isApplied && {
-                                        color: '#059669',
-                                        backgroundColor: '#ECFDF5',
+                                        color: themeColor('#059669'),
+                                        backgroundColor: themeColor('#ECFDF5', 'background'),
                                       },
                                     ]}
                                   >
@@ -1118,9 +1186,9 @@ function ItineraryPreviewCard({
               style={styles.itineraryApplyBtnGradient}
             >
               {isApplying ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
               ) : (
-                <Ionicons name="checkmark-circle" size={17} color="#FFFFFF" />
+                <Ionicons name="checkmark-circle" size={17} color={themeColor('#FFFFFF')} />
               )}
               <Text style={styles.itineraryApplyBtnText}>
                 {isApplying ? 'Đang áp dụng vào chuyến đi...' : 'Áp dụng đề xuất này'}
@@ -1134,7 +1202,7 @@ function ItineraryPreviewCard({
       ) : (
         <Pressable style={styles.viewDetailBtn} onPress={onViewDetail}>
           <Text style={styles.viewDetailBtnText}>Xem trên lịch trình chi tiết</Text>
-          <Ionicons name="arrow-forward" size={14} color="#0052B4" />
+          <Ionicons name="arrow-forward" size={14} color={themeColor('#0052B4')} />
         </Pressable>
       )}
     </View>
@@ -1195,6 +1263,9 @@ function getMessageActionStatus(
 }
 
 export default function TripAiChatScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     tripId?: string;
     destination?: string;
@@ -1217,6 +1288,7 @@ export default function TripAiChatScreen() {
   } | null>(null);
   const lastClientMessageIdRef = useRef<string>('');
   const abortStreamRef = useRef<(() => void) | null>(null);
+  const isSendingRef = useRef<boolean>(false);
   const [input, setInput] = useState(params.initialPrompt || '');
   const [converting, setConverting] = useState(false);
   const [undoing, setUndoing] = useState(false);
@@ -1233,6 +1305,17 @@ export default function TripAiChatScreen() {
     option: DayPlanOption;
     messageId: number;
   } | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    visible: boolean;
+    title: string;
+    message: string;
+    confirmText?: string;
+    cancelText?: string;
+    variant?: ConfirmVariant;
+    icon?: keyof typeof Ionicons.glyphMap;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+  const [confirmModalLoading, setConfirmModalLoading] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
 
   // Pulse animation cho chấm xanh "Trực tuyến"
@@ -1300,13 +1383,15 @@ export default function TripAiChatScreen() {
 
   const handleSend = async (textToSend?: string, retryClientMessageId?: string) => {
     const content = (textToSend ?? input).trim();
-    if (!content || sending || !conversationId) return;
+    if (!content || sending || isSendingRef.current || !conversationId) return;
+    isSendingRef.current = true;
 
     if (content.length > 1000) {
       toast.warning(
         'Nội dung tin nhắn không được vượt quá 1,000 ký tự. Vui lòng rút gọn lại.',
         'Tin nhắn quá dài',
       );
+      isSendingRef.current = false;
       return;
     }
 
@@ -1375,6 +1460,7 @@ export default function TripAiChatScreen() {
       },
       onDone: (messageId) => {
         setMessages((prev) => prev.map((m) => (m.id === tempAiId ? { ...m, id: messageId } : m)));
+        isSendingRef.current = false;
         setSending(false);
         setStreamingStatus('');
         setFailedMessage(null);
@@ -1388,6 +1474,7 @@ export default function TripAiChatScreen() {
         setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
       },
       onError: (err) => {
+        isSendingRef.current = false;
         toast.error(
           err?.message || 'Mất kết nối với AI. Nhấn Thử lại để nhận kết quả.',
           'Lỗi kết nối',
@@ -1421,34 +1508,32 @@ export default function TripAiChatScreen() {
   const handleUndoEdit = (messageId: number) => {
     if (!tripId) return;
 
-    Alert.alert(
-      'Hoàn tác chỉnh sửa',
-      'Bạn có muốn khôi phục lại lịch trình trước lần sửa đổi này?',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Hoàn tác',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setUndoing(true);
-              await tripsApi.undoEdit(tripId, messageId);
-              const updatedTrip = await tripsApi.getTripDetail(tripId);
-              setTrip(updatedTrip);
-              if (conversationId) {
-                const fullConv = await aiApi.getConversation(conversationId);
-                setMessages(fullConv.messages || []);
-              }
-              toast.success('Đã khôi phục lại lịch trình trước đó!');
-            } catch (err: any) {
-              toast.error(err?.response?.data?.message || 'Không thể hoàn tác lịch trình.');
-            } finally {
-              setUndoing(false);
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Hoàn tác chỉnh sửa',
+      message: 'Bạn có muốn khôi phục lại lịch trình trước lần sửa đổi này?',
+      confirmText: 'Hoàn tác',
+      cancelText: 'Hủy',
+      variant: 'danger',
+      icon: 'arrow-undo-outline',
+      onConfirm: async () => {
+        try {
+          setUndoing(true);
+          await tripsApi.undoEdit(tripId, messageId);
+          const updatedTrip = await tripsApi.getTripDetail(tripId);
+          setTrip(updatedTrip);
+          if (conversationId) {
+            const fullConv = await aiApi.getConversation(conversationId);
+            setMessages(fullConv.messages || []);
+          }
+          toast.success('Đã khôi phục lại lịch trình trước đó!');
+        } catch (err: any) {
+          toast.error(err?.response?.data?.message || 'Không thể hoàn tác lịch trình.');
+        } finally {
+          setUndoing(false);
+        }
+      },
+    });
   };
 
   const remainingEdits = trip ? Math.max(0, trip.freeAIEditLimit - trip.usedAIEditCount) : 0;
@@ -1481,34 +1566,34 @@ export default function TripAiChatScreen() {
 
   const handleResetConversation = () => {
     if (!tripId || sending) return;
-    Alert.alert(
-      'Bắt đầu đoạn chat mới',
-      'Bạn có muốn xóa đoạn chat hiện tại và bắt đầu hội thoại mới với AI cho chuyến đi này?',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Bắt đầu mới',
-          onPress: async () => {
-            try {
-              setInitialLoading(true);
-              const tripData = await tripsApi.getTripDetail(tripId);
-              setTrip(tripData);
-              const conv = await aiApi.createConversation(
-                `Chỉnh sửa lịch trình: ${tripData.title}`,
-                tripId,
-                true,
-              );
-              setConversationId(conv.id);
-              setMessages([]);
-            } catch {
-              toast.error('Không thể khởi tạo đoạn chat mới.');
-            } finally {
-              setInitialLoading(false);
-            }
-          },
-        },
-      ],
-    );
+    setConfirmModal({
+      visible: true,
+      title: 'Bắt đầu đoạn chat mới',
+      message:
+        'Bạn có muốn xóa đoạn chat hiện tại và bắt đầu hội thoại mới với AI cho chuyến đi này?',
+      confirmText: 'Bắt đầu mới',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'refresh-outline',
+      onConfirm: async () => {
+        try {
+          setInitialLoading(true);
+          const tripData = await tripsApi.getTripDetail(tripId);
+          setTrip(tripData);
+          const conv = await aiApi.createConversation(
+            `Chỉnh sửa lịch trình: ${tripData.title}`,
+            tripId,
+            true,
+          );
+          setConversationId(conv.id);
+          setMessages([]);
+        } catch {
+          toast.error('Không thể khởi tạo đoạn chat mới.');
+        } finally {
+          setInitialLoading(false);
+        }
+      },
+    });
   };
 
   const handleToggleSelectCard = (item: ParsedSuggestionCard) => {
@@ -1550,14 +1635,17 @@ export default function TripAiChatScreen() {
     if (!tripId || items.length === 0 || applyingBatch) return;
 
     if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
-      Alert.alert(
-        'Hết lượt chỉnh sửa miễn phí',
-        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt chỉnh sửa miễn phí',
+        message:
+          'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        confirmText: 'Đổi ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: handleConvertCredit,
+      });
       return;
     }
 
@@ -1609,139 +1697,144 @@ export default function TripAiChatScreen() {
     }
   };
 
-  const handleApplyDayPlan = async (option: DayPlanOption, messageId: number) => {
+  const handleApplyDayPlan = (option: DayPlanOption, messageId: number) => {
     if (!tripId || applyingDayPlan) return;
 
     if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
-      Alert.alert(
-        'Hết lượt chỉnh sửa miễn phí',
-        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt chỉnh sửa miễn phí',
+        message:
+          'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        confirmText: 'Đổi ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: handleConvertCredit,
+      });
       return;
     }
 
-    Alert.alert(
-      'Áp dụng phương án lịch trình',
-      `Bạn có chắc chắn muốn thay thế toàn bộ lịch trình Ngày ${option.dayNumber} bằng phương án "${option.title}"?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI.`,
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Áp dụng',
-          onPress: async () => {
-            try {
-              setApplyingDayPlan(true);
-              const requestId = generateUUID();
-              const res = await aiApi.applyDayPlan(tripId, {
-                requestId,
-                messageId,
-                optionId: option.optionId,
-              });
+    setConfirmModal({
+      visible: true,
+      title: 'Áp dụng phương án lịch trình',
+      message: `Bạn có chắc chắn muốn thay thế toàn bộ lịch trình Ngày ${option.dayNumber} bằng phương án "${option.title}"?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI.`,
+      confirmText: 'Áp dụng',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'checkmark-circle-outline',
+      onConfirm: async () => {
+        try {
+          setApplyingDayPlan(true);
+          const requestId = generateUUID();
+          const res = await aiApi.applyDayPlan(tripId, {
+            requestId,
+            messageId,
+            optionId: option.optionId,
+          });
 
-              if (res.trip) {
-                setTrip(res.trip);
-              }
-              if (res.message) {
-                setMessages((prev) => [...prev, res.message!]);
-              }
-              setAppliedDayPlans((prev) => ({
-                ...prev,
-                [messageId]: option.optionId || option.title,
-              }));
-              setViewingDayPlanOption(null);
-              toast.success(
-                `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`,
-              );
-              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
-            } catch (err: any) {
-              toast.error(
-                getFriendlyErrorMessage(err) ||
-                  err?.response?.data?.message ||
-                  err?.message ||
-                  'Có lỗi xảy ra khi áp dụng phương án.',
-                'Không thể áp dụng',
-              );
-            } finally {
-              setApplyingDayPlan(false);
-            }
-          },
-        },
-      ],
-    );
+          if (res.trip) {
+            setTrip(res.trip);
+          }
+          if (res.message) {
+            setMessages((prev) => [...prev, res.message!]);
+          }
+          setAppliedDayPlans((prev) => ({
+            ...prev,
+            [messageId]: option.optionId || option.title,
+          }));
+          setViewingDayPlanOption(null);
+          toast.success(
+            `Đã áp dụng phương án "${option.title}" cho Ngày ${option.dayNumber}! Bạn có thể nhấn Hoàn tác trong đoạn chat nếu muốn quay lại.`,
+          );
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+        } catch (err: any) {
+          toast.error(
+            getFriendlyErrorMessage(err) ||
+              err?.response?.data?.message ||
+              err?.message ||
+              'Có lỗi xảy ra khi áp dụng phương án.',
+            'Không thể áp dụng',
+          );
+        } finally {
+          setApplyingDayPlan(false);
+        }
+      },
+    });
   };
 
-  const handleApplyItineraryProposal = async (messageId: number) => {
+  const handleApplyItineraryProposal = (messageId: number) => {
     if (!tripId || applyingProposalId !== null) return;
 
     if (trip && trip.usedAIEditCount >= trip.freeAIEditLimit) {
-      Alert.alert(
-        'Hết lượt chỉnh sửa miễn phí',
-        'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          { text: 'Đổi ngay', onPress: handleConvertCredit },
-        ],
-      );
+      setConfirmModal({
+        visible: true,
+        title: 'Hết lượt chỉnh sửa miễn phí',
+        message:
+          'Bạn đã dùng hết lượt chỉnh sửa AI miễn phí. Bạn có muốn đổi 1 credit để nhận thêm 3 lượt sửa?',
+        confirmText: 'Đổi ngay',
+        cancelText: 'Để sau',
+        variant: 'primary',
+        icon: 'sparkles-outline',
+        onConfirm: handleConvertCredit,
+      });
       return;
     }
 
-    Alert.alert(
-      'Áp dụng đề xuất lịch trình',
-      'Bạn có chắc chắn muốn áp dụng đề xuất tối ưu này vào toàn bộ lịch trình chuyến đi?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI. Bạn có thể hoàn tác sau khi áp dụng.',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Áp dụng',
-          onPress: async () => {
-            try {
-              setApplyingProposalId(messageId);
-              const requestId = generateUUID();
-              const res = await aiApi.applyItineraryProposal(tripId, {
-                requestId,
-                messageId,
-              });
+    setConfirmModal({
+      visible: true,
+      title: 'Áp dụng đề xuất lịch trình',
+      message:
+        'Bạn có chắc chắn muốn áp dụng đề xuất tối ưu này vào toàn bộ lịch trình chuyến đi?\n\nThao tác này sẽ trừ 1 lượt chỉnh sửa AI. Bạn có thể hoàn tác sau khi áp dụng.',
+      confirmText: 'Áp dụng',
+      cancelText: 'Hủy',
+      variant: 'primary',
+      icon: 'sparkles-outline',
+      onConfirm: async () => {
+        try {
+          setApplyingProposalId(messageId);
+          const requestId = generateUUID();
+          const res = await aiApi.applyItineraryProposal(tripId, {
+            requestId,
+            messageId,
+          });
 
-              if (res.trip) {
-                setTrip(res.trip);
-              }
-              setAppliedProposalMessages((prev) => ({
-                ...prev,
-                [messageId]: true,
-              }));
-              setMessages((prev) => {
-                const updated = prev.map((m) =>
-                  m.id === messageId
-                    ? { ...m, itinerarySnapshot: res.trip ? {} : m.itinerarySnapshot }
-                    : m,
-                );
-                if (res.message && !updated.some((m) => m.id === res.message!.id)) {
-                  return [...updated, res.message];
-                }
-                return updated;
-              });
-
-              toast.success(
-                'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.',
-              );
-              setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
-            } catch (err: any) {
-              toast.error(
-                getFriendlyErrorMessage(err) ||
-                  err?.response?.data?.message ||
-                  err?.message ||
-                  'Có lỗi xảy ra khi áp dụng đề xuất.',
-                'Không thể áp dụng',
-              );
-            } finally {
-              setApplyingProposalId(null);
+          if (res.trip) {
+            setTrip(res.trip);
+          }
+          setAppliedProposalMessages((prev) => ({
+            ...prev,
+            [messageId]: true,
+          }));
+          setMessages((prev) => {
+            const updated = prev.map((m) =>
+              m.id === messageId
+                ? { ...m, itinerarySnapshot: res.trip ? {} : m.itinerarySnapshot }
+                : m,
+            );
+            if (res.message && !updated.some((m) => m.id === res.message!.id)) {
+              return [...updated, res.message];
             }
-          },
-        },
-      ],
-    );
+            return updated;
+          });
+
+          toast.success(
+            'Đã cập nhật toàn bộ lịch trình chuyến đi theo đề xuất tối ưu! Bạn có thể nhấn Hoàn tác bất kỳ lúc nào.',
+          );
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 150);
+        } catch (err: any) {
+          toast.error(
+            getFriendlyErrorMessage(err) ||
+              err?.response?.data?.message ||
+              err?.message ||
+              'Có lỗi xảy ra khi áp dụng đề xuất.',
+            'Không thể áp dụng',
+          );
+        } finally {
+          setApplyingProposalId(null);
+        }
+      },
+    });
   };
 
   return (
@@ -1754,13 +1847,13 @@ export default function TripAiChatScreen() {
         style={styles.headerGradient}
       >
         <Pressable style={styles.headerGlassBtn} onPress={() => router.back()} hitSlop={8}>
-          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
+          <Ionicons name="arrow-back" size={22} color={themeColor('#FFFFFF')} />
         </Pressable>
 
         {/* 3D Illustration Avatar Bot với viền Glow nhẹ */}
         <View style={styles.avatarGlowContainer}>
           <LinearGradient colors={['#38BDF8', '#0284C7', '#0369A1']} style={styles.avatarGradient}>
-            <Ionicons name="sparkles" size={18} color="#FFFFFF" />
+            <Ionicons name="sparkles" size={18} color={themeColor('#FFFFFF')} />
           </LinearGradient>
         </View>
 
@@ -1775,7 +1868,7 @@ export default function TripAiChatScreen() {
         </View>
 
         <Pressable style={styles.headerGlassBtn} onPress={handleResetConversation} hitSlop={8}>
-          <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
+          <Ionicons name="refresh-outline" size={20} color={themeColor('#FFFFFF')} />
         </Pressable>
       </LinearGradient>
 
@@ -1783,7 +1876,7 @@ export default function TripAiChatScreen() {
       {trip && (
         <View style={styles.limitBanner}>
           <View style={styles.limitInfo}>
-            <Ionicons name="sparkles-outline" size={14} color="#0060A9" />
+            <Ionicons name="sparkles-outline" size={14} color={themeColor('#0060A9')} />
             <Text style={styles.limitText}>
               Lượt sửa AI còn lại:{' '}
               <Text style={styles.limitHighlight}>
@@ -1812,13 +1905,13 @@ export default function TripAiChatScreen() {
 
       {/* Chat Area */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       >
         {initialLoading ? (
           <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color="#0060A9" />
+            <ActivityIndicator size="large" color={themeColor('#0060A9')} />
             <Text style={styles.loadingText}>Đang kết nối với trợ lý AI...</Text>
           </View>
         ) : (
@@ -1827,12 +1920,14 @@ export default function TripAiChatScreen() {
             style={styles.chatScroll}
             contentContainerStyle={styles.chatContent}
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: true })}
           >
             {messages.length === 0 ? (
               <View style={styles.emptyContainer}>
                 <View style={styles.emptyIconBox}>
-                  <Ionicons name="sparkles" size={28} color="#0060A9" />
+                  <Ionicons name="sparkles" size={28} color={themeColor('#0060A9')} />
                 </View>
                 <Text style={styles.emptyTitle}>Sửa đổi lịch trình cùng AI</Text>
                 <Text style={styles.emptySubtitle}>
@@ -1848,7 +1943,7 @@ export default function TripAiChatScreen() {
                       style={styles.suggestionChip}
                       onPress={() => handleSend(sug.label)}
                     >
-                      <Ionicons name={sug.icon} size={15} color="#0060A9" />
+                      <Ionicons name={sug.icon} size={15} color={themeColor('#0060A9')} />
                       <Text style={styles.suggestionChipText}>{sug.label}</Text>
                     </Pressable>
                   ))}
@@ -1967,7 +2062,11 @@ export default function TripAiChatScreen() {
                                 <View style={styles.suggestionGroupHeader}>
                                   <View style={styles.suggestionGroupHeaderLeft}>
                                     <View style={styles.suggestionGroupIconBox}>
-                                      <Ionicons name={group.iconName} size={13} color="#0052B4" />
+                                      <Ionicons
+                                        name={group.iconName}
+                                        size={13}
+                                        color={themeColor('#0052B4')}
+                                      />
                                     </View>
                                     <Text style={styles.suggestionGroupTitle}>{group.label}</Text>
                                   </View>
@@ -2077,7 +2176,7 @@ export default function TripAiChatScreen() {
                         onPress={() => handleUndoEdit(msg.id)}
                         disabled={undoing}
                       >
-                        <Ionicons name="arrow-undo" size={13} color="#DC2626" />
+                        <Ionicons name="arrow-undo" size={13} color={themeColor('#DC2626')} />
                         <Text style={styles.undoBtnText}>
                           {undoing ? 'Đang khôi phục...' : 'Hoàn tác chỉnh sửa này'}
                         </Text>
@@ -2117,7 +2216,7 @@ export default function TripAiChatScreen() {
 
             {sending && (
               <View style={styles.typingContainer}>
-                <ActivityIndicator size="small" color="#0060A9" />
+                <ActivityIndicator size="small" color={themeColor('#0060A9')} />
                 <Text style={styles.typingText}>{streamingStatus || 'AI đang xử lý...'}</Text>
               </View>
             )}
@@ -2129,7 +2228,7 @@ export default function TripAiChatScreen() {
           <View style={styles.batchSelectionBar}>
             <View style={styles.batchSelectionInfo}>
               <View style={styles.batchSelectionBadge}>
-                <Ionicons name="checkmark-circle" size={15} color="#0052B4" />
+                <Ionicons name="checkmark-circle" size={15} color={themeColor('#0052B4')} />
                 <Text style={styles.batchSelectionCountText}>
                   Đã chọn {Object.keys(selectedCards).length} thay đổi
                 </Text>
@@ -2154,10 +2253,10 @@ export default function TripAiChatScreen() {
                 disabled={applyingBatch}
               >
                 {applyingBatch ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                 ) : (
                   <>
-                    <Ionicons name="sparkles" size={14} color="#FFFFFF" />
+                    <Ionicons name="sparkles" size={14} color={themeColor('#FFFFFF')} />
                     <Text style={styles.batchApplyBtnText}>Áp dụng thay đổi</Text>
                   </>
                 )}
@@ -2169,7 +2268,7 @@ export default function TripAiChatScreen() {
         {/* Banner thử lại nếu bị mất mạng hoặc lỗi stream */}
         {failedMessage && !sending && (
           <View style={styles.retryBanner}>
-            <Ionicons name="cloud-offline-outline" size={16} color="#DC2626" />
+            <Ionicons name="cloud-offline-outline" size={16} color={themeColor('#DC2626')} />
             <Text style={styles.retryBannerText} numberOfLines={1}>
               Mất kết nối với AI. Nhấn để tiếp tục:
             </Text>
@@ -2188,7 +2287,7 @@ export default function TripAiChatScreen() {
             <TextInput
               style={styles.pillTextInput}
               placeholder="Yêu cầu sửa lịch trình (vd: thêm cafe view đẹp)..."
-              placeholderTextColor="#94A3B8"
+              placeholderTextColor={themeColor(Colors.textMuted)}
               value={input}
               onChangeText={setInput}
               multiline
@@ -2205,7 +2304,7 @@ export default function TripAiChatScreen() {
               }
               hitSlop={6}
             >
-              <Ionicons name="mic-outline" size={21} color="#64748B" />
+              <Ionicons name="mic-outline" size={21} color={themeColor('#64748B')} />
             </Pressable>
           </View>
 
@@ -2219,7 +2318,7 @@ export default function TripAiChatScreen() {
               colors={!input.trim() || sending ? ['#CBD5E1', '#94A3B8'] : ['#0058A8', '#0284C7']}
               style={styles.sendBtnGradient}
             >
-              <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
+              <Ionicons name="arrow-up" size={20} color={themeColor('#FFFFFF')} />
             </LinearGradient>
           </Pressable>
         </View>
@@ -2278,11 +2377,37 @@ export default function TripAiChatScreen() {
           }
         }}
       />
+
+      <ConfirmModal
+        visible={!!confirmModal?.visible}
+        title={confirmModal?.title || ''}
+        message={confirmModal?.message || ''}
+        confirmText={confirmModal?.confirmText}
+        cancelText={confirmModal?.cancelText}
+        variant={confirmModal?.variant || 'primary'}
+        icon={confirmModal?.icon}
+        loading={confirmModalLoading}
+        onConfirm={async () => {
+          if (!confirmModal) return;
+          try {
+            setConfirmModalLoading(true);
+            await confirmModal.onConfirm();
+            setConfirmModal(null);
+          } finally {
+            setConfirmModalLoading(false);
+          }
+        }}
+        onCancel={() => {
+          if (!confirmModalLoading) {
+            setConfirmModal(null);
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: '#F5F9FF',
@@ -2331,6 +2456,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   headerInfo: {
+    minWidth: 0,
     flex: 1,
   },
   headerTitle: {
@@ -2357,6 +2483,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   limitBanner: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -2860,6 +2988,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   suggestionCard: {
+    maxWidth: '100%',
     width: 255,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
@@ -3036,6 +3165,8 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
   batchSelectionBar: {
+    gap: 8,
+    flexWrap: 'wrap',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',

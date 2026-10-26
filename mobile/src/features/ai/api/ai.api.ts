@@ -44,10 +44,14 @@ export const aiApi = {
     content: string,
     clientMessageId?: string,
   ): Promise<ConversationMessageItem> {
-    const res = await apiFetch<any>(`/api/v1/ai/conversations/${conversationId}/messages`, {
-      method: 'POST',
-      body: JSON.stringify({ content, clientMessageId }),
-    });
+    const res = await apiFetch<any>(
+      `/api/v1/ai/conversations/${conversationId}/messages`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ content, clientMessageId }),
+      },
+      { timeoutMs: 180_000 },
+    );
     return normalizeMessage(res);
   },
 
@@ -193,6 +197,7 @@ export const aiApi = {
         method: 'POST',
         body: JSON.stringify(dto || {}),
       },
+      { timeoutMs: 180_000 },
     );
   },
 

@@ -9,6 +9,7 @@ import {
   BackLink,
   Button,
   Content,
+  RefreshButton,
   ErrorState,
   LoadingState,
   Panel,
@@ -36,6 +37,7 @@ export function UserDetailScreen({ userId }: { userId: number }) {
     data: user,
     error,
     loading,
+    fetching,
     refetch,
   } = useAdminQuery(`user:${userId}`, (signal) => getAdminUser(userId, signal));
 
@@ -72,8 +74,11 @@ export function UserDetailScreen({ userId }: { userId: number }) {
 
   return (
     <Content className="space-y-4">
-      <BackLink href="/admin/users" label="Người dùng / Chi tiết tài khoản" />
-      {loading && <LoadingState label="Đang tải tài khoản…" />}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackLink href="/admin/users" label="Người dùng / Chi tiết tài khoản" />
+        <RefreshButton fetching={fetching} onRefresh={refetch} />
+      </div>
+      {loading && <LoadingState variant="detail" label="Đang tải tài khoản…" />}
       {error && <ErrorState message={adminErrorMessage(error)} onRetry={refetch} />}
       {user && (
         <>

@@ -1,24 +1,18 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  Linking,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from '@/lib/navigation';
+import { router as expoRouter } from 'expo-router';
 import { useAuth } from '@/lib/auth-store';
 import { paymentsApi } from '@/features/payments/api/payments.api';
 import { usersApi } from '@/features/profile/api/users.api';
 import type { TripPackage } from '@/lib/types/api.types';
 import { BorderRadius, Colors, FontSize, Shadow, Spacing } from '@/lib/theme';
 import { toast } from '@/components/ui/Toast';
+import { PricingPackageListSkeleton } from '@/components/ui/SkeletonPlaceholder';
 
 const FALLBACK_PACKAGES: TripPackage[] = [
   {
@@ -56,10 +50,14 @@ function formatVND(amount: number): string {
 }
 
 export default function PricingScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const { user, updateUser } = useAuth();
   const [packages, setPackages] = useState<TripPackage[]>([]);
   const [loading, setLoading] = useState(true);
   const [checkingOutId, setCheckingOutId] = useState<number | null>(null);
+  const checkoutBusy = React.useRef(false);
   const updateUserRef = React.useRef(updateUser);
   updateUserRef.current = updateUser;
 
@@ -77,12 +75,15 @@ export default function PricingScreen() {
 
         if (pkgs.status === 'fulfilled' && Array.isArray(pkgs.value) && pkgs.value.length > 0) {
           setPackages(pkgs.value);
+        } else {
+          setPackages(FALLBACK_PACKAGES);
         }
         if (profile.status === 'fulfilled' && profile.value) {
           updateUserRef.current({ remainingTrips: profile.value.remainingTrips });
         }
       } catch (e) {
         console.warn('Failed to load packages:', e);
+        setPackages(FALLBACK_PACKAGES);
       } finally {
         if (isMounted) {
           setLoading(false);
@@ -98,45 +99,30 @@ export default function PricingScreen() {
   }, []);
 
   const handleCheckout = async (pkg: TripPackage) => {
-    if (checkingOutId !== null) return;
+    if (checkoutBusy.current) return;
+    checkoutBusy.current = true;
     try {
       setCheckingOutId(pkg.id);
       const res = await paymentsApi.createCheckout(pkg.id);
 
+      if (res.status !== 'PENDING') {
+        expoRouter.replace({ pathname: '/payment-result', params: { paymentId: String(res.id) } });
+        return;
+      }
       if (!res.checkoutUrl) {
         toast.error('Không thể tạo liên kết thanh toán. Vui lòng thử lại sau.');
         return;
       }
 
-      // Open PayOS checkout URL in browser
-      const supported = await Linking.canOpenURL(res.checkoutUrl);
-      if (supported) {
-        await Linking.openURL(res.checkoutUrl);
-      } else {
-        await Linking.openURL(res.checkoutUrl);
-      }
-
-      // Prompt user to verify once payment is done
-      Alert.alert(
-        'Đã mở trang thanh toán',
-        'Vui lòng hoàn tất thanh toán trên PayOS. Sau khi chuyển khoản thành công, nhấn "Kiểm tra kết quả" để cập nhật số chuyến.',
-        [
-          { text: 'Để sau', style: 'cancel' },
-          {
-            text: 'Kiểm tra kết quả',
-            onPress: () => {
-              router.push({
-                pathname: '/payment-result',
-                params: { paymentId: String(res.id) },
-              } as never);
-            },
-          },
-        ],
-      );
+      router.push({
+        pathname: '/payment-checkout' as any,
+        params: { paymentId: String(res.id) },
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Không thể kết nối đến máy chủ';
       toast.error(msg, 'Thanh toán thất bại');
     } finally {
+      checkoutBusy.current = false;
       setCheckingOutId(null);
     }
   };
@@ -152,7 +138,7 @@ export default function PricingScreen() {
           onPress={() => router.back()}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
-          <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
+          <Ionicons name="arrow-back" size={24} color={themeColor(Colors.textPrimary)} />
         </Pressable>
         <Text style={styles.headerTitle}>Gói Chuyến Đi AI</Text>
         <View style={styles.headerRight} />
@@ -168,7 +154,7 @@ export default function PricingScreen() {
         >
           <View style={styles.quotaLeft}>
             <View style={styles.quotaBadge}>
-              <Ionicons name="sparkles" size={14} color="#FBBF24" />
+              <Ionicons name="sparkles" size={14} color={themeColor('#FBBF24')} />
               <Text style={styles.quotaBadgeText}>Tài khoản của bạn</Text>
             </View>
             <Text style={styles.quotaTitle}>
@@ -181,7 +167,7 @@ export default function PricingScreen() {
             </Text>
           </View>
           <View style={styles.quotaIconCircle}>
-            <Ionicons name="airplane" size={32} color="#FFFFFF" />
+            <Ionicons name="airplane" size={32} color={themeColor('#FFFFFF')} />
           </View>
         </LinearGradient>
 
@@ -194,10 +180,7 @@ export default function PricingScreen() {
         </View>
 
         {loading && packages.length === 0 ? (
-          <View style={styles.loaderWrap}>
-            <ActivityIndicator size="large" color={Colors.blue500} />
-            <Text style={styles.loaderText}>Đang tải danh sách gói...</Text>
-          </View>
+          <PricingPackageListSkeleton count={3} />
         ) : (
           /* Package Cards */
           <View style={styles.cardsWrap}>
@@ -219,13 +202,13 @@ export default function PricingScreen() {
                   {/* Top Tag */}
                   {isPopular && (
                     <View style={styles.popularTag}>
-                      <Ionicons name="star" size={13} color="#FFFFFF" />
+                      <Ionicons name="star" size={13} color={themeColor('#FFFFFF')} />
                       <Text style={styles.popularTagText}>PHỔ BIẾN NHẤT — TIẾT KIỆM 18%</Text>
                     </View>
                   )}
                   {isBestValue && (
                     <View style={styles.bestValueTag}>
-                      <Ionicons name="flame" size={13} color="#FFFFFF" />
+                      <Ionicons name="flame" size={13} color={themeColor('#FFFFFF')} />
                       <Text style={styles.bestValueTagText}>TIẾT KIỆM NHẤT — GIẢM 38%</Text>
                     </View>
                   )}
@@ -235,7 +218,11 @@ export default function PricingScreen() {
                       <View>
                         <Text style={styles.pkgName}>{pkg.name}</Text>
                         <View style={styles.tripCountBadge}>
-                          <Ionicons name="compass-outline" size={14} color={Colors.blue500} />
+                          <Ionicons
+                            name="compass-outline"
+                            size={14}
+                            color={themeColor(Colors.blue500)}
+                          />
                           <Text style={styles.tripCountText}>{pkg.tripCount} Chuyến đi AI</Text>
                         </View>
                       </View>
@@ -250,19 +237,31 @@ export default function PricingScreen() {
                     {/* Features list */}
                     <View style={styles.featureList}>
                       <View style={styles.featureItem}>
-                        <Ionicons name="checkmark-circle" size={16} color={Colors.blue500} />
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={16}
+                          color={themeColor(Colors.blue500)}
+                        />
                         <Text style={styles.featureText}>
                           Lên lịch trình từng ngày tự động tối ưu
                         </Text>
                       </View>
                       <View style={styles.featureItem}>
-                        <Ionicons name="checkmark-circle" size={16} color={Colors.blue500} />
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={16}
+                          color={themeColor(Colors.blue500)}
+                        />
                         <Text style={styles.featureText}>
                           Gợi ý quán ăn & điểm check-in chuẩn xác
                         </Text>
                       </View>
                       <View style={styles.featureItem}>
-                        <Ionicons name="checkmark-circle" size={16} color={Colors.blue500} />
+                        <Ionicons
+                          name="checkmark-circle"
+                          size={16}
+                          color={themeColor(Colors.blue500)}
+                        />
                         <Text style={styles.featureText}>Không giới hạn thời hạn sử dụng</Text>
                       </View>
                     </View>
@@ -275,10 +274,10 @@ export default function PricingScreen() {
                         isCheckingOut && styles.buyBtnDisabled,
                       ]}
                       onPress={() => handleCheckout(pkg)}
-                      disabled={isCheckingOut}
+                      disabled={checkingOutId !== null}
                     >
                       {isCheckingOut ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
+                        <ActivityIndicator size="small" color={themeColor('#FFFFFF')} />
                       ) : (
                         <>
                           <Text style={[styles.buyBtnText, isPopular && styles.buyBtnTextPopular]}>
@@ -287,7 +286,7 @@ export default function PricingScreen() {
                           <Ionicons
                             name="arrow-forward"
                             size={16}
-                            color={isPopular ? '#FFFFFF' : Colors.blue500}
+                            color={themeColor(isPopular ? '#FFFFFF' : Colors.blue500)}
                           />
                         </>
                       )}
@@ -302,15 +301,19 @@ export default function PricingScreen() {
         {/* Trust Badges */}
         <View style={styles.trustSection}>
           <View style={styles.trustItem}>
-            <Ionicons name="shield-checkmark-outline" size={20} color={Colors.blue500} />
+            <Ionicons
+              name="shield-checkmark-outline"
+              size={20}
+              color={themeColor(Colors.blue500)}
+            />
             <Text style={styles.trustText}>Thanh toán PayOS bảo mật</Text>
           </View>
           <View style={styles.trustItem}>
-            <Ionicons name="flash-outline" size={20} color="#F59E0B" />
+            <Ionicons name="flash-outline" size={20} color={themeColor('#F59E0B')} />
             <Text style={styles.trustText}>Kích hoạt tự động tức thì</Text>
           </View>
           <View style={styles.trustItem}>
-            <Ionicons name="infinite-outline" size={20} color={Colors.blue600} />
+            <Ionicons name="infinite-outline" size={20} color={themeColor(Colors.blue600)} />
             <Text style={styles.trustText}>Lượt dùng vĩnh viễn</Text>
           </View>
         </View>
@@ -319,7 +322,7 @@ export default function PricingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: Colors.background,

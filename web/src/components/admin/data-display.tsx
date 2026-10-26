@@ -1,4 +1,3 @@
-import Image from 'next/image';
 import { adminDisplayData, adminLabel } from '@/features/admin/lib/admin-labels';
 
 import type { AdminIconName } from './admin-icon';
@@ -65,26 +64,7 @@ export function StatusBadge({ value }: { value: string }) {
   );
 }
 
-export function Avatar({ src, name, size = 36 }: { src?: string; name: string; size?: number }) {
-  if (!src)
-    return (
-      <span
-        className="grid shrink-0 place-items-center rounded-full bg-sky-100 text-xs font-bold text-sky-700"
-        style={{ height: size, width: size }}
-      >
-        {name.split(' ').at(-1)?.charAt(0)}
-      </span>
-    );
-  return (
-    <Image
-      alt={name}
-      className="shrink-0 rounded-full object-cover"
-      height={size}
-      src={src}
-      width={size}
-    />
-  );
-}
+export { Avatar } from './avatar';
 
 export function Pagination({
   totalLabel = 'Danh sách dữ liệu',
@@ -146,14 +126,7 @@ export function Pagination({
   );
 }
 
-export function LoadingState({ label = 'Đang tải dữ liệu…' }: { label?: string }) {
-  return (
-    <div className="flex min-h-56 items-center justify-center gap-3 p-8 text-sm text-slate-500">
-      <span className="size-5 animate-spin rounded-full border-2 border-slate-200 border-t-sky-600" />
-      {label}
-    </div>
-  );
-}
+export { LoadingState } from './loading-state';
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (

@@ -93,6 +93,27 @@ export class EnvironmentVariables {
   @IsOptional()
   GROQ_MODEL: string = 'openai/gpt-oss-120b';
 
+  /** Google Gemini API keys — Failover dự phòng cho Groq */
+  @IsString()
+  @IsOptional()
+  GEMINI_API_KEY_1?: string;
+
+  @IsString()
+  @IsOptional()
+  GEMINI_API_KEY_2?: string;
+
+  @IsString()
+  @IsOptional()
+  GEMINI_API_KEY?: string;
+
+  @IsString()
+  @IsOptional()
+  GEMINI_API_KEYS?: string;
+
+  @IsString()
+  @IsOptional()
+  GEMINI_MODEL: string = 'gemini-3.5-flash-lite';
+
   /** Secret used to sign access tokens. Must be a long random string, never a literal in code. */
   @IsString()
   @IsNotEmpty()

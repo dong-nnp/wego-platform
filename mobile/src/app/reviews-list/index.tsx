@@ -1,3 +1,4 @@
+import { useAppStyles, useThemeColor } from '@/lib/theme-provider';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
@@ -56,6 +57,9 @@ function formatSpendingRange(range?: string | null): string | null {
 }
 
 export default function ReviewsListScreen() {
+  const styles = useAppStyles(baseStyles);
+  const themeColor = useThemeColor();
+
   const params = useLocalSearchParams<{
     googlePlaceId?: string;
     placeId?: string;
@@ -155,7 +159,7 @@ export default function ReviewsListScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Pressable style={styles.backBtn} onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={20} color="#1E293B" />
+          <Ionicons name="arrow-back" size={20} color={themeColor('#1E293B')} />
         </Pressable>
         <Text style={styles.headerTitle} numberOfLines={1}>
           {isMyReviews ? `Đánh giá của tôi (${totalCount})` : `Đánh giá (${totalCount})`}
@@ -175,7 +179,7 @@ export default function ReviewsListScreen() {
               })
             }
           >
-            <Ionicons name="create-outline" size={20} color="#0060A9" />
+            <Ionicons name="create-outline" size={20} color={themeColor('#0060A9')} />
           </Pressable>
         ) : (
           <View style={{ width: 36 }} />
@@ -193,7 +197,7 @@ export default function ReviewsListScreen() {
                   key={s}
                   name={s <= Math.round(Number(averageRating)) ? 'star' : 'star-outline'}
                   size={14}
-                  color="#F59E0B"
+                  color={themeColor('#F59E0B')}
                 />
               ))}
             </View>
@@ -239,12 +243,12 @@ export default function ReviewsListScreen() {
         <View style={styles.reviewsList}>
           {loading ? (
             <View style={styles.centerContainer}>
-              <ActivityIndicator size="small" color="#0060A9" />
+              <ActivityIndicator size="small" color={themeColor('#0060A9')} />
               <Text style={styles.loadingText}>Đang tải đánh giá...</Text>
             </View>
           ) : error ? (
             <View style={styles.centerContainer}>
-              <Ionicons name="alert-circle-outline" size={36} color="#EF4444" />
+              <Ionicons name="alert-circle-outline" size={36} color={themeColor('#EF4444')} />
               <Text style={styles.errorText}>{error}</Text>
               <Pressable style={styles.retryBtn} onPress={fetchReviews}>
                 <Text style={styles.retryBtnText}>Thử lại</Text>
@@ -252,7 +256,7 @@ export default function ReviewsListScreen() {
             </View>
           ) : filteredReviews.length === 0 ? (
             <View style={styles.centerContainer}>
-              <Ionicons name="chatbubbles-outline" size={48} color="#CBD5E1" />
+              <Ionicons name="chatbubbles-outline" size={48} color={themeColor('#CBD5E1')} />
               <Text style={styles.emptyTitle}>Chưa có đánh giá nào</Text>
               <Text style={styles.emptySubtitle}>
                 {isMyReviews
@@ -297,7 +301,7 @@ export default function ReviewsListScreen() {
                         />
                       ) : (
                         <View style={[styles.placeHeaderThumb, styles.placeHeaderThumbPlaceholder]}>
-                          <Ionicons name="location" size={16} color="#0060A9" />
+                          <Ionicons name="location" size={16} color={themeColor('#0060A9')} />
                         </View>
                       )}
                       <View style={{ flex: 1 }}>
@@ -308,7 +312,7 @@ export default function ReviewsListScreen() {
                           {review.place.formattedAddress}
                         </Text>
                       </View>
-                      <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
+                      <Ionicons name="chevron-forward" size={16} color={themeColor('#94A3B8')} />
                     </Pressable>
                   )}
 
@@ -316,7 +320,8 @@ export default function ReviewsListScreen() {
                   <View style={styles.reviewHeaderRow}>
                     {!review.place && (
                       <UserAvatar
-                        url={review.user?.avatarUrl}
+                        userId={review.user?.id ?? null}
+                        url={review.user?.avatarUrl ?? null}
                         name={review.user?.fullName}
                         size={36}
                         style={styles.userAvatar}
@@ -335,7 +340,12 @@ export default function ReviewsListScreen() {
 
                     {/* Star Rating Badge */}
                     <View style={styles.ratingBadge}>
-                      <Ionicons name="star" size={11} color="#F59E0B" style={{ marginRight: 3 }} />
+                      <Ionicons
+                        name="star"
+                        size={11}
+                        color={themeColor('#F59E0B')}
+                        style={{ marginRight: 3 }}
+                      />
                       <Text style={styles.ratingBadgeText}>{review.rating.toFixed(1)}</Text>
                     </View>
                   </View>
@@ -343,7 +353,7 @@ export default function ReviewsListScreen() {
                   {/* Spending Range Badge if available */}
                   {spendingText && (
                     <View style={styles.spendingBadge}>
-                      <Ionicons name="wallet-outline" size={12} color="#059669" />
+                      <Ionicons name="wallet-outline" size={12} color={themeColor('#059669')} />
                       <Text style={styles.spendingBadgeText}>{spendingText}</Text>
                     </View>
                   )}
@@ -378,7 +388,7 @@ export default function ReviewsListScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const baseStyles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.background },
   header: {
     flexDirection: 'row',

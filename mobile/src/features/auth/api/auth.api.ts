@@ -3,6 +3,7 @@ import type {
   AuthResponse,
   MessageResponse,
   TokenPairResponse,
+  UserProfile,
   VerifyOtpResponse,
 } from '@/lib/types/api.types';
 
@@ -31,7 +32,30 @@ export interface ResetPasswordPayload {
   newPassword: string;
 }
 
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+}
+
 export const authApi = {
+  async loginWithGoogle(idToken: string): Promise<AuthResponse> {
+    // Google login returns a minimal user; load the profile before storing the session.
+    const tokens = await apiFetch<TokenPairResponse>(
+      '/api/v1/auth/google',
+      {
+        method: 'POST',
+        body: JSON.stringify({ idToken, platform: 'ANDROID' }),
+      },
+      { skipAuth: true },
+    );
+    const user = await apiFetch<UserProfile>(
+      '/api/v1/users/me',
+      { headers: { Authorization: `Bearer ${tokens.accessToken}` } },
+      { skipAuth: true },
+    );
+    return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken, user };
+  },
+
   register(payload: RegisterPayload): Promise<AuthResponse> {
     return apiFetch<AuthResponse>(
       '/api/v1/auth/register',
@@ -103,5 +127,26 @@ export const authApi = {
       },
       { skipAuth: true },
     );
+  },
+
+  async changePassword(payload: ChangePasswordPayload): Promise<MessageResponse> {
+    try {
+      return await apiFetch<MessageResponse>('/api/v1/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    } catch (err: unknown) {
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        'status' in err &&
+        (err as { status: number }).status === 404
+      ) {
+        throw new Error(
+          'Máy chủ chưa hỗ trợ đổi mật khẩu bằng mật khẩu hiện tại. Vui lòng dùng Quên mật khẩu để xác thực OTP và đặt mật khẩu mới.',
+        );
+      }
+      throw err;
+    }
   },
 };

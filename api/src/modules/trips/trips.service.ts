@@ -3,12 +3,22 @@ import {
   NotFoundException,
   ForbiddenException,
   BadRequestException,
+  ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
-import { InviteStatus, Prisma, TripMemberStatus, TripStatus } from '@prisma/client';
+import {
+  InviteStatus,
+  NotificationType,
+  Prisma,
+  ReferenceType,
+  TripMemberStatus,
+  TripStatus,
+} from '@prisma/client';
 import * as crypto from 'crypto';
 import QRCode from 'qrcode';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import {
   CreateTripInviteDto,
   TripInviteResponseDto,
@@ -30,6 +40,7 @@ export class TripsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
+    @Optional() private readonly notificationDispatcher?: NotificationDispatcherService,
   ) {}
 
   /** Lấy base web URL cho invite links */
@@ -283,7 +294,7 @@ export class TripsService {
       where: { token },
       include: {
         trip: {
-          select: { id: true, userId: true, status: true },
+          select: { id: true, userId: true, status: true, title: true },
         },
       },
     });
@@ -324,43 +335,81 @@ export class TripsService {
       },
     });
 
-    if (existingMember) {
-      if (existingMember.status === TripMemberStatus.ACTIVE) {
-        return {
-          message: 'Bạn đã là thành viên của chuyến đi này',
-          tripId: invite.tripId,
-        };
-      }
-
-      // Từng rời trip, giờ vào lại -> kích hoạt lại
-      await this.prisma.tripMember.update({
-        where: { id: existingMember.id },
-        data: {
-          status: TripMemberStatus.ACTIVE,
-          joinedAt: new Date(),
-        },
-      });
-    } else {
-      await this.prisma.tripMember.create({
-        data: {
-          tripId: invite.tripId,
-          userId,
-          status: TripMemberStatus.ACTIVE,
-        },
-      });
+    if (existingMember?.status === TripMemberStatus.ACTIVE) {
+      return {
+        message: 'Bạn đã là thành viên của chuyến đi này',
+        tripId: invite.tripId,
+      };
     }
 
-    // Nếu invite chưa ghi nhận invitedUserId lần đầu thì lưu lại, giữ status PENDING để người khác vẫn dùng được
-    if (!invite.invitedUserId) {
-      try {
-        await this.prisma.tripInvite.update({
-          where: { id: invite.id },
-          data: { invitedUserId: userId },
+    await this.prisma.$transaction(async (tx) => {
+      if (existingMember) {
+        // Từng rời trip, giờ vào lại -> kích hoạt lại
+        await tx.tripMember.update({
+          where: { id: existingMember.id },
+          data: {
+            status: TripMemberStatus.ACTIVE,
+            joinedAt: new Date(),
+          },
         });
-      } catch {
-        // non-blocking
+      } else {
+        await tx.tripMember.create({
+          data: {
+            tripId: invite.tripId,
+            userId,
+            status: TripMemberStatus.ACTIVE,
+          },
+        });
       }
-    }
+
+      // Nếu invite chưa ghi nhận invitedUserId lần đầu thì lưu lại, giữ status PENDING để người khác vẫn dùng được
+      if (!invite.invitedUserId) {
+        try {
+          await tx.tripInvite.update({
+            where: { id: invite.id },
+            data: { invitedUserId: userId },
+          });
+        } catch {
+          // non-blocking
+        }
+      }
+
+      // Enqueue sự kiện Transactional Outbox thông báo cho chủ sở hữu chuyến đi
+      if (this.notificationDispatcher && invite.trip.userId !== userId) {
+        let joinerName = 'Một thành viên';
+        try {
+          const joiner = await tx.user.findUnique({
+            where: { id: userId },
+            select: { fullName: true },
+          });
+          if (joiner?.fullName) {
+            joinerName = joiner.fullName;
+          }
+        } catch {
+          // fallback joinerName
+        }
+
+        const tripTitle = invite.trip.title ? `"${invite.trip.title}"` : 'chuyến đi';
+
+        await this.notificationDispatcher.enqueueOutbox(
+          {
+            eventKey: `TRIP_JOIN:${invite.tripId}:${userId}`,
+            eventType: 'TRIP_INVITE_ACCEPTED',
+            payload: {
+              userId: invite.trip.userId,
+              senderId: userId,
+              type: NotificationType.INVITE,
+              referenceType: ReferenceType.TRIP,
+              referenceId: invite.tripId,
+              title: 'Thành viên mới tham gia chuyến đi',
+              content: `${joinerName} đã tham gia ${tripTitle} của bạn`,
+              eventKey: `TRIP_JOIN:${invite.tripId}:${userId}`,
+            },
+          },
+          tx,
+        );
+      }
+    });
 
     return {
       message: 'Tham gia chuyến đi thành công',
@@ -764,7 +813,24 @@ export class TripsService {
       throw new ForbiddenException('Chỉ chủ chuyến đi mới có quyền xóa chuyến đi');
     }
 
+    if (trip.status === 'GENERATING') {
+      throw new ConflictException(
+        'Chuyến đi đang trong quá trình tạo bởi AI. Vui lòng đợi quá trình hoàn tất trước khi thao tác.',
+      );
+    }
+
     return this.prisma.$transaction(async (tx) => {
+      // Tái kiểm tra trạng thái bên trong transaction để chống race condition
+      const currentTrip = await tx.trip.findUnique({
+        where: { id: tripId },
+        select: { id: true, status: true },
+      });
+      if (!currentTrip || currentTrip.status === 'GENERATING') {
+        throw new ConflictException(
+          'Chuyến đi đang trong quá trình tạo bởi AI hoặc không thể xóa lúc này.',
+        );
+      }
+
       // 1. Dọn dẹp tin nhắn và hội thoại chat AI gắn với trip này
       await tx.message.deleteMany({
         where: { conversation: { tripId } },

@@ -1,16 +1,27 @@
 import {
   BadGatewayException,
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PaymentMethod, PaymentStatus, PaymentType, Prisma, QuotaAction } from '@prisma/client';
+import { Cron } from '@nestjs/schedule';
+import {
+  NotificationType,
+  PaymentMethod,
+  PaymentStatus,
+  PaymentType,
+  Prisma,
+  QuotaAction,
+} from '@prisma/client';
 import { randomInt } from 'crypto';
 
 import { AppConfig } from '../../config/configuration';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import {
   CreatePaymentResponseDto,
@@ -38,6 +49,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly payos: PayosGateway,
     configService: ConfigService,
+    @Optional() private readonly notificationDispatcher?: NotificationDispatcherService,
   ) {
     this.payosConfig = configService.getOrThrow<AppConfig['payos']>('payos');
   }
@@ -67,12 +79,82 @@ export class PaymentsService {
       throw new BadRequestException('Trip package price must be a positive whole VND amount');
     }
 
-    const payment = await this.createPendingPayment(user.id, tripPackage.id, amount);
-    const expiresAt = new Date(Date.now() + this.payosConfig.paymentTtlMinutes * 60_000);
-    let paymentLink: PayosPaymentLink;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { payment, created } = await this.reserveCheckout(user.id, tripPackage.id, amount);
+      if (payment.checkoutUrl) {
+        await this.reconcilePayment(payment);
+        const current = await this.findOwnedPayment(user.id, payment.id);
+        if (current.status === PaymentStatus.SUCCESS) return this.checkoutResponse(current);
+        if (current.status !== PaymentStatus.PENDING) continue;
+        if (current.amount.toNumber() !== amount) {
+          throw new ConflictException(
+            'Giá gói đã thay đổi. Đơn cũ cần được đối soát trước khi mua lại.',
+          );
+        }
+        if (this.paymentDeadline(current).getTime() <= Date.now()) {
+          throw new ConflictException(
+            'Giao dịch quá hạn đang được đối soát. Vui lòng kiểm tra lại kết quả.',
+          );
+        }
+        return this.checkoutResponse(current);
+      }
+      if (this.paymentDeadline(payment).getTime() <= Date.now()) {
+        await this.reconcilePayment(payment);
+        const current = await this.findOwnedPayment(user.id, payment.id);
+        if (current.status === PaymentStatus.SUCCESS) return this.checkoutResponse(current);
+        if (current.status === PaymentStatus.PENDING) {
+          throw new ConflictException(
+            'Giao dịch quá hạn đang được đối soát. Vui lòng kiểm tra lại.',
+          );
+        }
+        continue;
+      }
+      if (payment.amount.toNumber() !== amount) {
+        throw new ConflictException('Đơn cũ đang được xử lý. Vui lòng kiểm tra lại kết quả.');
+      }
+      return this.initializeCheckout(user, tripPackage, payment, created);
+    }
+    throw new ConflictException('Đang đối soát đơn cũ. Vui lòng thử lại sau.');
+  }
+
+  private async initializeCheckout(
+    user: { id: number; email: string },
+    tripPackage: PaymentWithPackage['tripPackage'],
+    payment: PaymentWithPackage,
+    created: boolean,
+  ): Promise<CreatePaymentResponseDto> {
+    const amount = payment.amount.toNumber();
+    const expiresAt = this.paymentDeadline(payment);
+    let paymentLink: PayosPaymentLink | undefined;
+    if (!created) {
+      try {
+        paymentLink = await this.payos.getPaymentLink(payment.transactionCode);
+      } catch {
+        // Only reclaim after bounded provider calls from an old initializer can finish.
+        if (
+          payment.updatedAt.getTime() >
+          Date.now() - Math.max(60_000, (this.payosConfig.timeoutMs ?? 10_000) * 3 + 10_000)
+        ) {
+          throw new ConflictException(
+            'Đơn thanh toán đang được tạo. Vui lòng thử lại sau giây lát.',
+          );
+        }
+        const claimed = await this.prisma.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: PaymentStatus.PENDING,
+            checkoutUrl: null,
+            updatedAt: payment.updatedAt,
+          },
+          data: { updatedAt: new Date() },
+        });
+        if (!claimed.count)
+          throw new ConflictException('Đơn thanh toán đang được xử lý. Vui lòng thử lại.');
+      }
+    }
 
     try {
-      paymentLink = await this.payos.createPaymentLink({
+      paymentLink ??= await this.payos.createPaymentLink({
         orderCode: Number(payment.transactionCode),
         amount,
         // Some bank connections cap the transfer description at 9 characters.
@@ -84,36 +166,139 @@ export class PaymentsService {
         expiredAt: Math.floor(expiresAt.getTime() / 1000),
       });
     } catch (error) {
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: PaymentStatus.FAILED,
-          note: error instanceof Error ? error.message.slice(0, 500) : 'payOS request failed',
-        },
-      });
-      throw error instanceof BadGatewayException
-        ? error
-        : new BadGatewayException('Unable to create payOS checkout');
+      // A timeout may mean payOS created the link. Keep the SAME orderCode reserved.
+      // A retry can recover it; never mark an uncertain request FAILED and create a new code.
+      try {
+        paymentLink = await this.payos.getPaymentLink(payment.transactionCode);
+        this.assertRemoteMatches(payment, paymentLink);
+      } catch {
+        this.logger.warn('Checkout creation needs reconciliation for payment ' + payment.id);
+        throw error instanceof BadGatewayException
+          ? error
+          : new BadGatewayException('Chưa xác minh được liên kết thanh toán. Vui lòng thử lại.');
+      }
     }
 
-    const updated = await this.prisma.payment.update({
+    this.assertRemoteMatches(payment, paymentLink);
+    await this.prisma.payment.updateMany({
       where: { id: payment.id },
       data: {
         providerPaymentId: paymentLink.paymentLinkId,
-        checkoutUrl: paymentLink.checkoutUrl,
+        checkoutUrl: paymentLink.checkoutUrl || this.providerCheckoutUrl(paymentLink.paymentLinkId),
         expiresAt,
       },
-      include: paymentInclude,
     });
-
+    // A webhook may already have completed the order while the link was being created.
+    if (paymentLink.status !== 'PENDING') await this.reconcilePayment(payment);
+    const updated = await this.findOwnedPayment(user.id, payment.id);
     return {
-      ...this.toResponse(updated),
-      checkoutUrl: paymentLink.checkoutUrl,
-      qrCode: paymentLink.qrCode,
-      accountNumber: paymentLink.accountNumber,
-      accountName: paymentLink.accountName,
-      bin: paymentLink.bin,
+      ...this.checkoutResponse(updated),
+      qrCode: paymentLink.qrCode ?? '',
+      accountNumber: paymentLink.accountNumber ?? '',
+      accountName: paymentLink.accountName ?? '',
+      bin: paymentLink.bin ?? '',
     };
+  }
+
+  private providerCheckoutUrl(id: string): string {
+    return 'https://pay.payos.vn/web/' + encodeURIComponent(id);
+  }
+
+  private checkoutResponse(payment: PaymentWithPackage): CreatePaymentResponseDto {
+    return {
+      ...this.toResponse(payment),
+      checkoutUrl: payment.checkoutUrl ?? '',
+      qrCode: '',
+      accountNumber: '',
+      accountName: '',
+      bin: '',
+    };
+  }
+
+  private paymentDeadline(payment: PaymentWithPackage): Date {
+    return (
+      payment.expiresAt ??
+      new Date(payment.createdAt.getTime() + this.payosConfig.paymentTtlMinutes * 60_000)
+    );
+  }
+
+  private async reserveCheckout(
+    userId: number,
+    tripPackageId: number,
+    amount: number,
+  ): Promise<{ payment: PaymentWithPackage; created: boolean }> {
+    // Serialize the short DB reservation across instances. No payOS call inside this transaction.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(727019::int, ${userId}::int)`;
+      const existing = await tx.payment.findFirst({
+        where: {
+          userId,
+          tripPackageId,
+          paymentMethod: PaymentMethod.PAYOS,
+          status: PaymentStatus.PENDING,
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        include: paymentInclude,
+      });
+      if (existing) return { payment: existing, created: false };
+      const payment = await tx.payment.create({
+        data: {
+          userId,
+          tripPackageId,
+          amount,
+          paymentType: PaymentType.USER_TRIP_PACKAGE,
+          paymentMethod: PaymentMethod.PAYOS,
+          transactionCode: String(randomInt(10_000_000_000_000, 99_999_999_999_999)),
+          status: PaymentStatus.PENDING,
+          expiresAt: new Date(Date.now() + this.payosConfig.paymentTtlMinutes * 60_000),
+        },
+        include: paymentInclude,
+      });
+      return { payment, created: true };
+    });
+  }
+
+  private expiryRunning = false;
+
+  @Cron('0 * * * * *')
+  async reconcileExpiredPayments(): Promise<void> {
+    if (this.expiryRunning) return;
+    this.expiryRunning = true;
+    try {
+      const leaseCutoff = new Date(Date.now() - 180_000);
+      const legacyCutoff = new Date(Date.now() - this.payosConfig.paymentTtlMinutes * 60_000);
+      const candidates = await this.prisma.payment.findMany({
+        where: {
+          status: PaymentStatus.PENDING,
+          paymentMethod: PaymentMethod.PAYOS,
+          updatedAt: { lt: leaseCutoff },
+          OR: [
+            { expiresAt: { lte: new Date() } },
+            { expiresAt: null, createdAt: { lte: legacyCutoff } },
+          ],
+        },
+        orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+        take: 10,
+        include: paymentInclude,
+      });
+      for (const payment of candidates) {
+        // CAS lease prevents other replicas from picking the same row in this batch.
+        const claimed = await this.prisma.payment.updateMany({
+          where: { id: payment.id, status: PaymentStatus.PENDING, updatedAt: payment.updatedAt },
+          data: { updatedAt: new Date() },
+        });
+        if (!claimed.count) continue;
+        try {
+          await this.reconcilePayment(payment);
+        } catch {
+          this.logger.warn('Could not reconcile expired payment ' + payment.id);
+        }
+      }
+    } catch {
+      this.logger.warn('Payment expiry batch could not complete');
+    } finally {
+      this.expiryRunning = false;
+    }
   }
 
   async getPayment(userId: number, paymentId: number): Promise<PaymentResponseDto> {
@@ -155,9 +340,51 @@ export class PaymentsService {
       return;
     }
 
-    const remote = await this.payos.getPaymentLink(payment.transactionCode);
+    let remote: PayosPaymentLink;
+    try {
+      remote = await this.payos.getPaymentLink(payment.transactionCode);
+    } catch (error) {
+      // Only a definitive provider 404 can close an expired, never-initialized reservation.
+      if (
+        error instanceof NotFoundException &&
+        !payment.providerPaymentId &&
+        !payment.checkoutUrl &&
+        payment.expiresAt &&
+        payment.expiresAt.getTime() <= Date.now() &&
+        payment.createdAt.getTime() < Date.now() - 60_000
+      ) {
+        await this.prisma.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: PaymentStatus.PENDING,
+            providerPaymentId: null,
+            checkoutUrl: null,
+          },
+          data: {
+            status: PaymentStatus.EXPIRED,
+            note: 'Expired checkout reservation; provider confirms link not found',
+          },
+        });
+        return;
+      }
+      throw error;
+    }
     this.assertRemoteMatches(payment, remote);
 
+    let cancelledForExpiry = false;
+    const expired = Boolean(payment.expiresAt && payment.expiresAt.getTime() <= Date.now());
+    if (expired && remote.status === 'PENDING' && remote.amountPaid === 0) {
+      try {
+        remote = await this.payos.cancelPaymentLink(
+          payment.transactionCode,
+          'Payment deadline reached',
+        );
+        cancelledForExpiry = true;
+      } catch {
+        remote = await this.payos.getPaymentLink(payment.transactionCode);
+      }
+      this.assertRemoteMatches(payment, remote);
+    }
     if (remote.status === 'PAID') {
       await this.completePayment(
         payment.transactionCode,
@@ -167,9 +394,17 @@ export class PaymentsService {
       );
     } else if (remote.status === 'CANCELLED' || remote.status === 'EXPIRED') {
       await this.prisma.payment.updateMany({
-        where: { id: payment.id, status: { not: PaymentStatus.SUCCESS } },
+        where: {
+          id: payment.id,
+          status: { notIn: [PaymentStatus.SUCCESS, PaymentStatus.REFUNDED] },
+        },
         data: {
-          status: remote.status === 'CANCELLED' ? PaymentStatus.CANCELLED : PaymentStatus.EXPIRED,
+          status:
+            cancelledForExpiry ||
+            remote.status === 'EXPIRED' ||
+            remote.cancellationReason === 'Payment deadline reached'
+              ? PaymentStatus.EXPIRED
+              : PaymentStatus.CANCELLED,
           providerPaymentId: remote.paymentLinkId,
         },
       });
@@ -213,36 +448,6 @@ export class PaymentsService {
     return { success: true, processed };
   }
 
-  private async createPendingPayment(
-    userId: number,
-    tripPackageId: number,
-    amount: number,
-  ): Promise<{ id: number; transactionCode: string }> {
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      // A 14-digit value is within JavaScript's safe integer and payOS orderCode limits.
-      const transactionCode = String(randomInt(10_000_000_000_000, 99_999_999_999_999));
-      try {
-        return await this.prisma.payment.create({
-          data: {
-            userId,
-            tripPackageId,
-            paymentType: PaymentType.USER_TRIP_PACKAGE,
-            paymentMethod: PaymentMethod.PAYOS,
-            amount,
-            transactionCode,
-            status: PaymentStatus.PENDING,
-          },
-          select: { id: true, transactionCode: true },
-        });
-      } catch (error) {
-        const isCollision =
-          error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
-        if (!isCollision || attempt === 2) throw error;
-      }
-    }
-    throw new Error('Could not allocate a payment order code');
-  }
-
   private async completePayment(
     transactionCode: string,
     amount: number,
@@ -252,7 +457,7 @@ export class PaymentsService {
     return this.prisma.$transaction(async (tx) => {
       const payment = await tx.payment.findUnique({
         where: { transactionCode },
-        include: { tripPackage: { select: { tripCount: true } } },
+        include: { tripPackage: { select: { name: true, tripCount: true } } },
       });
       if (!payment) return false;
       if (payment.amount.toNumber() !== amount) {
@@ -296,6 +501,29 @@ export class PaymentsService {
           description: `payOS payment ${transactionCode}`,
         },
       });
+
+      if (this.notificationDispatcher) {
+        const packageName = payment.tripPackage?.name || 'Gói chuyến đi';
+        const tripCount = payment.tripPackage.tripCount;
+        await this.notificationDispatcher.enqueueOutbox(
+          {
+            eventKey: `PAYMENT:${payment.id}:SUCCESS`,
+            eventType: 'PAYMENT_SUCCESS',
+            payload: {
+              userId: payment.userId,
+              senderId: null,
+              type: NotificationType.SYSTEM,
+              referenceType: null,
+              referenceId: payment.id,
+              title: 'Thanh toán thành công 🎉',
+              content: `Bạn đã nạp thành công ${packageName} (+${tripCount} lượt tạo chuyến). Số dư hiện tại: ${user.remainingTrips} lượt.`,
+              eventKey: `PAYMENT:${payment.id}:SUCCESS`,
+            },
+          },
+          tx,
+        );
+      }
+
       return true;
     });
   }
@@ -341,6 +569,8 @@ export class PaymentsService {
       expiresAt: payment.expiresAt,
       paidAt: payment.paidAt,
       createdAt: payment.createdAt,
+      returnUrl: this.payosConfig.returnUrl,
+      cancelUrl: this.payosConfig.cancelUrl,
       tripPackage: {
         ...payment.tripPackage,
         price: payment.tripPackage.price.toNumber(),
