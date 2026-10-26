@@ -8,6 +8,7 @@ import {
   BackLink,
   Button,
   Content,
+  RefreshButton,
   ErrorState,
   LoadingState,
   Panel,
@@ -38,6 +39,7 @@ export function PlaceDetailScreen({ placeCacheId }: { placeCacheId: number }) {
     data: place,
     error,
     loading,
+    fetching,
     refetch,
   } = useAdminQuery(`place:${placeCacheId}`, (signal) => getAdminPlace(placeCacheId, signal));
 
@@ -60,8 +62,11 @@ export function PlaceDetailScreen({ placeCacheId }: { placeCacheId: number }) {
 
   return (
     <Content className="space-y-4">
-      <BackLink href="/admin/places" label="Địa điểm / Chi tiết địa điểm" />
-      {loading && <LoadingState label="Đang tải địa điểm…" />}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <BackLink href="/admin/places" label="Địa điểm / Chi tiết địa điểm" />
+        <RefreshButton fetching={fetching} onRefresh={refetch} />
+      </div>
+      {loading && <LoadingState variant="detail" label="Đang tải địa điểm…" />}
       {error && <ErrorState message={adminErrorMessage(error)} onRetry={refetch} />}
       {place && (
         <>
@@ -196,23 +201,6 @@ export function PlaceDetailScreen({ placeCacheId }: { placeCacheId: number }) {
                     >
                       {tag.name}
                     </span>
-                  ))}
-                </div>
-              </Panel>
-              <Panel>
-                <PanelHeader title="Báo cáo đóng cửa đang chờ" />
-                <div className="divide-y divide-slate-100">
-                  {place.closureReports.length === 0 && (
-                    <p className="p-4 text-xs text-slate-500">Không có báo cáo đang chờ.</p>
-                  )}
-                  {place.closureReports.map((report) => (
-                    <div className="p-4 text-xs" key={report.id}>
-                      <div className="flex justify-between">
-                        <StatusBadge value={report.reason} />
-                        <span className="text-slate-400">{formatDateTime(report.createdAt)}</span>
-                      </div>
-                      <p className="mt-2 text-slate-600">{report.comment ?? 'Không có ghi chú'}</p>
-                    </div>
                   ))}
                 </div>
               </Panel>

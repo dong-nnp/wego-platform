@@ -86,11 +86,17 @@ export async function adminApiFetch<T>(
   path: string,
   init: RequestInit = {},
   retryOnUnauthorized = true,
+  local = false,
 ): Promise<T> {
   const accessToken = readToken(ACCESS_TOKEN_KEY);
-  const response = await fetch(`${env.apiUrl}${path}`, {
+  const response = await fetch(local ? path : `${env.apiUrl}${path}`, {
     ...init,
-    signal: createRequestSignal(init.signal),
+    cache: 'no-store',
+    signal: local
+      ? init.signal
+        ? AbortSignal.any([init.signal, AbortSignal.timeout(30000)])
+        : AbortSignal.timeout(30000)
+      : createRequestSignal(init.signal),
     headers: {
       'Content-Type': 'application/json',
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -100,7 +106,7 @@ export async function adminApiFetch<T>(
 
   if (response.status === 401 && retryOnUnauthorized && getAdminRefreshToken()) {
     await refreshAdminTokens();
-    return adminApiFetch<T>(path, init, false);
+    return adminApiFetch<T>(path, init, false, local);
   }
 
   if (!response.ok) {
@@ -125,4 +131,10 @@ export function toQueryString(values: Record<string, string | number | boolean |
   }
   const query = params.toString();
   return query ? `?${query}` : '';
+}
+
+/** Same-origin Next endpoints share the admin refresh/session lifecycle. */
+export function adminLocalApiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!path.startsWith('/api/admin/')) throw new Error('Invalid local admin API path');
+  return adminApiFetch<T>(path, init, true, true);
 }

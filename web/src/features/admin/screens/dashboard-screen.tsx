@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { Content, ErrorState, LoadingState, PageHeader, StatCard } from '@/components/admin';
 
 import { getAdminDashboard } from '../api/admin-dashboard.api';
@@ -8,7 +10,9 @@ import { useAdminQuery } from '../hooks/use-admin-query';
 import { adminErrorMessage } from '../lib/api-error';
 
 export function DashboardScreen() {
-  const { data, error, loading, refetch } = useAdminQuery('dashboard', getAdminDashboard);
+  const { data, error, loading, refetch } = useAdminQuery('dashboard', getAdminDashboard, {
+    refreshOnMount: true,
+  });
 
   return (
     <>
@@ -19,24 +23,10 @@ export function DashboardScreen() {
         title="Tổng quan vận hành"
       />
       <Content>
-        {loading && <LoadingState label="Đang tải số liệu vận hành…" />}
+        {loading && <LoadingState variant="cards" label="Đang tải số liệu vận hành…" />}
         {error && <ErrorState message={adminErrorMessage(error)} onRetry={refetch} />}
         {data && (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <StatCard
-              icon="shield"
-              label="Nội dung chờ duyệt"
-              note="Báo cáo nội dung đang chờ xử lý"
-              tone="amber"
-              value={data.pendingContentReports}
-            />
-            <StatCard
-              icon="map-pin"
-              label="Báo cáo đóng cửa"
-              note="Báo cáo đóng cửa đang chờ xử lý"
-              tone="red"
-              value={data.pendingClosureReports}
-            />
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               icon="refresh"
               label="Thanh toán cần đối soát"
@@ -57,6 +47,17 @@ export function DashboardScreen() {
               tone="red"
               value={data.bannedUsers}
             />
+            <Link
+              href="/admin/statistics"
+              className="rounded-xl transition hover:ring-2 hover:ring-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 [&>div]:h-full"
+            >
+              <StatCard
+                icon="chart"
+                label="Thống kê truy cập"
+                value="Facebook / TikTok"
+                note="Xem nguồn truy cập landing page →"
+              />
+            </Link>
           </div>
         )}
         <DashboardCharts />

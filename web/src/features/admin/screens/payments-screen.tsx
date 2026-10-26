@@ -5,6 +5,7 @@ import { useState } from 'react';
 import {
   Avatar,
   Content,
+  RefreshButton,
   EmptyState,
   ErrorState,
   ExcelExportButton,
@@ -36,7 +37,7 @@ export function PaymentsScreen() {
   const [status, setStatus] = useState<PaymentStatus | ''>('');
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const requestKey = `payments:${page}:${pageSize}:${deferredSearch}:${status}:${sort}`;
-  const { data, error, loading, refetch } = useAdminQuery(requestKey, (signal) =>
+  const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminPayments(
       {
         page,
@@ -53,29 +54,32 @@ export function PaymentsScreen() {
     <>
       <PageHeader
         actions={
-          <ExcelExportButton
-            columns={paymentExportColumns}
-            filename="wego-thanh-toan"
-            sheetName="Thanh toán"
-            disabled={loading || !data?.meta.total || search.trim() !== deferredSearch}
-            filters={{
-              'Tìm kiếm': deferredSearch || null,
-              'Trạng thái': status || null,
-              'Sắp xếp': sort,
-            }}
-            getPage={(exportPage, limit, signal) =>
-              listAdminPayments(
-                {
-                  page: exportPage,
-                  limit,
-                  search: deferredSearch || undefined,
-                  status: status || undefined,
-                  sort,
-                },
-                signal,
-              )
-            }
-          />
+          <>
+            <RefreshButton fetching={fetching} onRefresh={refetch} />
+            <ExcelExportButton
+              columns={paymentExportColumns}
+              filename="wego-thanh-toan"
+              sheetName="Thanh toán"
+              disabled={loading || !data?.meta.total || search.trim() !== deferredSearch}
+              filters={{
+                'Tìm kiếm': deferredSearch || null,
+                'Trạng thái': status || null,
+                'Sắp xếp': sort,
+              }}
+              getPage={(exportPage, limit, signal) =>
+                listAdminPayments(
+                  {
+                    page: exportPage,
+                    limit,
+                    search: deferredSearch || undefined,
+                    status: status || undefined,
+                    sort,
+                  },
+                  signal,
+                )
+              }
+            />
+          </>
         }
         description="Danh sách giao dịch và trạng thái do payOS cung cấp."
         icon="card"

@@ -76,6 +76,7 @@ describe('AdminUsersService', () => {
         id: 2,
         fullName: 'User',
         email: 'user@example.com',
+        avatarUrl: 'https://res.cloudinary.com/wego/avatar.jpg',
         role: Role.USER,
         status: UserStatus.ACTIVE,
         isVerified: true,
@@ -89,6 +90,10 @@ describe('AdminUsersService', () => {
 
     expect(result.meta).toEqual({ total: 1, page: 1, limit: 20, totalPages: 1 });
     expect(result.data[0].stats).toEqual({ tripsCount: 4, reviewsCount: 5, postsCount: 6 });
+    expect(result.data[0].avatarUrl).toBe('https://res.cloudinary.com/wego/avatar.jpg');
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ avatarUrl: true }) }),
+    );
   });
 
   it.each(['Nguyễn Văn An', 'USER@example.com'])(

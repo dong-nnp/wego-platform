@@ -123,6 +123,7 @@ function screenHarness(path, stateValues, fixture, apiExport) {
       PageHeader: ({ title, description }) =>
         React.createElement('header', null, title, description),
       TextLink: ({ href, children }) => React.createElement('a', { href }, children),
+      ExcelExportButton: ({ children }) => React.createElement('button', null, children),
     },
     { get: (target, name) => target[name] ?? Wrapper },
   );
@@ -228,7 +229,7 @@ test('payment export stays enabled for a loaded keyword with surrounding whitesp
   );
   const tree = harness.render('PaymentsScreen');
   const header = findElement(tree, harness.components.PageHeader);
-  const exportButton = header.props.actions;
+  const exportButton = findElement(header.props.actions, harness.components.ExcelExportButton);
   assert.equal(exportButton.props.disabled, false);
   await exportButton.props.getPage(2, 100, new AbortController().signal);
   assert.equal(harness.calls.at(-1).params.search, 'admin@example.com');
