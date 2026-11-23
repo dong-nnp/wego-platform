@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Notification, NotificationOutbox, NotificationType, Prisma, ReferenceType } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -22,10 +22,17 @@ export interface EnqueueOutboxDto {
 }
 
 @Injectable()
-export class NotificationDispatcherService {
+export class NotificationDispatcherService implements OnModuleDestroy {
   private readonly logger = new Logger(NotificationDispatcherService.name);
 
   constructor(private readonly prisma: PrismaService) {}
+
+  onModuleDestroy(): void {
+    if (this.processingTimeout) {
+      clearTimeout(this.processingTimeout);
+      this.processingTimeout = null;
+    }
+  }
 
   /**
    * Tạo thông báo an toàn với các chốt chặn:
@@ -101,6 +108,27 @@ export class NotificationDispatcherService {
     });
   }
 
+  private processingTimeout: NodeJS.Timeout | null = null;
+
+  /**
+   * Lên lịch kích hoạt xử lý Outbox tức thì sau khi có event mới.
+   * Delay 1 giây để bảo đảm transaction nghiệp vụ cha đã commit xong vào DB.
+   * Giúp thông báo được gửi đi gần như realtime mà không cần cron polling dồn dập vào DB.
+   */
+  public scheduleImmediateProcessing(delayMs = 1000): void {
+    if (this.processingTimeout) return;
+    this.processingTimeout = setTimeout(() => {
+      this.processingTimeout = null;
+      this.processOutboxBatch(25).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.debug(`[OutboxTrigger] Lỗi khi xử lý outbox tức thì: ${msg}`);
+      });
+    }, delayMs);
+    if (typeof this.processingTimeout.unref === 'function') {
+      this.processingTimeout.unref();
+    }
+  }
+
   /**
    * Lưu sự kiện quan trọng (Trip Invite, Payment) vào Transactional Outbox.
    * Chạy cùng Transaction với thay đổi nghiệp vụ để bảo đảm 100% không mất dữ liệu.
@@ -111,7 +139,7 @@ export class NotificationDispatcherService {
   ): Promise<NotificationOutbox> {
     const client = tx ?? this.prisma;
 
-    return client.notificationOutbox.upsert({
+    const outboxRecord = await client.notificationOutbox.upsert({
       where: { eventKey: dto.eventKey },
       create: {
         eventKey: dto.eventKey,
@@ -121,12 +149,19 @@ export class NotificationDispatcherService {
       },
       update: {},
     });
+
+    // Kích hoạt xử lý tức thì thay vì phải chờ chu kỳ cron tiếp theo
+    this.scheduleImmediateProcessing();
+
+    return outboxRecord;
   }
 
   /**
-   * Worker tự động quét và xử lý Outbox mỗi 15 giây
+   * Worker định kỳ quét và xử lý Outbox (Reconciliation Fallback).
+   * Chạy mỗi 10 phút để dọn các event bị treo nếu server bị restart đột ngột.
+   * Không chạy 15s/lần nữa để tránh giữ kết nối và làm cạn kiệt Compute/Connection của Neon PostgreSQL.
    */
-  @Cron('*/15 * * * * *')
+  @Cron('*/10 * * * *')
   async handleOutboxCron(): Promise<void> {
     try {
       await this.processOutboxBatch(25);
@@ -146,18 +181,19 @@ export class NotificationDispatcherService {
     const startTime = Date.now();
     const claimToken = randomUUID();
 
-    // 1. Claim batch nguyên tử
-    const claimed = await this.prisma.$transaction(async (tx) => {
-      return tx.$queryRaw<
-        Array<{
-          id: number;
-          eventKey: string;
-          eventType: string;
-          payload: unknown;
-          retryCount: number;
-          claimToken: string;
-        }>
-      >`
+    // 1. Claim batch nguyên tử (cấu hình maxWait & timeout để tránh nghẽn pool trên cloud DB)
+    const claimed = await this.prisma.$transaction(
+      async (tx) => {
+        return tx.$queryRaw<
+          Array<{
+            id: number;
+            eventKey: string;
+            eventType: string;
+            payload: unknown;
+            retryCount: number;
+            claimToken: string;
+          }>
+        >`
         WITH claim AS (
           SELECT id
           FROM "NotificationOutbox"
@@ -175,7 +211,9 @@ export class NotificationDispatcherService {
         WHERE o.id = claim.id
         RETURNING o.id, o."eventKey", o."eventType", o.payload, o."retryCount", o."claimToken"
       `;
-    });
+      },
+      { maxWait: 10000, timeout: 15000 },
+    );
 
     if (!claimed || claimed.length === 0) {
       return { processed: 0, failed: 0 };
@@ -187,29 +225,32 @@ export class NotificationDispatcherService {
     // 2. Xử lý TỪNG item bằng dedicated transaction riêng biệt (cô lập hoàn toàn lỗi)
     for (const item of claimed) {
       try {
-        await this.prisma.$transaction(async (itemTx) => {
-          const payload = item.payload as DispatchNotificationDto;
-          await this.dispatch(payload, itemTx);
+        await this.prisma.$transaction(
+          async (itemTx) => {
+            const payload = item.payload as DispatchNotificationDto;
+            await this.dispatch(payload, itemTx);
 
-          // Token ownership guard: Chỉ cập nhật nếu worker này vẫn sở hữu claimToken (tránh worker cũ ghi đè worker mới)
-          const updateRes = await itemTx.notificationOutbox.updateMany({
-            where: {
-              id: item.id,
-              claimToken: item.claimToken,
-              status: 'PROCESSING',
-            },
-            data: {
-              status: 'PROCESSED',
-              processedAt: new Date(),
-              lastError: null,
-            },
-          });
+            // Token ownership guard: Chỉ cập nhật nếu worker này vẫn sở hữu claimToken (tránh worker cũ ghi đè worker mới)
+            const updateRes = await itemTx.notificationOutbox.updateMany({
+              where: {
+                id: item.id,
+                claimToken: item.claimToken,
+                status: 'PROCESSING',
+              },
+              data: {
+                status: 'PROCESSED',
+                processedAt: new Date(),
+                lastError: null,
+              },
+            });
 
-          if (updateRes.count !== 1) {
-            // Ném lỗi để rollback toàn bộ itemTx (bao gồm cả dispatch notification vừa thực hiện)
-            throw new Error('OUTBOX_LEASE_LOST');
-          }
-        });
+            if (updateRes.count !== 1) {
+              // Ném lỗi để rollback toàn bộ itemTx (bao gồm cả dispatch notification vừa thực hiện)
+              throw new Error('OUTBOX_LEASE_LOST');
+            }
+          },
+          { maxWait: 5000, timeout: 10000 },
+        );
         processed++;
       } catch (err: unknown) {
         failed++;
