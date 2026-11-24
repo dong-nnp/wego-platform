@@ -25,10 +25,11 @@ export class AiCleanupService implements OnModuleInit {
 
   /**
    * Dọn dẹp các trip bị kẹt (status = GENERATING và không cập nhật > 5 phút).
-   * Chạy mỗi 10 phút (thay vì 2 phút) để cho phép Neon DB tự động vào trạng thái ngủ (auto-suspend),
-   * giúp tiết kiệm 95% compute hours và không làm cạn kiệt connection pool.
+   * Chạy mỗi 2 tiếng làm safety net (vì AiTripPlannerService đã tự động bắt lỗi và hoàn tiền
+   * ngay lập tức khi phát sinh sự cố, đồng thời onModuleInit đã dọn dẹp lúc server khởi động).
+   * Giúp Neon DB có thể ngủ liên tục nhiều giờ mà không bị đánh thức định kỳ.
    */
-  @Cron('*/10 * * * *')
+  @Cron('0 */2 * * *')
   async cleanupStuckTrips() {
     // Coi một trip là bị kẹt nếu đang GENERATING và không cập nhật trong hơn 5 phút (Groq + enrich places tối đa ~3-4 phút)
     const threshold = new Date(Date.now() - 5 * 60 * 1000); // 5 minutes ago

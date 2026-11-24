@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Notification, NotificationOutbox, NotificationType, Prisma, ReferenceType } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -22,10 +22,20 @@ export interface EnqueueOutboxDto {
 }
 
 @Injectable()
-export class NotificationDispatcherService implements OnModuleDestroy {
+export class NotificationDispatcherService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(NotificationDispatcherService.name);
 
   constructor(private readonly prisma: PrismaService) {}
+
+  async onModuleInit(): Promise<void> {
+    // Tự động quét dọn Outbox tồn đọng ngay khi server khởi động (phục hồi sau restart)
+    try {
+      await this.processOutboxBatch(25);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.debug(`[OutboxInit] Bỏ qua lỗi quét outbox lúc khởi động: ${msg}`);
+    }
+  }
 
   onModuleDestroy(): void {
     if (this.processingTimeout) {
@@ -158,10 +168,11 @@ export class NotificationDispatcherService implements OnModuleDestroy {
 
   /**
    * Worker định kỳ quét và xử lý Outbox (Reconciliation Fallback).
-   * Chạy mỗi 10 phút để dọn các event bị treo nếu server bị restart đột ngột.
-   * Không chạy 15s/lần nữa để tránh giữ kết nối và làm cạn kiệt Compute/Connection của Neon PostgreSQL.
+   * Chạy mỗi 2 tiếng để dọn các event bị treo nếu server bị restart đột ngột.
+   * Kết hợp với Event-Driven tức thì và onModuleInit, cron không cần chạy dày đặc,
+   * cho phép Database Neon tự động ngủ (auto-suspend) liên tục khi không có người dùng.
    */
-  @Cron('*/10 * * * *')
+  @Cron('0 */2 * * *')
   async handleOutboxCron(): Promise<void> {
     try {
       await this.processOutboxBatch(25);
