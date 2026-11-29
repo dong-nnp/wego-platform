@@ -64,7 +64,7 @@ export function ClosureReportDetailScreen({ reportId }: { reportId: number }) {
   if (loading)
     return (
       <Content>
-        <LoadingState label="Đang tải hồ sơ đóng cửa…" />
+        <LoadingState variant="detail" label="Đang tải hồ sơ đóng cửa…" />
       </Content>
     );
   if (error)

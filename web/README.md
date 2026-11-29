@@ -10,16 +10,13 @@ Phạm vi tìm kiếm FE đã khớp với API admin:
 
 - Người dùng: họ tên hoặc email. BE hiện đã hỗ trợ cả hai.
 - Địa điểm: tên hoặc địa chỉ; không tìm theo mã Google Place.
-- Báo cáo đóng cửa: tên địa điểm, địa chỉ hoặc email người báo cáo; không tìm mã Google Place.
 - Thanh toán: mã giao dịch, họ tên hoặc email người dùng; không tìm ID nội bộ/mã nhà cung cấp.
 - Nhật ký quản trị: tên hoặc email quản trị viên; gửi `search` tới `GET /api/v1/admin/audit-logs`.
 
 Các ô tìm kiếm giới hạn 255 ký tự, debounce 350 ms, trim khoảng trắng và bỏ tham số
 `search` nếu rỗng. Cache key chứa từ khóa đã chuẩn hóa; đổi từ khóa đưa về trang 1.
 API wrapper kiểm tra giới hạn trước khi gửi. Không lọc cục bộ trên một trang vì sẽ bỏ sót
-dữ liệu ở các trang khác. Báo cáo đóng cửa hiển thị trực tiếp `reportCount`, `reasonCounts`,
-`latestReport` và `latestReportedAt` do BE trả về, chỉ tính các báo cáo khớp bộ lọc (kể cả email).
-Trang chi tiết vẫn cho xem toàn bộ các báo cáo của địa điểm theo hợp đồng API riêng.
+dữ liệu ở các trang khác.
 Không thay đổi BE trong phần tích hợp này. Test: `npm run test:admin-search -w web`.
 
 Chỉ trang **Quản lý thanh toán** có nút **Xuất Excel**. Không có tính năng nhập Excel
@@ -48,7 +45,9 @@ Request cùng key được dùng chung, không hủy khi chuyển trang hoặc S
 cleanup trong dev. Quay lại trang có cache sẽ hiện dữ liệu ngay. Cache được giới hạn
 100 key (các request đang chạy không bị loại bỏ).
 
-- Trong 5 phút, cache còn mới nên không gọi GET lại khi quay lại trang.
+- Dashboard luôn gọi GET mới mỗi lần mở, gồm các ô tổng quan và hai biểu đồ. Bấm lại Tổng quan khi đang ở dashboard cũng cập nhật ba nhóm số liệu này. Dữ liệu cũ được giữ trong lúc tải.
+- Các trang khác giữ cache 5 phút khi quay lại; nút Làm mới ở đầu trang tải lại dữ liệu theo bộ lọc/trang hiện tại ngay cả khi cache còn mới. Thống kê vẫn có cache server GA4 60 giây.
+- Trong 5 phút, cache còn mới nên các trang còn lại không gọi GET lại khi quay lại trang.
 - Cache quá 5 phút được tải lại ngầm khi mở trang, focus tab hoặc lần kiểm tra mỗi
   phút ở trang đang hiển thị. Dữ liệu cũ vẫn được giữ khi tải hoặc lỗi mạng.
 - Mutation admin thành công đánh dấu các cache cũ; trang đang mở tải lại, các trang
@@ -112,3 +111,55 @@ lấy đúng hình dạng lỗi mà api trả về.
 
 Trang chủ (`src/app/page.tsx`) đang hiển thị trạng thái kết nối api; nó là ví dụ
 tối thiểu, xoá được khi bắt đầu làm giao diện thật.
+
+## Thống kê nguồn truy cập landing page (GA4)
+
+Menu **Thống kê** tại /admin/statistics thay cho Kiểm duyệt nội dung và Báo cáo đóng cửa.
+Các URL cũ chuyển về Thống kê; dữ liệu và API NestJS được giữ nguyên.
+Trang Tổng quan bỏ hai ô báo cáo; chi tiết địa điểm bỏ hộp báo cáo đóng cửa.
+
+Website đo: https://wego-platform.vercel.app/. Landing page được nhóm deploy từ repo khác;
+code trong landing-page/ ở monorepo này là bộ mẫu/tracker bàn giao, không tự thay site live.
+Không gắn tracker vào layout admin. Khi thiếu cấu hình, trang hiển thị chưa kết nối GA4 và
+vẫn tạo được link UTM; không dùng dữ liệu mẫu.
+
+### Thiết lập
+
+1. Tạo GA4 Property và Web stream cho domain landing page. Nên đặt múi giờ Property là
+   Asia/Ho_Chi_Minh. Lấy Measurement ID dạng G-... để điền vào analytics-config.js ở repo landing.
+2. Bật Google Analytics Data API trong Google Cloud. Tạo service account, cấp quyền Viewer
+   cho email của nó tại GA4 Property (không chỉ cấp IAM của Google Cloud).
+3. Copy web/.env.example thành web/.env.local hoặc khai báo trên nơi deploy admin:
+   GA4_PROPERTY_ID (số), GA4_CLIENT_EMAIL và GA4_PRIVATE_KEY. Khóa riêng nằm ở server;
+   không thêm NEXT_PUBLIC_ hoặc commit khóa. Measurement ID và Property ID là hai giá trị khác nhau.
+4. Nhóm landing copy landing-page/analytics-config.js và analytics.js, rồi thêm hai thẻ script
+   defer theo thứ tự config trước tracker vào head. Gắn data-wego-apk lên thẻ a dẫn tới APK thật.
+   ID apkLink hoặc URL có đuôi .apk cũng được nhận diện. Nút chỉ nhảy tới #download/chưa có link
+   tải không phát sự kiện. Script bỏ qua localhost, HTTP, trang admin và tùy chọn không theo dõi.
+5. Redeploy cả hai repo sau khi cấu hình. Kiểm tra Realtime/DebugView, page_view và
+   apk_download_click; báo cáo Data API có thể trễ hơn Realtime. Không tự đánh dấu bấm tải là cài app.
+
+Ví dụ link chia sẻ:
+
+- Facebook: https://wego-platform.vercel.app/?utm_source=facebook&utm_medium=social&utm_campaign=wego_launch&utm_content=page_post
+- TikTok: https://wego-platform.vercel.app/?utm_source=tiktok&utm_medium=social&utm_campaign=wego_launch&utm_content=bio
+
+Endpoint Next **GET /api/admin/analytics?from=YYYY-MM-DD&to=YYYY-MM-DD** dùng Node runtime.
+Mỗi request phải gửi bearer token, được server xác minh qua BE /api/v1/admin/me trước khi đọc
+cấu hình/cache/Google. Chỉ ADMIN đang ACTIVE; client dùng cùng luồng refresh token với admin.
+Môi trường deploy cần hỗ trợ Next server routes, không dùng static export cho admin.
+
+Báo cáo giới hạn 90 ngày, chỉ lọc hostname landing page và bỏ /admin. Nguồn dùng
+sessionSource/sessionMedium/sessionCampaignName, sự kiện tải dùng eventCount của
+apk_download_click. Chỉ số totalUsers lấy từ báo cáo tổng, không cộng người dùng từng nhóm.
+Số phiên, lượt xem và lượt bấm tải khác nhau. Giữ nhóm trực tiếp/không xác định/khác; link
+chuyển tiếp vẫn giữ UTM nguồn ban đầu. Không đo cài đặt hay người đăng ký trong đợt này.
+
+Cache server 60 giây, dedup request cùng khoảng ngày, tối đa 4 truy vấn Google đang chạy
+và 30 mục cache; cache admin trong browser vẫn theo chính sách 5 phút. Không cache lỗi.
+API trả private/no-store và luôn xác minh quyền ngay cả khi đã có dữ liệu cache. Không bật
+share URL công khai, không gửi khóa hoặc raw lỗi Google về browser. Báo cáo có cảnh báo khi
+Google áp dụng threshold/sampling; vượt giới hạn 10.000 dòng thì yêu cầu thu hẹp ngày.
+
+Kiểm tra: npm run test:analytics -w web, npm run type-check -w web, npm run lint -w web,
+npm run build -w web. Tài liệu chi tiết và tiến độ cục bộ: docs/admin/UTM_ANALYTICS_PLAN.md.

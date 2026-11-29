@@ -2,6 +2,7 @@ export { ActionModal } from './action-modal';
 export { AdminIcon, type AdminIconName } from './admin-icon';
 export { AdminShell } from './admin-shell';
 export { ExcelExportButton } from './excel-export-button';
+export { RefreshButton } from './refresh-button';
 export { Button, SearchField, SelectField, TextLink } from './controls';
 export {
   Avatar,

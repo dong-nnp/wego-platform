@@ -8,6 +8,7 @@ import { useRef, useState } from 'react';
 
 import { useAdminAuth } from '@/features/admin/auth/admin-auth-provider';
 import { adminLabel } from '@/features/admin/lib/admin-labels';
+import { invalidateAdminQueries } from '@/features/admin/store/admin-query-store';
 import type { AdminIconName } from './admin-icon';
 import { AdminIcon } from './admin-icon';
 
@@ -89,7 +90,18 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 }`}
                 href={item.href}
                 key={item.href}
-                onClick={() => setOpen(false)}
+                onClick={(event) => {
+                  setOpen(false);
+                  if (
+                    item.href === '/admin/dashboard' &&
+                    pathname === item.href &&
+                    !event.ctrlKey &&
+                    !event.metaKey &&
+                    !event.shiftKey &&
+                    !event.altKey
+                  )
+                    invalidateAdminQueries('dashboard');
+                }}
               >
                 <AdminIcon className="size-[18px]" name={item.icon} />
                 {item.label}

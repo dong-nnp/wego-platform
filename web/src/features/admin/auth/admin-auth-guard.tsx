@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
+import { LoadingState } from '@/components/admin/loading-state';
 
 import { useAdminAuth } from './admin-auth-provider';
 
@@ -18,8 +19,10 @@ export function AdminAuthGuard({ children }: { children: React.ReactNode }) {
 
   if (loading || !session) {
     return (
-      <div className="grid min-h-screen place-items-center bg-[#f7f8ff] text-sm text-slate-500">
-        Đang xác thực phiên quản trị…
+      <div className="min-h-screen bg-[#f7f8ff]">
+        <div className="mx-auto max-w-[1500px] p-4 md:p-7">
+          <LoadingState variant="statistics" label="Đang xác thực phiên quản trị…" />
+        </div>
       </div>
     );
   }

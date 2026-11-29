@@ -24,6 +24,7 @@ api/prisma/*.db-journal
 #env
 .env
 .env.*
+!web/.env.example
 
 # Test / coverage
 coverage/

@@ -6,6 +6,7 @@ import {
   ActionModal,
   AdminIcon,
   Content,
+  RefreshButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -44,7 +45,7 @@ export function PlacesScreen() {
   );
   const [action, setAction] = useState<PlaceAction>(null);
   const requestKey = `places:${page}:${pageSize}:${deferredSearch}:${businessStatus}:${cacheStatus}:${curated}:${sort}`;
-  const { data, error, loading, refetch } = useAdminQuery(requestKey, (signal) =>
+  const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminPlaces(
       {
         page,
@@ -80,6 +81,7 @@ export function PlacesScreen() {
   return (
     <>
       <PageHeader
+        actions={<RefreshButton fetching={fetching} onRefresh={refetch} />}
         description="Tra cứu và quản lý các địa điểm trên nền tảng WeGo."
         icon="map-pin"
         title="Quản lý địa điểm"

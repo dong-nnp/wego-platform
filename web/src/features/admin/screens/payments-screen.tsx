@@ -5,6 +5,7 @@ import { useState } from 'react';
 import {
   Avatar,
   Content,
+  RefreshButton,
   EmptyState,
   ErrorState,
   ExcelExportButton,
@@ -37,7 +38,7 @@ export function PaymentsScreen() {
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [maskSensitive, setMaskSensitive] = useState(false);
   const requestKey = `payments:${page}:${pageSize}:${deferredSearch}:${status}:${sort}`;
-  const { data, error, loading, refetch } = useAdminQuery(requestKey, (signal) =>
+  const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminPayments(
       {
         page,
@@ -69,6 +70,7 @@ export function PaymentsScreen() {
             <ExcelExportButton
               columns={buildPaymentExportColumns(maskSensitive)}
               filename={maskSensitive ? 'wego-thanh-toan-bao-cao' : 'wego-thanh-toan'}
+
               sheetName="Thanh toán"
               disabled={loading || !data?.meta.total || search.trim() !== deferredSearch}
               filters={{

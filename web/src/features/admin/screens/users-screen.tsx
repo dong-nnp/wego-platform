@@ -7,6 +7,7 @@ import {
   AdminIcon,
   Avatar,
   Content,
+  RefreshButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -42,7 +43,7 @@ export function UsersScreen() {
   const [maskSensitive, setMaskSensitive] = useState(false);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const requestKey = `users:${page}:${pageSize}:${deferredSearch}:${status}:${role}:${sort}`;
-  const { data, error, loading, refetch } = useAdminQuery(requestKey, (signal) =>
+  const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminUsers(
       {
         page,
@@ -86,6 +87,7 @@ export function UsersScreen() {
             {maskSensitive ? 'Đang ẩn thông tin nhạy cảm' : 'Ẩn thông tin (Chụp báo cáo)'}
           </button>
         }
+
         description="Tìm kiếm, kiểm tra trạng thái và quản lý quyền truy cập của người dùng WeGo."
         icon="users"
         title="Quản lý người dùng"
@@ -168,7 +170,11 @@ export function UsersScreen() {
                     <tr className="hover:bg-slate-50/80" key={user.id}>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <Avatar name={user.fullName} size={38} />
+                          <Avatar
+                            name={user.fullName}
+                            size={38}
+                            src={user.avatarUrl ?? undefined}
+                          />
                           <div>
                             <p className="font-semibold text-slate-900">
                               {maskSensitive ? maskName(user.fullName) : user.fullName}

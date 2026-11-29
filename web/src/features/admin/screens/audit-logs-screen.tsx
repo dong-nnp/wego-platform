@@ -5,6 +5,7 @@ import { useState } from 'react';
 import {
   AdminIcon,
   Content,
+  RefreshButton,
   EmptyState,
   ErrorState,
   FilterBar,
@@ -75,7 +76,7 @@ export function AuditLogsScreen() {
     from,
     to,
   ]);
-  const { data, error, loading, refetch } = useAdminQuery(requestKey, (signal) =>
+  const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminAuditLogs(
       {
         page,
@@ -94,6 +95,7 @@ export function AuditLogsScreen() {
   return (
     <>
       <PageHeader
+        actions={<RefreshButton fetching={fetching} onRefresh={refetch} />}
         description="Lịch sử bất biến của các thao tác quản trị đã được backend ghi nhận."
         icon="history"
         title="Nhật ký quản trị"

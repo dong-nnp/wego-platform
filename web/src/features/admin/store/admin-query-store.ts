@@ -26,10 +26,15 @@ export function clearAdminQueryCache(): void {
 }
 
 /** Mutations also affect dashboard totals, filtered lists and audit logs. */
-export function invalidateAdminQueries(): void {
+export function invalidateAdminQueries(prefix?: string): void {
   useAdminQueryStore.setState((state) => ({
     entries: Object.fromEntries(
-      Object.entries(state.entries).map(([key, entry]) => [key, { ...entry, invalidated: true }]),
+      Object.entries(state.entries).map(([key, entry]) => [
+        key,
+        !prefix || key === prefix || key.startsWith(`${prefix}:`)
+          ? { ...entry, invalidated: true }
+          : entry,
+      ]),
     ),
   }));
 }
