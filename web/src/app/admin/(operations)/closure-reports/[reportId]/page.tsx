@@ -1,8 +1,5 @@
-import { ClosureReportDetailScreen } from '@/features/admin/screens/closure-report-detail-screen';
+import { redirect } from 'next/navigation';
 
-export default async function AdminClosureReportDetailPage({
-  params,
-}: PageProps<'/admin/closure-reports/[reportId]'>) {
-  const { reportId } = await params;
-  return <ClosureReportDetailScreen reportId={Number(reportId)} />;
+export default function ClosureReportDetailRedirectPage() {
+  redirect('/admin/dashboard');
 }

@@ -1,5 +1,5 @@
-import { ModerationScreen } from '@/features/admin/screens/moderation-screen';
+import { redirect } from 'next/navigation';
 
-export default function AdminModerationPage() {
-  return <ModerationScreen />;
+export default function ModerationRedirectPage() {
+  redirect('/admin/dashboard');
 }

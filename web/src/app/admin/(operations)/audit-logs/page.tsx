@@ -1,5 +1,5 @@
-import { AuditLogsScreen } from '@/features/admin/screens/audit-logs-screen';
+import { redirect } from 'next/navigation';
 
-export default function AdminAuditLogsPage() {
-  return <AuditLogsScreen />;
+export default function AuditLogsRedirectPage() {
+  redirect('/admin/dashboard');
 }

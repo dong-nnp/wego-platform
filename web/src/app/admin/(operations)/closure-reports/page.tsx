@@ -1,5 +1,5 @@
-import { ClosureReportsScreen } from '@/features/admin/screens/closure-reports-screen';
+import { redirect } from 'next/navigation';
 
-export default function AdminClosureReportsPage() {
-  return <ClosureReportsScreen />;
+export default function ClosureReportsRedirectPage() {
+  redirect('/admin/dashboard');
 }
