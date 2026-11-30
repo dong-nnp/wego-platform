@@ -8,8 +8,33 @@ export type ContentReportReason =
   'SPAM' | 'HARASSMENT' | 'INAPPROPRIATE' | 'MISINFORMATION' | 'COPYRIGHT' | 'OTHER';
 export type ClosureReportReason = 'CLOSED_TEMPORARILY' | 'CLOSED_PERMANENTLY';
 export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'CANCELLED' | 'EXPIRED' | 'REFUNDED';
+export type TripStatus =
+  | 'DRAFT'
+  | 'GENERATING'
+  | 'GENERATION_FAILED'
+  | 'PLANNING'
+  | 'COMPLETED'
+  | 'CANCELLED';
 export type QuotaAction =
   'PURCHASE_TRIP_PACKAGE' | 'GENERATE_TRIP' | 'REGENERATE_TRIP' | 'REFUND' | 'ADMIN_ADJUST';
+
+export interface AdminTrip {
+  id: number;
+  title: string;
+  status: TripStatus;
+  visibility: 'PRIVATE' | 'PUBLIC';
+  numberOfPeople: number | null;
+  estimatedCost: number | null;
+  usedAIEditCount: number;
+  daysCount: number;
+  placesCount: number;
+  createdAt: string;
+  user: {
+    id: number;
+    fullName: string;
+    email: string;
+  };
+}
 
 export interface PaginatedResponse<T> {
   data: T[];
@@ -30,6 +55,39 @@ export interface DashboardMetrics {
   pendingPayments: number;
   failedTripsLast24Hours: number;
   bannedUsers: number;
+}
+
+export interface TractionTrendPoint {
+  label: string;
+  newUsers: number;
+  tripsCreated: number;
+  successfulPayments: number;
+  revenueVnd: number;
+}
+
+export interface AdminTractionMetrics {
+  range: { from: string | null; to: string | null; granularity: 'day' | 'week' };
+  activation: {
+    totalAccounts: number;
+    verifiedAccounts: number;
+    activatedUsers: number;
+    returningUsers: number;
+    activationRatePercent: number;
+  };
+  productUsage: {
+    tripsCreated: number;
+    aiMessages: number;
+    communityPosts: number;
+    placeReviews: number;
+  };
+  conversion: {
+    payingCustomers: number;
+    successfulTransactions: number;
+    totalRevenueVnd: number;
+    conversionRatePercent: number;
+    activationToConversionPercent: number;
+  };
+  trend: TractionTrendPoint[];
 }
 
 export interface ActorSummary {

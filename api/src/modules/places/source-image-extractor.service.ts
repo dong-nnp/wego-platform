@@ -212,30 +212,12 @@ export class SourceImageExtractorService {
 
     let candidateImageUrl: string | null = null;
 
-    // 1. Cố gắng cào og:image chất lượng cao từ các link bài báo
-    for (const url of articleUrls) {
-      if (!url) continue;
-      const ogUrl = await this.extractOgImageFromUrl(url);
-      if (ogUrl) {
-        candidateImageUrl = ogUrl;
-        break;
-      }
-    }
-
-    // 2. Nếu không lấy được og:image, thử dùng fallbackThumbnail (đã lọc blacklist)
-    if (!candidateImageUrl && fallbackThumbnail && fallbackThumbnail.startsWith('http')) {
-      const low = fallbackThumbnail.toLowerCase();
-      if (!IMAGE_BLACKLIST_KEYWORDS.some((k) => low.includes(k))) {
-        candidateImageUrl = fallbackThumbnail;
-      }
-    }
-
-    // 3. TỰ ĐỘNG CÀO ẢNH: Nếu chưa có ảnh, tự động cào ảnh thực tế (Serper / DuckDuckGo miễn phí)
-    if (!candidateImageUrl && context?.venueName) {
+    // 1. ƯU TIÊN SỐ 1: Tự động tìm kiếm ảnh thực tế đích danh theo quán + món ăn (Serper / DuckDuckGo)
+    if (context?.venueName) {
       candidateImageUrl = await this.searchRealPhotoFallback(context);
     }
 
-    // 4. Nếu chưa có context từ ngoài truyền vào, lấy thông tin từ PlaceCache để tìm
+    // 2. Nếu chưa có context từ ngoài truyền vào, lấy thông tin từ PlaceCache để tìm đích danh
     if (!candidateImageUrl) {
       const place = await this.prisma.placeCache.findUnique({
         where: { id: placeCacheId },
@@ -247,6 +229,26 @@ export class SourceImageExtractorService {
           venueName: place.name,
           city,
         });
+      }
+    }
+
+    // 3. Dự phòng cấp 2: Cố gắng cào og:image từ các link bài báo (chỉ dùng khi không tìm thấy ảnh đích danh)
+    if (!candidateImageUrl) {
+      for (const url of articleUrls) {
+        if (!url) continue;
+        const ogUrl = await this.extractOgImageFromUrl(url);
+        if (ogUrl) {
+          candidateImageUrl = ogUrl;
+          break;
+        }
+      }
+    }
+
+    // 4. Dự phòng cấp 3: Thử dùng fallbackThumbnail nếu có
+    if (!candidateImageUrl && fallbackThumbnail && fallbackThumbnail.startsWith('http')) {
+      const low = fallbackThumbnail.toLowerCase();
+      if (!IMAGE_BLACKLIST_KEYWORDS.some((k) => low.includes(k))) {
+        candidateImageUrl = fallbackThumbnail;
       }
     }
 

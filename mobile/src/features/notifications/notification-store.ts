@@ -3,7 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { notificationsApi } from './api/notifications.api';
 
 const CACHE_TTL_MS = 60_000; // 60 giây throttle chuẩn theo thiết kế
-const POLLING_INTERVAL_MS = 90_000; // 90 giây polling nền khi app đang active (60-120s window)
+const POLLING_INTERVAL_MS = 300_000; // 5 phút polling nền khi app đang active (tránh thức Neon database liên tục)
 
 type Listener = (count: number) => void;
 

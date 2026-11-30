@@ -11,6 +11,8 @@ import { AdminPaymentsController } from './admin-payments.controller';
 import { AdminPaymentsService } from './admin-payments.service';
 import { AdminPlacesController } from './admin-places.controller';
 import { AdminPlacesService } from './admin-places.service';
+import { AdminTripsController } from './admin-trips.controller';
+import { AdminTripsService } from './admin-trips.service';
 import { AdminUsersService } from './admin-users.service';
 import { ContentModerationService } from './content-moderation.service';
 import { ContentReportsController } from './content-reports.controller';
@@ -23,6 +25,7 @@ import { ContentReportsController } from './content-reports.controller';
     AdminModerationController,
     AdminPaymentsController,
     AdminPlacesController,
+    AdminTripsController,
     ContentReportsController,
   ],
   providers: [
@@ -31,6 +34,7 @@ import { ContentReportsController } from './content-reports.controller';
     AdminUsersService,
     AdminPlacesService,
     AdminPaymentsService,
+    AdminTripsService,
     ContentModerationService,
   ],
   exports: [AdminAuditService, AdminPlacesService, ContentModerationService],

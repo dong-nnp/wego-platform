@@ -25,8 +25,8 @@ import { listAdminPayments } from '../api/admin-payments.api';
 import { useAdminQuery } from '../hooks/use-admin-query';
 import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { adminErrorMessage } from '../lib/api-error';
-import { paymentExportColumns } from '../lib/admin-export-columns';
-import { formatDateTime, formatVnd } from '../lib/format';
+import { buildPaymentExportColumns } from '../lib/admin-export-columns';
+import { formatDateTime, formatVnd, maskEmail, maskName } from '../lib/format';
 import type { PaymentStatus } from '../types/admin.types';
 
 export function PaymentsScreen() {
@@ -36,6 +36,7 @@ export function PaymentsScreen() {
   const deferredSearch = useDebouncedValue(search.trim());
   const [status, setStatus] = useState<PaymentStatus | ''>('');
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
+  const [maskSensitive, setMaskSensitive] = useState(false);
   const requestKey = `payments:${page}:${pageSize}:${deferredSearch}:${status}:${sort}`;
   const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
     listAdminPayments(
@@ -54,17 +55,29 @@ export function PaymentsScreen() {
     <>
       <PageHeader
         actions={
-          <>
-            <RefreshButton fetching={fetching} onRefresh={refetch} />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMaskSensitive((prev) => !prev)}
+              className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                maskSensitive
+                  ? 'border-sky-600 bg-sky-50 text-sky-700'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {maskSensitive ? 'Đang ẩn thông tin nhạy cảm' : 'Ẩn thông tin (Chụp báo cáo)'}
+            </button>
             <ExcelExportButton
-              columns={paymentExportColumns}
-              filename="wego-thanh-toan"
+              columns={buildPaymentExportColumns(maskSensitive)}
+              filename={maskSensitive ? 'wego-thanh-toan-bao-cao' : 'wego-thanh-toan'}
+
               sheetName="Thanh toán"
               disabled={loading || !data?.meta.total || search.trim() !== deferredSearch}
               filters={{
                 'Tìm kiếm': deferredSearch || null,
                 'Trạng thái': status || null,
                 'Sắp xếp': sort,
+                'Ẩn PII': maskSensitive ? 'Có' : null,
               }}
               getPage={(exportPage, limit, signal) =>
                 listAdminPayments(
@@ -79,7 +92,7 @@ export function PaymentsScreen() {
                 )
               }
             />
-          </>
+          </div>
         }
         description="Danh sách giao dịch và trạng thái do payOS cung cấp."
         icon="card"
@@ -160,8 +173,14 @@ export function PaymentsScreen() {
                         <div className="flex items-center gap-2">
                           <Avatar name={payment.user.fullName} size={34} />
                           <div>
-                            <p className="font-semibold">{payment.user.fullName}</p>
-                            <p className="text-[10px] text-slate-500">{payment.user.email}</p>
+                            <p className="font-semibold">
+                              {maskSensitive
+                                ? maskName(payment.user.fullName)
+                                : payment.user.fullName}
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              {maskSensitive ? maskEmail(payment.user.email) : payment.user.email}
+                            </p>
                           </div>
                         </div>
                       </td>

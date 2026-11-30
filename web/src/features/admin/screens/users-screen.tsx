@@ -28,7 +28,7 @@ import { useAdminQuery } from '../hooks/use-admin-query';
 import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { adminErrorMessage } from '../lib/api-error';
 import { adminLabel } from '../lib/admin-labels';
-import { formatDate } from '../lib/format';
+import { formatDate, maskEmail, maskName } from '../lib/format';
 import type { AdminUser, Role, UserStatus } from '../types/admin.types';
 
 export function UsersScreen() {
@@ -40,6 +40,7 @@ export function UsersScreen() {
   const [status, setStatus] = useState<UserStatus | ''>('');
   const [role, setRole] = useState<Role | ''>('');
   const [sort, setSort] = useState<'newest' | 'oldest' | 'name_asc' | 'name_desc'>('newest');
+  const [maskSensitive, setMaskSensitive] = useState(false);
   const [selectedUser, setSelectedUser] = useState<AdminUser | null>(null);
   const requestKey = `users:${page}:${pageSize}:${deferredSearch}:${status}:${role}:${sort}`;
   const { data, error, loading, fetching, refetch } = useAdminQuery(requestKey, (signal) =>
@@ -73,7 +74,20 @@ export function UsersScreen() {
   return (
     <>
       <PageHeader
-        actions={<RefreshButton fetching={fetching} onRefresh={refetch} />}
+        actions={
+          <button
+            type="button"
+            onClick={() => setMaskSensitive((prev) => !prev)}
+            className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+              maskSensitive
+                ? 'border-sky-600 bg-sky-50 text-sky-700'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            {maskSensitive ? 'Đang ẩn thông tin nhạy cảm' : 'Ẩn thông tin (Chụp báo cáo)'}
+          </button>
+        }
+
         description="Tìm kiếm, kiểm tra trạng thái và quản lý quyền truy cập của người dùng WeGo."
         icon="users"
         title="Quản lý người dùng"
@@ -162,8 +176,12 @@ export function UsersScreen() {
                             src={user.avatarUrl ?? undefined}
                           />
                           <div>
-                            <p className="font-semibold text-slate-900">{user.fullName}</p>
-                            <p className="text-[11px] text-slate-500">{user.email}</p>
+                            <p className="font-semibold text-slate-900">
+                              {maskSensitive ? maskName(user.fullName) : user.fullName}
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {maskSensitive ? maskEmail(user.email) : user.email}
+                            </p>
                           </div>
                         </div>
                       </td>

@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiForbiddenResponse,
@@ -12,6 +12,7 @@ import { Roles } from '../../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { AdminDashboardService } from './admin-dashboard.service';
+import { AdminDashboardTractionQueryDto } from './dto/admin-dashboard-traction.dto';
 
 @ApiTags('admin')
 @ApiBearerAuth()
@@ -27,5 +28,15 @@ export class AdminDashboardController {
   @ApiOperation({ summary: 'Get the minimal administrator operations dashboard' })
   getDashboard(): ReturnType<AdminDashboardService['getDashboard']> {
     return this.dashboard.getDashboard();
+  }
+
+  @Get('dashboard/traction')
+  @ApiOperation({
+    summary: 'Get customer acquisition traction, product usage, and conversion metrics',
+  })
+  getTractionMetrics(
+    @Query() query: AdminDashboardTractionQueryDto,
+  ): ReturnType<AdminDashboardService['getTractionMetrics']> {
+    return this.dashboard.getTractionMetrics(query);
   }
 }

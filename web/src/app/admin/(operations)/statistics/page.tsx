@@ -1,5 +1,5 @@
 import { StatisticsScreen } from '@/features/admin/screens/statistics-screen';
 
-export default function StatisticsPage() {
+export default function AdminStatisticsPage() {
   return <StatisticsScreen />;
 }

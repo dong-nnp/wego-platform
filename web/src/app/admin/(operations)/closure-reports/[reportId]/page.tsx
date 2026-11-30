@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
 
-export default function RemovedSectionPage() {
-  redirect('/admin/statistics');
+export default function ClosureReportDetailRedirectPage() {
+  redirect('/admin/dashboard');
 }

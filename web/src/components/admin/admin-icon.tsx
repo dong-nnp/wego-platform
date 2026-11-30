@@ -3,6 +3,7 @@ import type { ReactNode, SVGProps } from 'react';
 export type AdminIconName =
   | 'alert'
   | 'arrow-left'
+  | 'bar-chart'
   | 'bell'
   | 'calendar'
   | 'card'
@@ -45,6 +46,7 @@ const paths: Record<AdminIconName, ReactNode> = {
     <path d="M12 9v4m0 4h.01M10.3 3.9 2.2 18a2 2 0 0 0 1.8 3h16a2 2 0 0 0 1.8-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
   ),
   'arrow-left': <path d="m15 18-6-6 6-6M9 12h10" />,
+  'bar-chart': <path d="M4 20V10M10 20V4M16 20v-7M20 20H2" />,
   bell: <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />,
   calendar: <path d="M7 2v3m10-3v3M3 9h18M5 4h14a2 2 0 0 1 2 2v14H3V6a2 2 0 0 1 2-2Z" />,
   card: <path d="M3 6h18v12H3zM3 10h18M7 15h4" />,

@@ -15,19 +15,19 @@ import { AdminIcon } from './admin-icon';
 const navigation: Array<{ href: string; label: string; icon: AdminIconName }> = [
   { href: '/admin/dashboard', label: 'Tổng quan', icon: 'dashboard' },
   { href: '/admin/users', label: 'Người dùng', icon: 'users' },
+  { href: '/admin/trips', label: 'Lịch trình AI', icon: 'calendar' },
   { href: '/admin/places', label: 'Địa điểm', icon: 'map-pin' },
   { href: '/admin/statistics', label: 'Thống kê', icon: 'chart' },
   { href: '/admin/payments', label: 'Thanh toán', icon: 'card' },
-  { href: '/admin/audit-logs', label: 'Nhật ký quản trị', icon: 'history' },
 ];
 
 const pageTitles: Record<string, string> = {
   dashboard: 'Tổng quan vận hành',
   users: 'Quản lý người dùng',
+  trips: 'Lịch trình AI',
   places: 'Quản lý địa điểm',
-  statistics: 'Thống kê truy cập',
+  statistics: 'Thống kê chiến dịch & AI',
   payments: 'Quản lý thanh toán',
-  'audit-logs': 'Nhật ký quản trị',
 };
 
 export function AdminShell({ children }: { children: ReactNode }) {

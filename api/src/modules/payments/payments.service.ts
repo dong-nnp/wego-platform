@@ -260,7 +260,13 @@ export class PaymentsService {
 
   private expiryRunning = false;
 
-  @Cron('0 * * * * *')
+  /**
+   * Quét và đối soát định kỳ các thanh toán PENDING đã quá hạn.
+   * Chạy mỗi 2 tiếng (thay vì polling dày đặc) để tránh thức database liên tục.
+   * Lưu ý: Khi client mở giao diện thanh toán (getPayment) hoặc có webhook từ PayOS,
+   * hệ thống đã tự động reconcile tức thì theo thời gian thực.
+   */
+  @Cron('0 */2 * * *')
   async reconcileExpiredPayments(): Promise<void> {
     if (this.expiryRunning) return;
     this.expiryRunning = true;

@@ -40,3 +40,21 @@ export const initials = (name: string) =>
     .map((part) => part.charAt(0))
     .join('')
     .toUpperCase();
+
+/** Masks email for public/report evidence screenshots (e.g. `tu***@gmail.com`). */
+export const maskEmail = (email: string) => {
+  const [local, domain] = email.split('@');
+  if (!domain) return '***';
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***@${domain}`;
+};
+
+/** Masks full name while keeping the first word and initials for report evidence. */
+export const maskName = (fullName: string) => {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) return `${parts[0]?.slice(0, 1) ?? ''}***`;
+  return `${parts[0]} ${parts
+    .slice(1)
+    .map((p) => `${p.charAt(0)}***`)
+    .join(' ')}`;
+};
